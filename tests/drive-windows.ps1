@@ -71,7 +71,7 @@ Click 190 28; Start-Sleep 5
 Keys "$PSScriptRoot\bruno\opencollection.yml"; Keys '{ENTER}'; Start-Sleep 4
 Shot bruno
 [void][Win]::SetForegroundWindow($p.MainWindowHandle)
-Click 680 215; Start-Sleep 1     # The Local environment
+Click 604 218; Start-Sleep 1     # The Local environment
 Shot bruno-done
 if (!(Test-Path "$box\Ping.http")) { Fail 'importing from Bruno' }
 $ping = Get-Content -Raw "$box\Ping.http"; $ping
