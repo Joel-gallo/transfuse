@@ -39,13 +39,17 @@ priv fn walk(at: std.json.Value, around: Around, vars: Map<str, str>, mut out: I
         } else if item.get_view("request") is .Some(r) {
             if has_script(item) { note(mut out, path, "scripts were left out") }
             let made = request_of(r, path, around.auth, vars, mut out)
-            for name in left_in("${made.url}\n${made.headers}\n${made.body}") {
-                note(mut out, path, "{{$name}} isn't in the file, so fill it in by hand")
-            }
-            let title = file_name(path)
-            out.list.push(Saved { name: free_name(out.list, if title.is_empty() { "Request" } else { title }, .None), request: move made })
+            keep(mut out, made, path)
         }
     }
+}
+
+priv fn keep(mut out: Imported, made: Request, path: str) {
+    for name in left_in("${made.url}\n${made.headers}\n${made.body}") {
+        note(mut out, path, "{{$name}} isn't in the file, so fill it in by hand")
+    }
+    let title = file_name(path)
+    out.list.push(Saved { name: free_name(out.list, if title.is_empty() { "Request" } else { title }, .None), request: made.clone() })
 }
 
 priv fn request_of(r: std.json.Value, path: str, around: std.json.Value, vars: Map<str, str>, mut out: Imported) -> Request {

@@ -1,6 +1,6 @@
 # Transfuse
 
-A 1.7 MB API client for Mac, Windows and Linux. It imports your Postman collections and needs no account. Written in [Blood](https://blood-lang.org).
+A 1.7 MB API client for Mac, Windows and Linux. It imports your Postman and Bruno collections and needs no account. Written in [Blood](https://blood-lang.org).
 
 [![Watch the 21-second film](docs/film.jpg)](docs/film.mp4)
 
@@ -23,7 +23,7 @@ Transfuse is free for personal use, non-profits and small companies. [Larger com
 1. Sends a request with a method, an address, headers and a body.
 2. Shows the reply with its status, time and size. JSON is laid out and coloured.
 3. Keeps every request you send as a `.http` file in `~/Transfuse`. There is no account.
-4. Imports Postman collections, in the v2.0 and v2.1 formats.
+4. Imports Postman collections, in the v2.0 and v2.1 formats, and Bruno collections, in the YAML and `.bru` formats.
 
 On Windows and Linux, press Ctrl instead of Command.
 
@@ -71,6 +71,16 @@ Transfuse 0.1.0 and Postman 12.42.3, on the same machine for each system, on 29 
 Each request becomes a saved request. Its folder becomes part of its name, such as `Users - Get one`. Variables from the collection are filled in, and bearer, basic and API key sign-ins become headers. Headers that were switched off are kept as lines that start with `#`, which aren't sent.
 
 Scripts, form uploads, other kinds of sign-in and Postman environments don't come across. The app lists the requests that need a look.
+
+## Import from Bruno
+
+1. In Transfuse, click Import and open your collection's folder.
+2. Pick `opencollection.yml`. In an older collection, pick `bruno.json`. A single YAML file exported from Bruno works too.
+3. If the collection has more than one environment, choose the one with the values to use.
+
+Folders, inherited headers and sign-ins, variables and environment values come across. Secrets don't, because Bruno keeps them outside the collection.
+
+Values are written into each request, so tokens from the environment end up in the files in `~/Transfuse`. Scripts, tests, file and multipart forms, gRPC, WebSocket and other kinds of sign-in are left out. The app lists what it skipped. It doesn't change your Bruno files.
 
 ## Good to know
 

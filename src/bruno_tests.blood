@@ -1,0 +1,104 @@
+namespace transfuse
+
+test "YAML is read the way Bruno writes it" {
+    let .Some(v) = read_yaml(r#"---
+# a comment
+info:
+  name: "a \"b\" \u00e9 \x41"
+  seq: 1.10
+
+list:
+- name: x: y
+  value: 'it''s'
+- name: z # not this
+  disabled: true
+  data: |-
+    {
+      "a": 1
+
+    }
+kept: |+
+  one
+
+folded: >
+  a
+  b
+
+  c
+long: "one\n
+
+  two \
+  three"
+none:
+flow: [a, "b, c", {d: 1}]
+plain: goes
+  on
+"#) else { assert false; return }
+    assert v.encode() == r#"{"info":{"name":"a \"b\" é A","seq":"1.10"},"list":[{"name":"x: y","value":"it's"},{"name":"z","disabled":true,"data":"{\n  \"a\": 1\n\n}"}],"kept":"one\n\n","folded":"a b\nc\n","long":"one\n\ntwo three","none":null,"flow":["a","b, c",{"d":"1"}],"plain":"goes on"}"#
+    for bad in ["a: &x 1", "a: \"b", "a: 1\n   b: 2", "a: [1", "a\nb: 1", "a: !!str 1", "a: \"\\q\""] { assert read_yaml(bad) is .None }
+}
+
+test "a .bru file has notes, quotes and long values" {
+    let all = blocks_of("headers {\n  @description('''\n    a: b\n  ''')\n  \"a: b\": c:d\n  ~off: 1\n  @type: kept\n  long: '''\n    one\n      two\n  '''\n}\n\nbody:json {\n  {\n    \"a\": {\n    }\n  }\n}\ntags [\n  x\n]\n") ?? []
+    let p = pairs_of(all, "headers")
+    assert p.len() == 4 && p[0].name == "a: b" && p[0].value == "c:d" && p[1].off && p[2].name == "@type" && p[3].value == "one\n  two"
+    assert text_in(all, "body:json") == "{\n  \"a\": {\n  }\n}"
+    assert blocks_of("headers {\n  a: b\n") is .None
+}
+
+fn put(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } { std.sys.Fs.write(path, std.bytes.of_str(text))? }
+
+fn old_shop() needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("/shop/environments")?
+    std.sys.Fs.make_dir_all("/shop/Users")?
+    std.sys.Fs.make_dir_all("/shop/node_modules")?
+    put("/shop/bruno.json", "{\"version\": \"1\", \"name\": \"Shop\", \"type\": \"collection\"}")?
+    put("/shop/collection.bru", "headers {\n  X-All: 1\n  X-Near: far\n}\n\nauth {\n  mode: bearer\n}\n\nauth:bearer {\n  token: {{token}}\n}\n\nvars:pre-request {\n  v: v1\n}\n")?
+    put("/shop/environments/Local.bru", "vars {\n  host: http://localhost\n  token: abc\n}\ncolor: #fff\n")?
+    put("/shop/Users/folder.bru", "meta {\n  name: People\n}\n\nauth {\n  mode: inherit\n}\n\nvars:pre-request {\n  v: v2\n}\n")?
+    put("/shop/Users/get.bru", "meta {\n  name: Get\n  type: http\n}\n\nget {\n  url: {{host}}/{{v}}/users/:id?a=1\n  body: none\n  auth: inherit\n}\n\nparams:path {\n  id: 7?\n}\n\nheaders {\n  x-near: near\n  ~Off: 1\n}\n")?
+    put("/shop/form.bru", "meta {\n  name: Form\n}\n\npost {\n  url: a.test\n  body: formUrlEncoded\n  auth: apikey\n}\n\nauth:apikey {\n  key: k\n  value: v\n  placement: queryparams\n}\n\nbody:form-urlencoded {\n  a: b c\n  ~d: 1\n}\n\ntests {\n  x\n}\n")?
+    put("/shop/node_modules/no.bru", "nope")?
+    put("/shop/bad.bru", "nope")?
+}
+
+test "a Bruno folder of .bru files becomes requests" {
+    provide { std.sys.MemFs } {
+        old_shop()?
+        let .Some(b) = read_bruno("/shop/bruno.json", "{}") else { assert false; return }
+        assert b.envs.len() == 1 && b.envs[0].name == "Local"
+        let got = import_bruno(b, .Some(0))
+        assert got.list.len() == 2
+        assert got.list[0].name == "People - Get"
+        assert got.list[0].request == Request { url: "http://localhost/v2/users/7%3F?a=1", headers: "X-All: 1\nx-near: near\n# Off: 1\nAuthorization: Bearer abc" }
+        assert got.list[1].request == Request { method: "POST", url: "a.test?k=v", headers: "X-All: 1\nX-Near: far\nContent-Type: application/x-www-form-urlencoded", body: "a=b%20c" }
+        assert std.text.join(got.notes, "\n") == "bad.bru: this file couldn't be read\nForm: scripts were left out"
+        assert import_bruno(b, .None).list[0].request.url == "{{host}}/v2/users/7%3F?a=1"
+    }
+}
+
+test "a Bruno collection in YAML becomes requests, from a folder or one file" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/y/environments")?
+        std.sys.Fs.make_dir_all("/y/Sub")?
+        let ask = "info:\n  name: Ask\n  type: graphql\ngraphql:\n  url: \"{{host}}\"\n  method: POST\n  body:\n    query: \"{ a }\"\n    variables: \"{}\"\n  auth: inherit\n"
+        put("/y/opencollection.yml", "opencollection: 1.0.0\ninfo:\n  name: Y\nrequest:\n  auth:\n    type: basic\n    username: u\n    password: p\nbundled: false\n")?
+        put("/y/environments/Base.yml", "name: Base\nvariables:\n  - name: host\n    value: base.test\n  - name: key\n    secret: true\n")?
+        put("/y/environments/Local.yml", "name: Local\nextends: Base\nvariables:\n  - name: other\n    value: 1\n")?
+        put("/y/Sub/ask.yml", ask)?
+        put("/y/Sub/live.yml", "info:\n  name: Live\n  type: websocket\n")?
+        put("/y/docker.yml", "services: {}\n")?
+        let .Some(b) = read_bruno("/y/opencollection.yml", std.sys.Fs.read_text("/y/opencollection.yml")?) else { assert false; return }
+        let got = import_bruno(b, .Some(1))
+        let want = Request { method: "POST", url: "base.test", headers: "Authorization: Basic dTpw\nContent-Type: application/json", body: "{\"query\": \"{ a }\", \"variables\": {}}" }
+        assert got.list.len() == 1 && got.list[0].name == "Sub - Ask" && got.list[0].request == want
+        assert std.text.join(got.notes, "\n") == "Sub - Live: this kind of request isn't supported"
+
+        let one = "opencollection: 1.0.0\nconfig:\n  environments:\n    - name: E\n      variables:\n        - name: host\n          value: e.test\nitems:\n  - info:\n      name: F\n      type: folder\n    items:\n      - info:\n          name: G\n          type: http\n        http:\n          method: get\n          url: \"{{host}}/:a/:b\"\n          params:\n            - name: a\n              value: x\n              type: path\n            - name: b\n              value: \"\"\n              type: path\n"
+        let .Some(b) = read_bruno("/one.yml", one) else { assert false; return }
+        let got = import_bruno(b, .Some(0))
+        assert got.list.len() == 1 && got.list[0].name == "F - G" && got.list[0].request == Request { url: "e.test/x/:b" }
+        assert std.text.join(got.notes, "\n") == "F - G: :b in the address wasn't filled in"
+        assert read_bruno("/y/docker.yml", "services: {}\n") is .None
+    }
+}

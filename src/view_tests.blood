@@ -103,6 +103,26 @@ test "the mouse and the keyboard work every part of the window" {
     }
 }
 
+test "a Bruno collection with two environments asks which to use" {
+    provide { std.sys.MemFs } {
+        transfuse.old_shop()?
+        let r = rig()
+        r.s.import_file("/shop/bruno.json")
+        assert r.s.bruno is .None && r.s.reply.text.starts_with("Imported 2 requests.\nValues are from the Local environment.\n")
+        transfuse.put("/shop/environments/Prod.bru", "vars {\n  host: https://prod\n}\n")?
+        r.s.import_file("/shop/bruno.json")
+        assert r.s.saved.len() == 2 && r.s.bruno is .Some(_)
+        r.w.invalidate()
+        r.frame()
+        let list = ui.key("root").child("main").child("panes").child("answer").child("envs").child("list")
+        r.does(.Activate { id: list.index(1).child("use") })
+        assert r.s.bruno is .None && r.s.saved.len() == 4 && r.s.reply.text.contains("the Prod environment")
+        r.s.import_file("/shop/bruno.json")
+        tell(mut r.s, .New)
+        assert r.s.bruno is .None && r.s.saved.len() == 4
+    }
+}
+
 test "a long reply draws only what is in view, and scrolls" {
     provide { std.sys.MemFs } {
         let r = rig()

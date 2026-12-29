@@ -185,6 +185,18 @@ priv fn answer(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
         v.text("wait", "Sending...", v.style(quiet))
         return
     }
+    if s.bruno is .Some(b) {
+        v.col("envs", ui.Box { w: .Fill, h: .Fill, gap: 12.0 }) { mut v =>
+            v.text("which", "Which environment has the values to use?", v.style(quiet))
+            v.scroll("list", ui.Box { h: .Fill, gap: 8.0, style: v.style(ui.Style { pad: ui.Insets.xy(18.0, 0.0) }) }) { mut v =>
+                for i in 0..b.envs.len() {
+                    v.row_ix(i, ui.Box {}) { mut v => ui.kit.button(mut v, "use", b.envs[i].name, ui.kit.ButtonStyle {}, .Dark, .Use(.Some(i))) }
+                }
+                ui.kit.button(mut v, "none", "None of them", ui.kit.ButtonStyle { kind: .Ghost }, .Dark, .Use(.None))
+            }
+        }
+        return
+    }
     if s.imported {
         pane(mut v, "code", s.reply, .Reply, w, h, s.code_face)
         return

@@ -75,7 +75,7 @@ test "an import saves everything, keeps what is open and reports" {
         assert transfuse.Request.from_file(std.sys.Fs.read_text("/box/M 2.http")?).url == "{{x}}"
         assert s.reply.text == "Imported 2 requests.\n\nTo check:\n- M: {{x}} isn't in the file, so fill it in by hand\n"
         s.import_file("/box/m.http")
-        assert s.saved.len() == 3 && s.reply.text.starts_with("This isn't a Postman collection.")
+        assert s.saved.len() == 3 && s.reply.text.starts_with("This isn't a Postman or Bruno collection.")
         tell(mut s, .Open(0))
         assert !s.imported
     }
