@@ -1,4 +1,4 @@
-# Builds and tries the app on Linux and Windows. Run it by hand: Windows minutes count double.
+# Builds and tries the app on Linux, Windows and Intel Macs. Run it by hand.
 name: Platforms
 on:
   workflow_dispatch:
@@ -6,8 +6,8 @@ on:
       only:
         description: Which system
         type: choice
-        options: [both, linux, windows]
-        default: both
+        options: [all, linux, windows, mac-intel]
+        default: all
 permissions:
   contents: read
 env:
@@ -15,7 +15,7 @@ env:
 
 jobs:
   linux:
-    if: inputs.only != 'windows'
+    if: inputs.only == 'all' || inputs.only == 'linux'
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
@@ -75,7 +75,7 @@ jobs:
             build/*.tar.gz
 
   windows:
-    if: inputs.only != 'linux'
+    if: inputs.only == 'all' || inputs.only == 'windows'
     runs-on: windows-2025
     timeout-minutes: 15
     steps:
@@ -123,3 +123,53 @@ jobs:
           path: |
             build/*.png
             build/*.zip
+
+  # Blood has no compiler for Intel Macs, so an Apple silicon Mac builds the app and an Intel one uses it.
+  mac-intel-build:
+    if: inputs.only == 'all' || inputs.only == 'mac-intel'
+    runs-on: macos-26
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blood
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSLO "$BLOOD/blood-0.0.25-macos-arm64.tar.gz"
+          echo "d480f13c805a11a829297fd5dcc9cb0cef71fbcbbacae87725dd3edaabdbe566  blood-0.0.25-macos-arm64.tar.gz" | shasum -a 256 -c
+          mkdir blood && tar xzf blood-0.0.25-macos-arm64.tar.gz -C blood
+          dirname "$(find "$PWD/blood" -name blood -type f | head -1)" >> "$GITHUB_PATH"
+          echo "BLOOD_CC=$(xcrun --find clang)" >> "$GITHUB_ENV"
+      - run: blood pkg fetch
+      - name: Build
+        run: |
+          sh tools/bundle.sh intel
+          file build/intel/Transfuse.app/Contents/MacOS/transfuse
+          ditto --norsrc -c -k --keepParent build/intel/Transfuse.app build/transfuse-mac-x86_64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac-intel-app
+          path: build/transfuse-mac-x86_64.zip
+
+  mac-intel:
+    needs: mac-intel-build
+    runs-on: macos-15-intel
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: mac-intel-app
+          path: build
+      - name: Use it
+        run: |
+          uname -m
+          ditto -x -k build/transfuse-mac-x86_64.zip build
+          nohup python3 tests/server.py >/dev/null 2>&1 &
+          sleep 2
+          python3 tests/mcp.py build/Transfuse.app/Contents/MacOS/transfuse
+          bash tests/drive-mac.sh "$PWD/build/Transfuse.app" "$PWD/build/mac"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mac-intel
+          path: build/*.png
