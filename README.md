@@ -24,6 +24,7 @@ Transfuse is free for personal use, non-profits and small companies. [Larger com
 2. Shows the reply with its status, time and size. JSON is laid out and coloured.
 3. Keeps every request you send as a `.http` file in `~/Transfuse`. There is no account.
 4. Imports Postman collections, in the v2.0 and v2.1 formats, and Bruno collections, in the YAML and `.bru` formats.
+5. Lets AI tools send your saved requests, [through MCP](#use-it-from-ai-tools).
 
 On Windows and Linux, press Ctrl instead of Command.
 
@@ -81,6 +82,34 @@ Scripts, form uploads, other kinds of sign-in and Postman environments don't com
 Folders, inherited headers and sign-ins, variables and environment values come across. Secrets don't, because Bruno keeps them outside the collection.
 
 Values are written into each request, so tokens from the environment end up in the files in `~/Transfuse`. Scripts, tests, file and multipart forms, gRPC, WebSocket and other kinds of sign-in are left out. The app lists what it skipped. It doesn't change your Bruno files.
+
+## Use it from AI tools
+
+Transfuse is also an MCP server. Claude Code, Cursor and other AI tools can list, read, send and save requests with it. Open the app once first, so your system lets it run.
+
+For Claude Code on a Mac, with the app in Applications:
+
+```
+claude mcp add transfuse -- /Applications/Transfuse.app/Contents/MacOS/transfuse mcp
+```
+
+For other tools, add this to their MCP settings. On Windows and Linux, use the path of `Transfuse.exe` or `transfuse`.
+
+```json
+{
+  "mcpServers": {
+    "transfuse": {
+      "command": "/Applications/Transfuse.app/Contents/MacOS/transfuse",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+- **Your sign-ins:** the AI tool can send a saved request with its sign-in, but Transfuse hides the values of headers and address parts that look like tokens or passwords. It doesn't hide secrets in a body, or ones the server repeats in its reply.
+- **Requests can change data.** A saved `DELETE` really deletes. Let your AI tool ask you before it sends.
+- **Files:** the AI tool could still open `~/Transfuse` itself if you let it read your files.
+- Requests that an AI tool saves show up in the window the next time you open the app. It never replaces a saved request.
 
 ## Good to know
 

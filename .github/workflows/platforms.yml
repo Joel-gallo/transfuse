@@ -61,6 +61,7 @@ jobs:
       - name: Use it
         run: |
           pgrep -f tests/server.py || (nohup python3 tests/server.py >/dev/null 2>&1 &)
+          python3 tests/mcp.py build/transfuse/transfuse
           xvfb-run -a -s '-screen 0 1280x800x24' bash tests/drive-linux.sh "$PWD/build/transfuse/transfuse" "$PWD/build/linux"
       - name: Measure Postman here too
         if: always()
@@ -109,6 +110,8 @@ jobs:
       - name: Use it
         run: |
           $s = Start-Process python tests/server.py -PassThru -WindowStyle Hidden
+          python tests/mcp.py build/Transfuse.exe
+          if ($LASTEXITCODE) { exit 1 }
           ./tests/drive-windows.ps1 "$PWD\build\Transfuse.exe" "$PWD\build\windows"
       - name: Measure Postman here too
         if: always()

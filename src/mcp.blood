@@ -1,0 +1,219 @@
+/// Lets AI tools use the saved requests, as an MCP server on standard input and output.
+/// https://modelcontextprotocol.io/specification
+namespace transfuse
+
+/// The first one has no opening handshake. The others start with `initialize`.
+priv const VERSIONS: [str; 5] = ["2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
+priv const SERVER: str = r#"{"name":"transfuse","title":"Transfuse","version":"0.3.0"}"#
+priv const ABOUT: str = "Transfuse keeps the user's HTTP requests. Prefer send_saved_request when a saved request fits, because it signs in with the user's own headers. Their values are hidden from you."
+priv const HIDDEN: str = "(hidden)"
+priv const SHOWN_MAX: u64 = 100_000
+priv const WAIT_MS: u64 = 60_000
+
+priv const TOOLS: str = r#"[
+{"name":"list_requests","title":"List saved requests","description":"Lists the requests saved in Transfuse, with their names, methods and addresses.","inputSchema":{"type":"object","properties":{},"additionalProperties":false},"annotations":{"readOnlyHint":true,"openWorldHint":false}},
+{"name":"get_request","title":"Read a saved request","description":"Shows a saved request with its headers and body. Values of sign-in headers are hidden.","inputSchema":{"type":"object","properties":{"name":{"type":"string","description":"A name from list_requests"}},"required":["name"],"additionalProperties":false},"annotations":{"readOnlyHint":true,"openWorldHint":false}},
+{"name":"send_saved_request","title":"Send a saved request","description":"Sends a saved request exactly as it is saved, with its sign-in, and returns the status, headers and body. It can change or delete data on the server.","inputSchema":{"type":"object","properties":{"name":{"type":"string","description":"A name from list_requests"}},"required":["name"],"additionalProperties":false},"annotations":{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":true}},
+{"name":"send_request","title":"Send a new request","description":"Sends an HTTP request without saving it, and returns the status, headers and body. It can change or delete data on the server.","inputSchema":{"type":"object","properties":{"method":{"type":"string","enum":["GET","POST","PUT","PATCH","DELETE","HEAD","OPTIONS"],"default":"GET"},"url":{"type":"string"},"headers":{"type":"object","additionalProperties":{"type":"string"}},"body":{"type":"string"}},"required":["url"],"additionalProperties":false},"annotations":{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":true}},
+{"name":"save_request","title":"Save a request","description":"Saves a new request in Transfuse without sending it. It never replaces one: if the name is taken, the new one gets a number.","inputSchema":{"type":"object","properties":{"name":{"type":"string"},"method":{"type":"string","enum":["GET","POST","PUT","PATCH","DELETE","HEAD","OPTIONS"],"default":"GET"},"url":{"type":"string"},"headers":{"type":"object","additionalProperties":{"type":"string"}},"body":{"type":"string"}},"required":["name","url"],"additionalProperties":false},"annotations":{"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}}
+]"#
+
+/// Answers messages, one a line, until the other side closes the input.
+pub fn serve(folder: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { std.sys.IoError } {
+    let held = std.bytes.Bytes.new()
+    while true {
+        let from_ = held.len()
+        if std.sys.Stdio.read_in(mut held)? == 0 { return }
+        let start: u64 = 0
+        for i in from_..held.len() {
+            if held.view_of()[i] != 10 { continue }
+            let line = std.text.from_utf8_lossy(held.view_of()[start..i])
+            start = i + 1
+            if line.trim().is_empty() { continue }
+            if reply_to(line, folder) is .Some(out) { std.sys.Stdio.write_out(std.bytes.of_str("$out\n"))? }
+        }
+        if start > 0 {
+            let rest = std.bytes.Bytes.new()
+            rest.push_bytes(held.view_of()[start..held.len()])
+            held = move rest
+        }
+    }
+}
+
+/// The answer to one message, or nothing if it doesn't ask for one.
+fn reply_to(line: str, folder: str) -> Option<str> needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    let read: Option<std.json.Value> = try std.json.decode_value_bytes(std.bytes.of_str(line), 200)
+    let .Some(m) = read else { return .Some(refusal("null", -32700, "This isn't JSON")) }
+    if !m.is_object() || member(m, "method").as_str() is .None {
+        // Answers to a server's own questions have no method. This server asks none.
+        return if m.is_object() && m.get_view("id") is .Some(_) && (m.get_view("result") is .Some(_) || m.get_view("error") is .Some(_)) { .None } else { .Some(refusal("null", -32600, "This isn't a request")) }
+    }
+    let .Some(asked) = m.get_view("id") else { return .None }
+    let id = asked.to_owned().encode()
+    let params = member(m, "params")
+    let version = text_of(member(params, "_meta"), "io.modelcontextprotocol/protocolVersion")
+    if !version.is_empty() && !versions().contains(json_text(version)) {
+        return .Some("{\"jsonrpc\":\"2.0\",\"id\":$id,\"error\":{\"code\":-32022,\"message\":\"Unsupported protocol version\",\"data\":{\"supported\":${versions()},\"requested\":${json_text(version)}}}}")
+    }
+    let result = match text_of(m, "method") {
+        "initialize" => {
+            let want = text_of(params, "protocolVersion")
+            // A client that knows the first version doesn't send this.
+            let known = false
+            for i in 1..VERSIONS.len() { if VERSIONS[i] == want { known = true } }
+            if !known { want = "2025-11-25" }
+            "{\"protocolVersion\":${json_text(want)},\"capabilities\":{\"tools\":{}},\"serverInfo\":$SERVER,\"instructions\":${json_text(ABOUT)}}"
+        }
+        "server/discover" => "{\"resultType\":\"complete\",\"supportedVersions\":${versions()},\"capabilities\":{\"tools\":{}},\"instructions\":${json_text(ABOUT)},\"ttlMs\":3600000,\"cacheScope\":\"public\",\"_meta\":{\"io.modelcontextprotocol/serverInfo\":$SERVER}}"
+        "ping" => "{}"
+        "tools/list" => "{\"resultType\":\"complete\",\"tools\":${TOOLS.replace("\n", "")},\"ttlMs\":3600000,\"cacheScope\":\"public\"}"
+        "tools/call" => {
+            let name = text_of(params, "name")
+            let args = member(params, "arguments")
+            if !args.is_object() && !args.is_null() { return .Some(refusal(id, -32602, "The arguments must be an object")) }
+            let .Some((ok, text)) = use_tool(name, args, folder) else { return .Some(refusal(id, -32602, "Unknown tool: $name")) }
+            "{\"resultType\":\"complete\",\"content\":[{\"type\":\"text\",\"text\":${json_text(text)}}],\"isError\":${!ok}}"
+        }
+        _ => return .Some(refusal(id, -32601, "Method not found"))
+    }
+    .Some("{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":$result}")
+}
+
+priv fn versions() -> str {
+    let out: Vec<str> = []
+    for v in VERSIONS { out.push(json_text(v)) }
+    "[${std.text.join(out, ",")}]"
+}
+
+priv fn refusal(id: str, code: i64, why: str) -> str {
+    "{\"jsonrpc\":\"2.0\",\"id\":$id,\"error\":{\"code\":$code,\"message\":${json_text(why)}}}"
+}
+
+/// Whether it worked and what to say, or nothing if there is no such tool.
+priv fn use_tool(name: str, args: std.json.Value, folder: str) -> Option<(bool, str)> needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    let own = match name {
+        "list_requests" | "get_request" | "send_saved_request" => true
+        "send_request" | "save_request" => false
+        _ => return .None
+    }
+    let list: Vec<Saved> = []
+    if name != "send_request" {
+        match try load(folder) {
+            .Ok(all) => list = move all
+            .Err(_) => return .Some((false, "Could not read $folder"))
+        }
+    }
+    if name == "list_requests" {
+        if list.is_empty() { return .Some((true, "There are no saved requests.")) }
+        let out = ""
+        for r in list { out.push("${r.name}: ${r.request.method} ${hide_address(r.request.url)}\n") }
+        return .Some((true, out))
+    }
+    let r = Request {}
+    let title = text_of(args, "name")
+    if own {
+        let found = false
+        for s in list { if !found && s.name == title { r = s.request.clone(); found = true } }
+        for s in list { if !found && same_name(s.name, title) { r = s.request.clone(); found = true } }
+        if !found { return .Some((false, "There is no saved request named \"$title\". Use list_requests to see the names.")) }
+        if name == "get_request" { return .Some((true, hide(r).to_file())) }
+    } else {
+        r.url = text_of(args, "url").trim()
+        if r.url.is_empty() { return .Some((false, "url is missing")) }
+        let method = text_of(args, "method")
+        if !method.is_empty() {
+            if !is_method(method) { return .Some((false, "$method isn't a method that Transfuse can send")) }
+            r.method = method
+        }
+        r.body = text_of(args, "body")
+        if member(args, "headers") is .Object { keys, values } {
+            for i in 0..keys.len() {
+                let value = if values[i].as_str() is .Some(text) { text } else { values[i].encode() }
+                add_header(mut r, keys[i].replace(":", " "), value, false)
+            }
+        }
+    }
+    if name == "save_request" {
+        // A line break in an address would become a header in the file.
+        r.url = r.url.replace("\r", "").replace("\n", "")
+        let clean = file_name(title)
+        if clean.is_empty() { return .Some((false, "name is missing")) }
+        let free = free_name(list, clean, .None)
+        if (try save(folder, free, r)) is .Err(_) { return .Some((false, "Could not save to $folder")) }
+        return .Some((true, "Saved as \"$free\"."))
+    }
+    if r.body.len() > 9_000_000 { return .Some((false, "The body is too large. It can be up to 9 MB.")) }
+    let left = left_in("${r.url}\n${r.headers}")
+    if own && !left.is_empty() { return .Some((false, "Not sent. {{${left[0]}}} has no value in this request. The user has to fill it in.")) }
+    let started: Option<Wire> = try Wire.start(r)
+    let .Some(w) = move started else { return .Some((false, "Could not start curl")) }
+    let waited: u64 = 0
+    while !w.pump() {
+        if waited >= WAIT_MS { Wire.drop(move w); return .Some((false, "There was no complete reply within a minute.")) }
+        std.sys.Clock.sleep(std.time.millis(5))
+        waited += 5
+    }
+    let got = Wire.finish(move w)
+    if got.status == 0 { return .Some((false, got.error.clone())) }
+    .Some((true, told(got)))
+}
+
+/// A reply as text: the status line, the headers, an empty line and the body.
+priv fn told(r: Reply) -> str {
+    let out = "Status ${r.status}, ${time_text(r.micros)}, ${size_text(r.body.len())}\n"
+    for line in r.head.replace("\r", "").lines() {
+        let colon = line.find(":") ?? 0
+        if colon == 0 { continue }
+        out.push(if is_secret(line[0..colon]) { "${line[0..colon]}: $HIDDEN" } else { line.clone() })
+        out.push("\n")
+    }
+    out.push("\n")
+    let .Some((text, _)) = r.readable() else { out.push("The body isn't text."); return out }
+    if text.len() <= SHOWN_MAX { out.push(text); return out }
+    out.push(text[0..std.text.floor_char_boundary(text, SHOWN_MAX)])
+    out.push("\n\nThe rest of the body was left out. It has ${text.len()} bytes in all.")
+    out
+}
+
+/// Whether a header or a part of an address is likely to hold a password or a token.
+fn is_secret(name: str) -> bool {
+    let letters = std.bytes.Bytes.new()
+    for i in 0..name.len() { letters.push_byte(lower(name.byte(i))) }
+    let low = std.text.from_utf8_lossy(letters)
+    for word in ["auth", "token", "key", "secret", "cookie", "password", "passwd", "session", "signature", "credential"] { if low.contains(word) { return true } }
+    false
+}
+
+/// The request without the values that sign the user in.
+fn hide(r: Request) -> Request {
+    let out = Request { method: r.method.clone(), url: hide_address(r.url), headers: "", body: r.body.clone() }
+    for line in r.headers.lines() {
+        let colon = line.find(":") ?? 0
+        if !out.headers.is_empty() { out.headers.push("\n") }
+        out.headers.push(if colon > 0 && is_secret(line[0..colon]) { "${line[0..colon]}: $HIDDEN" } else { line.clone() })
+    }
+    out
+}
+
+fn hide_address(url: str) -> str {
+    let start = url.find("://") ?? 0
+    if start > 0 { start += 3 }
+    let query = url.find("?") ?? url.len()
+    let path = url.find_from("/", start) ?? query
+    let host = url[start..std.num.max(start, std.num.min(path, query))].clone()
+    let out = url[0..start].clone()
+    let at: u64 = 0
+    while (try host.find_from("@", at)) is .Ok(i) { at = i + 1 }
+    if at > 0 { out.push("$HIDDEN@") }
+    out.push(host[at..host.len()])
+    out.push(url[start + host.len()..std.num.max(query, start + host.len())])
+    if query >= url.len() { return out }
+    let first = true
+    for part in url[query + 1..url.len()].clone().split("&") {
+        out.push(if first { "?" } else { "&" })
+        first = false
+        let eq = part.find("=") ?? part.len()
+        out.push(if eq < part.len() && is_secret(part[0..eq]) { "${part[0..eq]}=$HIDDEN" } else { part.clone() })
+    }
+    out
+}

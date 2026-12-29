@@ -376,6 +376,10 @@ fn exchange(mut s: App, mut wire: Option<transfuse.Wire>) -> bool needs { std.sy
 
 pub fn main() -> u8 {
     provide { std.sys.Host, ui.WindowHost } {
+        if std.sys.Env.arg(0) == .Some("mcp") {
+            let ended: Option<()> = try transfuse.serve(folder())
+            return if ended is .Some(_) { 0 } else { 1 }
+        }
         let s = App.start(folder())
         let r = ui.app.Runner.open<ui.app.Main, Msg>()
         defer r.close()

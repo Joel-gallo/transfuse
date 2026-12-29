@@ -1,0 +1,54 @@
+"""Uses the app as an MCP server, beside tests/server.py. Usage: mcp.py APP"""
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import threading
+
+home = tempfile.mkdtemp()
+box = os.path.join(home, "Transfuse")
+os.mkdir(box)
+with open(os.path.join(box, "Users.http"), "w", newline="") as f:
+    f.write("GET localhost:8765/echo?api_key=k1\nAuthorization: Bearer s3cret\n\n")
+
+env = dict(os.environ, HOME=home, USERPROFILE=home)
+app = subprocess.Popen([sys.argv[1], "mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env)
+threading.Timer(60, app.kill).start()
+count = 0
+
+
+def ask(method, **params):
+    global count
+    count += 1
+    app.stdin.write(json.dumps({"jsonrpc": "2.0", "id": count, "method": method, "params": params}, ensure_ascii=False).encode() + b"\n")
+    app.stdin.flush()
+    got = json.loads(app.stdout.readline())
+    assert got["id"] == count, got
+    return got["result"]
+
+
+def use(tool, **args):
+    got = ask("tools/call", name=tool, arguments=args)
+    return got["isError"], got["content"][0]["text"]
+
+
+assert ask("initialize", protocolVersion="2025-11-25", capabilities={})["serverInfo"]["name"] == "transfuse"
+app.stdin.write(b'{"jsonrpc":"2.0","method":"notifications/initialized"}\r\n')
+assert "2026-07-28" in ask("server/discover")["supportedVersions"]
+assert len(ask("tools/list")["tools"]) == 5
+assert use("list_requests") == (False, "Users: GET localhost:8765/echo?api_key=(hidden)\n")
+assert "s3cret" not in use("get_request", name="Users")[1]
+bad, text = use("send_saved_request", name="users")
+assert not bad and text.startswith("Status 200, ") and "Bearer s3cret" in text and "api_key=k1" in text, text
+bad, text = use("send_request", method="POST", url="localhost:8765/x", headers={"X-A": "é"}, body='{"a": "日本"}')
+assert not bad and '"method": "POST"' in text and "日本" in text, text
+bad, text = use("send_request", url="localhost:8765/big")
+assert not bad and len(text) < 110_000 and "left out" in text
+assert use("send_request", url="localhost:1/x")[0]
+assert use("save_request", name="New", url="a.test", headers={"A": "b"}) == (False, 'Saved as "New".')
+assert os.path.exists(os.path.join(box, "New.http"))
+app.stdin.close()
+assert app.wait(10) == 0
+print("RESULT mcp worked", flush=True)
+os._exit(0)
