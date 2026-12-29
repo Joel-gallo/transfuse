@@ -10,7 +10,7 @@ A 1.8 MB API client for Mac, Windows and Linux. It imports your Postman and Brun
 
 Get it from [Releases](https://github.com/s-kris/transfuse/releases).
 
-- **Mac:** macOS 15 or later. Take `mac-arm64` for Apple silicon, or `mac-x86_64` (beta) for an Intel Mac. Apple hasn't checked this app, so your Mac blocks it the first time. Try to open it once, then go to System Settings, Privacy & Security, and choose Open Anyway.
+- **Mac:** Apple silicon, macOS 15 or later. Apple hasn't checked this app, so your Mac blocks it the first time. Try to open it once, then go to System Settings, Privacy & Security, and choose Open Anyway.
 - **Windows (beta):** Windows 10 or 11, x64. The app isn't signed. If Windows stops it, choose More info, then Run anyway.
 - **Linux (beta):** x64. See [what it needs](#windows-and-linux).
 
@@ -62,7 +62,7 @@ Transfuse 0.1.0 and Postman 12.42.3, on the same machine for each system, on 29 
 
 - **Windows** needs Windows 10 or 11 on x64, which come with curl. The app isn't signed, so Windows warns about it.
 - **Linux** needs x64, `curl`, a Vulkan driver, FreeType, HarfBuzz and Fontconfig. Import also needs `zenity`. Chinese, Japanese and Korean text needs the Noto Sans Mono CJK font, and still shows as boxes in request names and addresses.
-- The Platforms workflow on GitHub uses the app on both, and on an Intel Mac, like a person would. It sends requests, pastes a body, copies a reply, imports a collection through the system's file dialog and checks that closing the window saves. We have not tried it on other Windows or Linux computers.
+- The Platforms workflow on GitHub uses the app on both like a person would. It sends requests, pastes a body, copies a reply, imports a collection through the system's file dialog and checks that closing the window saves. We have not tried it on other Windows or Linux computers.
 
 ## Import from Postman
 
@@ -140,8 +140,7 @@ All of the app's own code is Blood. It relies on two things that are not:
 You need Blood 0.0.25 and a Clang newer than Apple's version 16 ([anomalyco/blood#1926](https://github.com/anomalyco/blood/issues/1926)). Put it in `.toolchain/` or set `BLOOD_CC`.
 
 ```sh
-tools/bundle.sh         # makes build/Transfuse.app
-tools/bundle.sh intel   # makes build/intel/Transfuse.app
+tools/bundle.sh   # makes build/Transfuse.app
 blood test
 ```
 
@@ -152,9 +151,7 @@ python3 tests/server.py &
 TRANSFUSE_LIVE=1 blood test
 ```
 
-The Intel build needs an Apple silicon Mac and Apple's Clang 17 or later, because Blood has no compiler for Intel Macs.
-
-To build for Windows, Linux and Intel Macs, run the Platforms workflow on GitHub and download its files.
+To build for Windows and Linux, run the Platforms workflow on GitHub and download its files.
 
 ## License
 

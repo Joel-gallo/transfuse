@@ -2,12 +2,11 @@
 
 ## 2026-12-29
 
-Transfuse 0.2.0 adds Bruno, 0.3.0 adds MCP, and 0.4.0 adds Postman backups and Intel Macs. Everything else under Added came with 0.1.0.
+Transfuse 0.2.0 adds Bruno, 0.3.0 adds MCP, and 0.4.0 adds Postman backups. Everything else under Added came with 0.1.0.
 
 ### Added
 
 - **0.4.0:** A whole Postman backup can be imported at once. Pick the zip that Postman emails you from Export Data. Every collection comes across, and environment values are filled in from the environment you choose. Before, you had to export and import each collection by itself.
-- **0.4.0:** A download for Intel Macs, as a beta. Before, the Mac app only ran on Apple silicon.
 - **0.3.0:** AI tools such as Claude Code and Cursor can use Transfuse through MCP. They can list, read, send and save requests. Values of sign-in headers are hidden from them.
 - **0.2.0:** Bruno collections can be imported, in the YAML and the older `.bru` format. Environment values are filled in, and a collection with several environments asks which one to use.
 - Transfuse 0.1.0, the first version. Send a request with a method, address, headers and body, and read the reply with its status, time and size. JSON replies are laid out and coloured.
