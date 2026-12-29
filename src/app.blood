@@ -21,7 +21,7 @@ pub enum Msg {
     Save
     Autosave
     Import
-    /// The environment whose values a Bruno import uses, or none of them.
+    /// The environment whose values an import uses, or none of them.
     Use(Option<u64>)
     Quit
 }
@@ -63,6 +63,8 @@ pub struct App {
     imported: bool = false
     /// A Bruno collection that waits for the user to pick one of its environments.
     bruno: Option<transfuse.Bruno> = .None
+    /// The same for a Postman backup.
+    backup: Option<transfuse.Backup> = .None
 }
 
 pub fn App.start(folder: str) -> App needs { std.sys.Fs } {
@@ -96,6 +98,7 @@ priv fn App.clear_reply(mut s: App) {
     s.result = .None
     s.imported = false
     s.bruno = .None
+    s.backup = .None
     s.reply = transfuse.Code { editable: false }
     s.reply_head = transfuse.Code { lang: "headers", editable: false }
 }
@@ -220,6 +223,7 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
         .Import => s.choosing = true
         .Use(env) => {
             if std.mem.replace(mut s.bruno, .None) is .Some(b) { s.take_bruno(b, env) }
+            if std.mem.replace(mut s.backup, .None) is .Some(b) { s.take_backup(b, env) }
         }
         .Quit => { s.store(); cmds.quit() }
     }
@@ -229,6 +233,7 @@ fn App.arrived(mut s: App, r: transfuse.Reply) {
     s.sending = false
     s.imported = false
     s.bruno = .None
+    s.backup = .None
     s.result = .Some(Result { status: r.status, micros: r.micros, bytes: r.body.len(), error: r.error.clone() })
     let shown = r.readable()
     s.reply = if shown is .Some((text, lang)) { transfuse.Code.of(text, lang, false) }
@@ -260,8 +265,10 @@ priv fn change(mut c: transfuse.Code, act: transfuse.Act, pane: transfuse.Pane) 
     c.revision != before
 }
 
-/// Imports a Postman or Bruno collection. A Bruno one with several environments asks which to use first.
+/// Imports a Postman or Bruno collection, or a Postman backup. With several environments it asks which to use first.
 pub fn App.import_file(mut s: App, path: str) needs { std.sys.Fs } {
+    let bytes: Option<Vec<u8>> = try std.sys.Fs.read(path)
+    let bytes = bytes ?? []
     let text: Option<str> = try std.sys.Fs.read_text(path)
     let text = text ?? ""
     s.stop()
@@ -271,14 +278,23 @@ pub fn App.import_file(mut s: App, path: str) needs { std.sys.Fs } {
         s.take(got, "")
     } else if transfuse.read_bruno(path, text) is .Some(b) {
         if b.envs.len() > 1 { s.bruno = .Some(b) } else { s.take_bruno(b, if b.envs.is_empty() { .None } else { .Some(0) }) }
+    } else if transfuse.read_backup(bytes) is .Some(b) {
+        if b.envs.len() > 1 { s.backup = .Some(b) } else { s.take_backup(b, if b.envs.is_empty() { .None } else { .Some(0) }) }
     } else {
         s.imported = true
-        s.reply = transfuse.Code.of("This isn't a Postman or Bruno collection.\n\nPostman: open the menu beside a collection, choose Export\nand pick the JSON file it saves.\n\nBruno: open the collection's folder and pick opencollection.yml\nor bruno.json.", "", false)
+        s.reply = transfuse.Code.of("This isn't a Postman or Bruno collection.\n\nPostman: open the menu beside a collection, choose Export\nand pick the JSON file it saves. For all of them at once, pick\nthe zip from Export Data in Postman's account settings.\n\nBruno: open the collection's folder and pick opencollection.yml\nor bruno.json.", "", false)
     }
 }
 
 priv fn App.take_bruno(mut s: App, b: transfuse.Bruno, env: Option<u64>) needs { std.sys.Fs } {
     s.take(transfuse.import_bruno(b, env), if env is .Some(i) { "Values are from the ${b.envs[i].name} environment.\n" } else { "" })
+}
+
+priv fn App.take_backup(mut s: App, b: transfuse.Backup, env: Option<u64>) needs { std.sys.Fs } {
+    let n = b.collections.len()
+    let about = "From $n ${if n == 1 { "collection" } else { "collections" }}.\n"
+    if env is .Some(i) { about.push("Values are from the ${b.envs[i].name} environment.\n") }
+    s.take(transfuse.import_backup(b, env), about)
 }
 
 /// Saves every request of a collection, and shows what came across.

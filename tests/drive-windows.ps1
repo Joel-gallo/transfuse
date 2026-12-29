@@ -83,6 +83,15 @@ Shot bru
 if (!(Test-Path "$box\Old ping.http")) { Fail 'importing .bru files' }
 
 [void][Win]::SetForegroundWindow($p.MainWindowHandle)
+Click 190 28; Start-Sleep 5
+Keys "$PSScriptRoot\postman-backup.zip"; Keys '{ENTER}'; Start-Sleep 4
+Shot backup
+[void][Win]::SetForegroundWindow($p.MainWindowHandle)
+Click 604 218; Start-Sleep 1     # The Local environment
+Shot backup-done
+if (!(Test-Path "$box\Billing - Pay.http") -or !(Select-String -Quiet 'GET http://localhost:8765/users' "$box\Shop - Users - List.http")) { Fail 'importing a Postman backup' }
+
+[void][Win]::SetForegroundWindow($p.MainWindowHandle)
 Click 600 66; Keys '{END}'; Keys '?changed=1'
 Keys '%{F4}'; Start-Sleep 3
 if (!$p.HasExited) { Fail 'closing' }
