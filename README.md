@@ -1,6 +1,6 @@
 # Transfuse
 
-A 1.7 MB API client for Mac, Windows and Linux. It imports your Postman and Bruno collections and needs no account. Written in [Blood](https://blood-lang.org).
+A 1.8 MB API client for Mac, Windows and Linux. It imports your Postman and Bruno collections and needs no account. Written in [Blood](https://blood-lang.org).
 
 [![Watch the 21-second film](docs/film.jpg)](docs/film.mp4)
 
