@@ -69,9 +69,16 @@ Transfuse 0.1.0 and Postman 12.42.3, on the same machine for each system, on 29 
 1. In Postman, open the menu beside a collection, choose Export and save the JSON file.
 2. In Transfuse, click Import and pick that file.
 
-Each request becomes a saved request. Its folder becomes part of its name, such as `Users - Get one`. Variables from the collection are filled in, and bearer, basic and API key sign-ins become headers. Headers that were switched off are kept as lines that start with `#`, which aren't sent.
+To bring all your collections at once:
 
-Scripts, form uploads, other kinds of sign-in and Postman environments don't come across. The app lists the requests that need a look.
+1. In Postman, open Settings, Account settings, Account, Export Data. Choose collections and environments, then Request Data Export. In a team, only admins can do this.
+2. Postman emails you a link to a zip file. The link works for two days.
+3. In Transfuse, click Import and pick the zip. You don't need to unpack it.
+4. If the backup has more than one environment, choose the one with the values to use. It is used for every collection.
+
+Each request becomes a saved request. Its folder becomes part of its name, such as `Users - Get one`. In a backup, the name starts with the collection. Variables from the collection are filled in, and bearer, basic and API key sign-ins become headers. Headers that were switched off are kept as lines that start with `#`, which aren't sent.
+
+Scripts, form uploads, other kinds of sign-in and Postman's history don't come across. Environments only come across in a backup. The app lists the requests that need a look.
 
 ## Import from Bruno
 

@@ -13,17 +13,23 @@ pub fn import_postman(text: str) -> Option<Imported> {
     // Postman's own API puts the collection one level down.
     if root.get_view("collection") is .Some(inner) { root = inner.to_owned() }
     if !(root.get_view("item") is .Some(items) && items.is_array()) { return .None }
-    let vars = Map.new<str, str>()
+    let out = Imported { list: [], notes: [] }
+    add_collection(root, "", Map.new<str, str>(), Map.new<str, str>(), mut out)
+    .Some(out)
+}
+
+/// Adds the requests of one collection. Its own variables win over `under`, and `over` wins over them.
+priv fn add_collection(root: std.json.Value, path: str, under: Map<str, str>, over: Map<str, str>, mut out: Imported) {
+    let vars = under.clone()
     for v in list_of(root, "variable") {
         let key = text_of(v, "key")
         if key.is_empty() { key = text_of(v, "id") }
         let value = text_of(v, "value")
         // Bruno and Postman leave the value empty when it is kept outside the file.
-        if !off(v) && !value.is_empty() { vars.insert(key, value) }
+        if !off(v) && !value.is_empty() { vars.insert(key.clone(), value.clone()) }
     }
-    let out = Imported { list: [], notes: [] }
-    walk(root, Around { path: "", auth: member(root, "auth") }, vars, mut out)
-    .Some(out)
+    for (key, value) in over.entries() { vars.insert(key.clone(), value.clone()) }
+    walk(root, Around { path: path.clone(), auth: member(root, "auth") }, vars, mut out)
 }
 
 priv fn walk(at: std.json.Value, around: Around, vars: Map<str, str>, mut out: Imported) {

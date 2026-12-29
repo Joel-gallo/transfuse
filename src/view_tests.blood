@@ -141,3 +141,18 @@ test "a long reply draws only what is in view, and scrolls" {
         assert r.s.reply.row_of(r.s.reply.caret) == 80002
     }
 }
+
+test "a Postman backup with two environments asks which to use" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.write("/backup.zip", transfuse.backup_zip())?
+        let r = rig()
+        r.s.import_file("/backup.zip")
+        assert r.s.saved.is_empty() && r.s.backup is .Some(_)
+        r.w.invalidate()
+        r.frame()
+        let list = ui.key("root").child("main").child("panes").child("answer").child("envs").child("list")
+        r.does(.Activate { id: list.index(0).child("use") })
+        assert r.s.backup is .None && r.s.saved.len() == 2 && r.s.saved[1].name == "Shop - Users - List"
+        assert r.s.reply.text == "Imported 2 requests.\nFrom 2 collections.\nValues are from the Local environment.\n"
+    }
+}

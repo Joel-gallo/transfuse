@@ -90,7 +90,7 @@ pub fn Request.curl_config(r: Request) -> str {
     // Windows has no name for the second stream, so the headers go in front of the body there.
     out.push(if WINDOWS { "dump-header = \"-\"\n" } else { "dump-header = \"/dev/stderr\"\n" })
     out.push("write-out = \"%{stderr}\\n%{http_code} %{time_total} %{size_header}\"\n")
-    setting(mut out, "user-agent", "Transfuse/0.3")
+    setting(mut out, "user-agent", "Transfuse/0.4")
     setting(mut out, "url", r.address())
     for line in r.header_lines().lines() { setting(mut out, "header", line) }
     // `data-raw`, because `data` would read a file for a body that starts with `@`.
