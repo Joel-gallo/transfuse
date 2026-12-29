@@ -127,7 +127,7 @@ jobs:
   # Blood has no compiler for Intel Macs, so an Apple silicon Mac builds the app and an Intel one uses it.
   mac-intel-build:
     if: inputs.only == 'all' || inputs.only == 'mac-intel'
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4

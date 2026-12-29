@@ -21,4 +21,5 @@ Transfuse 0.2.0 adds Bruno, 0.3.0 adds MCP, and 0.4.0 adds Postman backups and I
 
 ### Fixed
 
+- **0.4.0:** The list of methods now highlights the one under the mouse, and a click on an empty part of the window closes it.
 - **0.2.0:** Importing a collection with empty variables no longer drops them without a word. `{{host}}/users` used to become `/users`. The name now stays in the request and is listed as something to fill in. Bruno's Postman export writes its environment variables this way.

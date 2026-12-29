@@ -11,6 +11,8 @@ pub enum Msg {
     Delete
     Name(str)
     Menu
+    /// A click on nothing, which closes the menu.
+    Shut
     Method(u64)
     Url(str)
     Tab(Which)
@@ -201,6 +203,7 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
         }
         .Name(t) => { s.name = move t; s.edited(mut cmds) }
         .Menu => s.menu = !listed
+        .Shut => {}
         .Method(i) => { s.method = i; s.edited(mut cmds) }
         .Url(t) => { s.url = move t; s.edited(mut cmds) }
         .Tab(w) => if w is .Headers || w is .Body { s.ask = w } else { s.answer = w }
