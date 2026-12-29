@@ -2,6 +2,7 @@
 import gzip
 import http.server
 import json
+import socket
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -37,4 +38,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
     do_GET = do_POST = do_PUT = do_PATCH = do_DELETE = do_HEAD = do_OPTIONS = answer
 
 
+# Looking up this name takes long on some Macs, and makes them ask about the local network.
+socket.getfqdn = lambda name="": name
 http.server.ThreadingHTTPServer(("127.0.0.1", 8765), Handler).serve_forever()

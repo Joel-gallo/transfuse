@@ -54,6 +54,7 @@ reply() { click 900 400; key $A cmd; key $C cmd; pbpaste; }
 pick() {
     click 187 56; sleep 3
     shot "$2-dialog"
+    click 830 89; sleep .5       # The dialog's title. The keyboard is still with the app.
     key $G cmd shift; sleep 1.5
     key $A cmd; paste "$1"; sleep 1.5
     key $RETURN; sleep 1.5
