@@ -20,6 +20,31 @@ say() { xdotool type --delay 25 "$1"; sleep .3; }
 # What the reply pane holds, by way of the clipboard.
 reply() { click 900 400; key ctrl+a; key ctrl+c; timeout 5 xclip -o -selection clipboard; }
 memory() { awk '/^Pss:/{print $2}' "/proc/$pid/smaps_rollup"; }
+# Imports a file through the system's dialog. $2 names the pictures.
+pick() {
+    click 196 28; sleep 3
+    shot "$2-dialog"
+    dialog=$(xdotool search --onlyvisible --name 'Import a Postman' | head -1) || fail 'opening the file dialog'
+    xdotool windowactivate --sync "$dialog"
+    # Pasted, because the dialog completes what is typed.
+    printf %s "$1" | xclip -selection clipboard
+    key ctrl+l; key ctrl+a; key ctrl+v; sleep 1
+    # The first press can only accept the path. The next one closes the dialog.
+    for how in Return Return ok ok; do
+        xdotool search --onlyvisible --name 'Import a Postman' >/dev/null || break
+        if [ $how = ok ]; then
+            eval "$(xdotool getwindowgeometry --shell "$dialog" | grep -E '^(X|Y|WIDTH|HEIGHT)=')"
+            echo "dialog at $X,$Y size $WIDTH,$HEIGHT"
+            xdotool mousemove $((X + WIDTH - 40)) $((Y + HEIGHT - 34)); sleep .3; xdotool click 1
+        else
+            key $how
+        fi
+        sleep 1.5
+    done
+    sleep 1
+    xdotool windowactivate --sync "$win"
+    shot "$2"
+}
 fail() { shot failed; echo "FAILED: $1"; exit 1; }
 
 echo "RESULT memory idle: $(memory) KB"
@@ -40,32 +65,15 @@ got=$(reply)
 echo "$got" | grep -q '"method": "POST"' || fail 'picking POST'
 echo "$got" | grep -q '日本語 é' || fail 'pasting a body'
 
-click 196 28; sleep 3            # Import
-shot dialog
-dialog=$(xdotool search --onlyvisible --name 'Import a Postman' | head -1) || fail 'opening the file dialog'
-xdotool windowactivate --sync "$dialog"
-# Pasted, because the dialog completes what is typed.
-printf %s "$here/collection.json" | xclip -selection clipboard
-key ctrl+l; key ctrl+a; key ctrl+v; sleep 1
-shot typed
-# The first press can only accept the path. The next one closes the dialog.
-for how in Return Return ok ok; do
-    xdotool search --onlyvisible --name 'Import a Postman' >/dev/null || break
-    if [ $how = ok ]; then
-        eval "$(xdotool getwindowgeometry --shell "$dialog" | grep -E '^(X|Y|WIDTH|HEIGHT)=')"
-        echo "dialog at $X,$Y size $WIDTH,$HEIGHT"
-        xdotool mousemove $((X + WIDTH - 40)) $((Y + HEIGHT - 34)); sleep .3; xdotool click 1
-    else
-        key $how
-    fi
-    sleep 1.5
-done
-shot chosen
-sleep 1
-xdotool windowactivate --sync "$win"
-shot import
+pick "$here/collection.json" import
 ls -1 "$box"
 [ -f "$box/Users - Add.http" ] && [ -f "$box/Teapot.http" ] || fail 'importing'
+
+pick "$here/bruno/opencollection.yml" bruno
+click 680 215; sleep 1           # The Local environment
+shot bruno-done
+cat "$box/Ping.http" || fail 'importing from Bruno'
+grep -q 'GET http://localhost:8765/ping' "$box/Ping.http" && grep -q 'Bearer abc' "$box/Ping.http" || fail 'filling in the environment'
 
 click 700 66; key End; say '?changed=1'
 xdotool key --clearmodifiers alt+F4; sleep 2

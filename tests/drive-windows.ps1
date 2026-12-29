@@ -67,6 +67,17 @@ Get-ChildItem $box | ForEach-Object Name
 if (!(Test-Path "$box\Users - Add.http") -or !(Test-Path "$box\Teapot.http")) { Fail 'importing' }
 
 [void][Win]::SetForegroundWindow($p.MainWindowHandle)
+Click 190 28; Start-Sleep 5
+Keys "$PSScriptRoot\bruno\opencollection.yml"; Keys '{ENTER}'; Start-Sleep 4
+Shot bruno
+[void][Win]::SetForegroundWindow($p.MainWindowHandle)
+Click 680 215; Start-Sleep 1     # The Local environment
+Shot bruno-done
+if (!(Test-Path "$box\Ping.http")) { Fail 'importing from Bruno' }
+$ping = Get-Content -Raw "$box\Ping.http"; $ping
+if (!$ping.Contains('GET http://localhost:8765/ping') -or !$ping.Contains('Bearer abc')) { Fail 'filling in the environment' }
+
+[void][Win]::SetForegroundWindow($p.MainWindowHandle)
 Click 600 66; Keys '{END}'; Keys '?changed=1'
 Keys '%{F4}'; Start-Sleep 3
 if (!$p.HasExited) { Fail 'closing' }
