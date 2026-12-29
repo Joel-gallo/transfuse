@@ -8,21 +8,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15-intel, macos-26-intel]
+        os: [macos-26-intel, macos-15-intel]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - name: Use it
         run: |
-          uname -m; sw_vers; sysctl -n machdep.cpu.brand_string
-          mkdir -p build; ditto -x -k tests/transfuse-mac-x86_64.zip build
-          nohup python3 tests/server.py >server.log 2>&1 &
-          for i in $(seq 40); do curl -s -m 2 -o /dev/null localhost:8765/users && break; sleep 1; done
-          echo "server answered after $i tries"; cat server.log; lsof -nP -iTCP:8765 || true
-          curl -sv -m 5 localhost:8765/users 2>&1 | head -8 || true
-          python3 tests/mcp.py build/Transfuse.app/Contents/MacOS/transfuse
-          bash tests/drive-mac.sh "$PWD/build/Transfuse.app" "$PWD/build/mac"
+          bash tests/diag.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
