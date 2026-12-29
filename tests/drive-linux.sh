@@ -69,22 +69,25 @@ echo "$got" | grep -q '日本語 é' || fail 'pasting a body'
 
 pick "$here/collection.json" import
 ls -1 "$box"
-[ -f "$box/Users - Add.http" ] && [ -f "$box/Teapot.http" ] || fail 'importing'
+[ -f "$box/Shop/Users/Add.http" ] && [ -f "$box/Shop/Teapot.http" ] || fail 'importing'
 
 pick "$here/bruno/opencollection.yml" bruno
-click 680 215; sleep 1           # The Local environment
-shot bruno-done
-cat "$box/Ping.http" || fail 'importing from Bruno'
-grep -q 'GET http://localhost:8765/ping' "$box/Ping.http" && grep -q 'Bearer abc' "$box/Ping.http" || fail 'filling in the environment'
+grep -q 'GET {{host}}/ping' "$box/Ward/Ping.http" && grep -q 'token=abc' "$box/Local.env" || fail 'importing from Bruno'
+click 100 222; click 700 66; key Return; sleep 2   # Ping, in the Ward folder
+shot bruno-sent
+got=$(reply)
+echo "$got" | grep -q '/ping' && echo "$got" | grep -q 'Bearer abc' || fail 'filling in the environment'
+click 1090 26; shot envs; click 1090 121; sleep .5   # The Prod environment
+[ "$(cat "$box/.environment")" = Prod ] || fail 'switching the environment'
+click 425 116; shot variables
+click 1090 26; click 1090 91; sleep .5               # and Local again
 pick "$here/bru/bruno.json" bru
-[ -f "$box/Old ping.http" ] || fail 'importing .bru files'
+[ -f "$box/Old/Old ping.http" ] || fail 'importing .bru files'
 pick "$here/postman-backup.zip" backup
-click 680 215; sleep 1           # The Local environment
-shot backup-done
-[ -f "$box/Billing - Pay.http" ] && grep -q 'GET http://localhost:8765/users' "$box/Shop - Users - List.http" || fail 'importing a Postman backup'
+[ -f "$box/Billing/Pay.http" ] && grep -q 'GET {{host}}/users' "$box/Shop 2/Users/List.http" || fail 'importing a Postman backup'
 
 click 700 66; key End; say '?changed=1'
 xdotool key --clearmodifiers alt+F4; sleep 2
 if kill -0 $pid 2>/dev/null; then fail 'closing'; fi
-grep -q 'changed=1' "$box"/*.http || fail 'saving on close'
+grep -rq 'changed=1' "$box" || fail 'saving on close'
 echo "RESULT everything worked"

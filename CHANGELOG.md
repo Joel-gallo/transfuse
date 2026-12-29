@@ -2,10 +2,13 @@
 
 ## 2026-12-29
 
-Transfuse 0.2.0 adds Bruno, 0.3.0 adds MCP, and 0.4.0 adds Postman backups. Everything else under Added came with 0.1.0.
+Transfuse 0.2.0 adds Bruno, 0.3.0 adds MCP, 0.4.0 adds Postman backups, and 0.5.0 adds environments and folders. Everything else under Added came with 0.1.0.
 
 ### Added
 
+- **0.5.0:** Environments. Write `{{host}}` in a request and switch its value from a menu, for example between local and production. Folders can have values of their own. A request that uses a name without a value isn't sent, and the app says which name it is.
+- **0.5.0:** Folders and search. A request named `Shop/Users/List` is in the Users folder of the Shop folder. The list opens and closes folders, and a search looks at names and addresses.
+- **0.5.0:** An environment exported from Postman by itself can be imported.
 - **0.4.0:** A whole Postman backup can be imported at once. Pick the zip that Postman emails you from Export Data. Every collection comes across, and environment values are filled in from the environment you choose. Before, you had to export and import each collection by itself.
 - **0.3.0:** AI tools such as Claude Code and Cursor can use Transfuse through MCP. They can list, read, send and save requests. Values of sign-in headers are hidden from them.
 - **0.2.0:** Bruno collections can be imported, in the YAML and the older `.bru` format. Environment values are filled in, and a collection with several environments asks which one to use.
@@ -16,6 +19,7 @@ Transfuse 0.2.0 adds Bruno, 0.3.0 adds MCP, and 0.4.0 adds Postman backups. Ever
 
 ### Changed
 
+- **0.5.0:** An import keeps its folders, variables and environments. Before, folders became part of the name, such as `Shop - Users - List`, and values were written into every request, so you couldn't switch later. Requests imported before stay as they are.
 - Transfuse is now open source under the MIT License, including the versions already released. Before, larger companies needed a paid license.
 
 ### Fixed

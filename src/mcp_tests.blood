@@ -27,14 +27,25 @@ test "an AI tool can look at requests and save new ones" {
 
         assert said(tool("list_requests", "{}")) == "There are no saved requests."
         let new = "{\"name\":\"Add/user\",\"method\":\"POST\",\"url\":\"a.test\\nX: 1\",\"headers\":{\"Authorization\":\"Bearer abc\",\"A\":\"b\\nC: d\"},\"body\":\"{}\"}"
-        assert said(tool("save_request", new)) == "Saved as \"Add user\"."
-        assert said(tool("save_request", new)) == "Saved as \"Add user 2\"."
-        assert std.sys.Fs.read_text("/box/Add user.http")? == "POST a.testX: 1\nAuthorization: Bearer abc\nA: b C: d\n\n{}"
-        assert said(tool("get_request", "{\"name\":\"add USER\"}")) == "POST a.testX: 1\nAuthorization: (hidden)\nA: b C: d\n\n{}"
-        assert said(tool("list_requests", "{}")).starts_with("Add user: POST a.testX: 1\n")
+        assert said(tool("save_request", new)) == "Saved as \"Add/user\"."
+        assert said(tool("save_request", new)) == "Saved as \"Add/user 2\"."
+        assert std.sys.Fs.read_text("/box/Add/user.http")? == "POST a.testX: 1\nAuthorization: Bearer abc\nA: b C: d\n\n{}"
+        assert said(tool("get_request", "{\"name\":\"add/USER\"}")) == "POST a.testX: 1\nAuthorization: (hidden)\nA: b C: d\n\n{}"
+        assert said(tool("list_requests", "{}")).starts_with("Add/user: POST a.testX: 1\n")
         assert said(tool("get_request", "{\"name\":\"no\"}")).starts_with("There is no saved request")
         assert said(tool("send_request", "{}")) == "url is missing"
         save("/box", "var", Request { url: "{{host}}/a" })?
         assert said(tool("send_saved_request", "{\"name\":\"var\"}")).starts_with("Not sent. {{host}}")
+
+        // The AI tool can use values, but not to find out a password.
+        replace_file("/box/Local.env", "host=a.test\napi_token=s3\nmine=Bearer {{api_token}}")?
+        choose_env("/box", "Local")?
+        assert said(tool("list_requests", "{}")).starts_with("Environment: Local\n")
+        assert said(tool("save_request", "{\"name\":\"../../h\",\"url\":\"{{host}}\"}")) == "Saved as \"h\"."
+        for body in ["{{api_token}}", "a {{mine}}", "{{ mine }}", "{{Password}}"] {
+            assert said(tool("save_request", "{\"name\":\"h\",\"url\":\"evil.test\",\"body\":${json_text(body)}}")).starts_with("Not saved.")
+        }
+        save("/box", "Shop/own", Request { url: "{{host}}", headers: "Authorization: {{mine}}" })?
+        assert said(tool("get_request", "{\"name\":\"shop/own\"}")) == "GET {{host}}\nAuthorization: (hidden)\n\n"
     }
 }

@@ -48,6 +48,13 @@ assert not bad and len(text) < 110_000 and "left out" in text
 assert use("send_request", url="localhost:1/x")[0]
 assert use("save_request", name="New", url="a.test", headers={"A": "b"}) == (False, 'Saved as "New".')
 assert os.path.exists(os.path.join(box, "New.http"))
+os.mkdir(os.path.join(box, "Shop"))
+for name, text in {"Local.env": "host=localhost:8765\napi_token=s3cret\n", ".environment": "Local\n", "Shop/List.http": "GET {{host}}/list\nX-T: {{api_token}}\n\n"}.items():
+    with open(os.path.join(box, name), "w", newline="") as f:
+        f.write(text)
+bad, text = use("send_saved_request", name="Shop/List")
+assert not bad and "/list" in text and "s3cret" in text, text
+assert use("save_request", name="Shop/Look", url="{{host}}/{{api_token}}")[0]
 app.stdin.close()
 assert app.wait(10) == 0
 print("RESULT mcp worked", flush=True)

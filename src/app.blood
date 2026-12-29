@@ -2,20 +2,32 @@
 namespace transfuse.app
 
 @derive(Copy, Eq)
-pub enum Which { Headers, Body, Reply, ReplyHead }
+pub enum Which { Headers, Body, Vars, Reply, ReplyHead }
+
+/// The lists that open under a button.
+@derive(Copy, Eq)
+pub enum Pick { Method, Env, Scope }
 
 pub enum Msg {
     Start
     New
+    /// Starts a request in a folder.
+    NewIn(str)
     Open(u64)
+    /// Opens or closes a folder.
+    Fold(str)
+    Find(str)
     Delete
     Name(str)
-    Menu
+    Menu(Pick)
     /// A click on nothing, which closes the menu.
     Shut
     /// The arrow keys move through the menu, and Return picks.
     Mark(u64)
-    Method(u64)
+    /// An option of the open menu.
+    Choose(Pick, u64)
+    EnvName(str)
+    DeleteEnv
     Url(str)
     Tab(Which)
     Act { which: Which, act: transfuse.Act, pane: transfuse.Pane }
@@ -25,8 +37,6 @@ pub enum Msg {
     Save
     Autosave
     Import
-    /// The environment whose values an import uses, or none of them.
-    Use(Option<u64>)
     Quit
 }
 
@@ -39,13 +49,25 @@ pub struct App {
     folder: str = ""
     saved: Vec<transfuse.Saved> = []
     open: Option<u64> = .None
+    /// The folders that show what is in them, and what the list is searched for.
+    unfolded: Vec<str> = []
+    find: str = ""
+    /// The environments, and the one in use.
+    envs: Vec<str> = []
+    env: str = ""
+    /// The values that the Variables tab shows: their file, their text and the name of the environment.
+    vars_at: str = ""
+    vars: transfuse.Code = transfuse.Code { lang: "vars" }
+    env_name: str = ""
+    vars_dirty: bool = false
+    sure_env: bool = false
     name: str = ""
     method: u64 = 0
     url: str = ""
     headers: transfuse.Code = transfuse.Code { lang: "headers" }
     body: transfuse.Code = transfuse.Code { lang: "json" }
     ask: Which = .Headers
-    menu: bool = false
+    menu: Option<Pick> = .None
     /// The option in the menu that the arrow keys are on.
     mark: u64 = 0
     sending: bool = false
@@ -67,10 +89,6 @@ pub struct App {
     choosing: bool = false
     /// The reply pane shows what an import did.
     imported: bool = false
-    /// A Bruno collection that waits for the user to pick one of its environments.
-    bruno: Option<transfuse.Bruno> = .None
-    /// The same for a Postman backup.
-    backup: Option<transfuse.Backup> = .None
 }
 
 pub fn App.start(folder: str) -> App needs { std.sys.Fs } {
@@ -79,6 +97,9 @@ pub fn App.start(folder: str) -> App needs { std.sys.Fs } {
         .Ok(list) => s.saved = move list
         .Err(_) => s.trouble = "Could not read $folder"
     }
+    s.envs = transfuse.envs_in(folder)
+    s.env = transfuse.chosen_env(folder)
+    s.show_vars()
     s
 }
 
@@ -95,6 +116,7 @@ pub fn App.code(s: App, which: Which) -> view transfuse.Code {
     match which {
         .Headers => s.headers
         .Body => s.body
+        .Vars => s.vars
         .Reply => s.reply
         .ReplyHead => s.reply_head
     }
@@ -103,8 +125,6 @@ pub fn App.code(s: App, which: Which) -> view transfuse.Code {
 priv fn App.clear_reply(mut s: App) {
     s.result = .None
     s.imported = false
-    s.bruno = .None
-    s.backup = .None
     s.reply = transfuse.Code { editable: false }
     s.reply_head = transfuse.Code { lang: "headers", editable: false }
 }
@@ -124,32 +144,130 @@ priv fn App.show(mut s: App, r: transfuse.Request) {
 /// Notes that something was typed. A saved request is written shortly after.
 priv fn App.edited(mut s: App, mut cmds: ui.Cmds<Msg>) {
     s.dirty = true
+    s.save_soon(mut cmds)
+}
+
+priv fn App.save_soon(mut s: App, mut cmds: ui.Cmds<Msg>) {
     if !s.saving { cmds.after(std.time.millis(1000), .Autosave) }
     s.saving = true
 }
 
-/// Writes the open request. A new one gets its file here, once it has an address.
-priv fn App.store(mut s: App) needs { std.sys.Fs } {
-    if !s.dirty || s.url.trim().is_empty() { return }
+/// Writes the open request and the variables. A new request gets its file here, once it has an address.
+/// Says whether everything is safe.
+priv fn App.store(mut s: App) -> bool needs { std.sys.Fs } {
+    if !s.store_vars() { return false }
+    if !s.dirty || s.url.trim().is_empty() { return true }
     let r = s.request()
-    let want = transfuse.file_name(s.name)
     let old = if s.open is .Some(i) { s.saved[i].name.clone() } else { "" }
-    if want.is_empty() { want = if old.is_empty() { r.title() } else { old.clone() } }
-    if want.is_empty() { want = "Request" }
+    // `Shop/Users/List` is a request in a folder in a folder.
+    let (dir, leaf) = transfuse.split_name(if s.name.trim().is_empty() { old } else { s.name })
+    dir = transfuse.clean_folder(dir)
+    leaf = transfuse.file_name(leaf)
+    if leaf.is_empty() { leaf = if old.is_empty() { r.title() } else { transfuse.split_name(old).1.clone() } }
+    if leaf.is_empty() { leaf = "Request" }
+    let want = transfuse.join_name(dir, leaf)
     let name = transfuse.free_name(s.saved, want, s.open)
     if (try transfuse.save(s.folder, name, r)) is .Err(_) {
         s.trouble = "Could not save to ${s.folder}"
-        return
+        return false
     }
     // Two names that differ only in case are one file.
-    if !old.is_empty() && !transfuse.same_name(old, name) { let _ = try std.sys.Fs.remove(transfuse.path_of(s.folder, old)) }
+    if !old.is_empty() && !transfuse.same_name(old, name) {
+        let _ = try std.sys.Fs.remove(transfuse.path_of(s.folder, old))
+        transfuse.drop_empty(s.folder, transfuse.split_name(old).0)
+    }
+    if old != name { s.unfold(name) }
     s.trouble = ""
     s.dirty = false
-    if s.name.trim().is_empty() { s.name = name.clone() }
+    if s.name.trim().is_empty() || s.name.ends_with("/") { s.name = name.clone() }
     let item = transfuse.Saved { name: name.clone(), request: move r }
     if s.open is .Some(i) { s.saved[i] = move item } else { s.saved.push(move item) }
     transfuse.order(mut s.saved)
     for i in 0..s.saved.len() { if s.saved[i].name == name { s.open = .Some(i) } }
+    s.show_vars()
+    true
+}
+
+/// Opens the folders around a request, so the list shows it.
+priv fn App.unfold(mut s: App, name: str) {
+    for dir in transfuse.folders_of(name) { if !s.unfolded.contains(dir) { s.unfolded.push(dir.clone()) } }
+}
+
+/// The files with values that can be edited now, the closest first, and what to call them.
+pub fn App.scopes(s: App) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    if !s.env.is_empty() { out.push(("${s.env}.env", "${s.env} environment")) }
+    let dirs = transfuse.folders_of(transfuse.join_name(transfuse.clean_folder(transfuse.split_name(s.name).0), "x"))
+    for dir in dirs { out.push(("$dir/${transfuse.SHARED}.env", "$dir folder")) }
+    out.push(("${transfuse.SHARED}.env", "All requests"))
+    out
+}
+
+/// Whether the Variables tab shows an environment, and not the values of a folder.
+pub fn App.on_env(s: App) -> bool { !s.env.is_empty() && s.vars_at == "${s.env}.env" }
+
+/// Keeps the Variables tab on a file that belongs to what is open.
+priv fn App.show_vars(mut s: App) needs { std.sys.Fs } {
+    let all = s.scopes()
+    for (path, _) in all { if path == s.vars_at { return } }
+    s.read_vars(all[0].0)
+}
+
+priv fn App.read_vars(mut s: App, path: str) needs { std.sys.Fs } {
+    let read: Option<str> = try std.sys.Fs.read_text(std.path.join(s.folder, path))
+    s.vars = transfuse.Code.of((read ?? "").replace("\r\n", "\n"), "vars", true)
+    s.vars_at = path.clone()
+    s.env_name = s.env.clone()
+    s.vars_dirty = false
+    s.sure_env = false
+}
+
+/// Writes the values that the Variables tab shows, and gives the environment its new name.
+priv fn App.store_vars(mut s: App) -> bool needs { std.sys.Fs } {
+    if !s.vars_dirty { return true }
+    let path = std.path.join(s.folder, s.vars_at)
+    let empty = s.vars.text.trim().is_empty() && !s.on_env()
+    let done: Option<()> = if empty { let _ = try std.sys.Fs.remove(path); .Some(()) } else { try transfuse.replace_file(path, s.vars.text) }
+    if done is .None {
+        s.trouble = "Could not save to ${s.folder}"
+        return false
+    }
+    s.trouble = ""
+    s.vars_dirty = false
+    if !s.on_env() || transfuse.file_name(s.env_name).is_empty() { return true }
+    let name = transfuse.free_env(s.envs, s.env_name, s.env)
+    if name == s.env { return true }
+    if (try std.sys.Fs.rename(path, std.path.join(s.folder, "$name.env"))) is .Err(_) {
+        s.trouble = "Could not rename ${s.env}"
+        return false
+    }
+    s.vars_at = "$name.env"
+    s.use_env(name)
+    true
+}
+
+/// Uses another environment from now on, or none.
+priv fn App.use_env(mut s: App, name: str) needs { std.sys.Fs } {
+    s.env = name.clone()
+    s.envs = transfuse.envs_in(s.folder)
+    if (try transfuse.choose_env(s.folder, name)) is .Err(_) { s.trouble = "Could not save to ${s.folder}" }
+    if name.is_empty() { s.show_vars() } else { s.read_vars("$name.env") }
+}
+
+/// The options of a menu, and the one that is in use.
+pub fn App.options(s: App, pick: Pick) -> (Vec<str>, u64) {
+    let out: Vec<str> = []
+    let now: u64 = 0
+    match pick {
+        .Method => { for m in transfuse.METHODS { out.push(m.clone()) }; now = s.method }
+        .Env => {
+            out.push("No environment")
+            for e in s.envs { if e == s.env { now = out.len() }; out.push(e.clone()) }
+            out.push("New environment")
+        }
+        .Scope => for (path, label) in s.scopes() { if path == s.vars_at { now = out.len() }; out.push(label.clone()) }
+    }
+    (out, now)
 }
 
 priv fn App.stop(mut s: App) {
@@ -159,8 +277,7 @@ priv fn App.stop(mut s: App) {
 
 /// Saves what is open before something else takes its place. Says whether that worked.
 priv fn App.leave(mut s: App) -> bool needs { std.sys.Fs } {
-    s.store()
-    if s.dirty && !s.trouble.is_empty() { return false }
+    if !s.store() { return false }
     s.stop()
     true
 }
@@ -168,16 +285,18 @@ priv fn App.leave(mut s: App) -> bool needs { std.sys.Fs } {
 pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys.Fs } {
     let listed = s.menu
     // Doing anything else closes the menu.
-    if !(msg is .Autosave || msg is .Start) { s.menu = false }
+    if !(msg is .Autosave || msg is .Start) { s.menu = .None }
     match move msg {
         .Start => cmds.focus(url_id())
-        .New => {
-            if !s.leave() { return }
-            s.show(transfuse.Request {})
-            s.open = .None
-            s.name = ""
-            cmds.focus(url_id())
+        .New => { if s.leave() { s.fresh("", mut cmds) } }
+        .NewIn(dir) => { if s.leave() { s.fresh("$dir/", mut cmds) } }
+        .Fold(dir) => {
+            let kept: Vec<str> = []
+            for d in s.unfolded { if d != dir { kept.push(d.clone()) } }
+            if kept.len() == s.unfolded.len() { kept.push(dir) }
+            s.unfolded = kept
         }
+        .Find(t) => s.find = move t
         .Open(i) => {
             // Saving can change the order of the list, so find the request again by its name.
             let name = s.saved[i].name.clone()
@@ -188,6 +307,7 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
                 s.name = name
                 s.open = .Some(k)
                 s.show(r)
+                s.show_vars()
                 break
             }
         }
@@ -199,56 +319,95 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
                     s.trouble = "Could not delete ${s.saved[i].name}"
                     return
                 }
+                transfuse.drop_empty(s.folder, transfuse.split_name(s.saved[i].name).0)
                 let _ = try s.saved.remove(i)
             }
             s.show(transfuse.Request {})
             s.open = .None
             s.name = ""
+            s.show_vars()
         }
         .Name(t) => { s.name = move t; s.edited(mut cmds) }
-        .Menu => {
-            s.menu = !listed
-            s.mark = s.method
-            if s.menu { cmds.focus(menu_id()) }
+        .Menu(pick) => {
+            if listed == .Some(pick) { return }
+            s.menu = .Some(pick)
+            s.mark = s.options(pick).1
+            cmds.focus(menu_id(pick))
         }
         .Mark(i) => {
             s.menu = listed
             s.mark = i
         }
         .Shut => {}
-        .Method(i) => { s.method = i; s.edited(mut cmds) }
+        .Choose(pick, i) => match pick {
+            .Method => { s.method = i; s.edited(mut cmds) }
+            .Scope => {
+                if !s.store_vars() { return }
+                let all = s.scopes()
+                if i < all.len() { s.read_vars(all[i].0) }
+            }
+            .Env => {
+                let old = s.env.clone()
+                let want = if i == 0 || i > s.envs.len() { "" } else { s.envs[i - 1].clone() }
+                let new = i > s.envs.len()
+                if !s.store_vars() { return }
+                // The one in use can have just got another name.
+                if !new { s.use_env(if want == old { s.env.clone() } else { want }); return }
+                let name = transfuse.free_env(s.envs, "Environment", "")
+                if (try transfuse.replace_file(std.path.join(s.folder, "$name.env"), "")) is .Err(_) { s.trouble = "Could not save to ${s.folder}"; return }
+                s.use_env(name)
+                s.ask = .Vars
+            }
+        }
+        .EnvName(t) => { s.env_name = move t; s.vars_dirty = true; s.save_soon(mut cmds) }
+        .DeleteEnv => {
+            if !s.sure_env { s.sure_env = true; return }
+            if (try std.sys.Fs.remove(std.path.join(s.folder, "${s.env}.env"))) is .Err(_) { s.trouble = "Could not delete ${s.env}"; return }
+            s.vars_dirty = false
+            s.use_env("")
+        }
         .Url(t) => { s.url = move t; s.edited(mut cmds) }
-        .Tab(w) => if w is .Headers || w is .Body { s.ask = w } else { s.answer = w }
+        .Tab(w) => if w is .Reply || w is .ReplyHead { s.answer = w } else { s.ask = w }
         .Act { which, act, pane } => s.act(which, act, pane, mut cmds)
         .Send => {
             let r = s.request()
             if r.address().is_empty() { return }
             if s.open is .None { s.dirty = true }
-            s.store()
+            let _ = s.store()
+            let (full, missing) = transfuse.filled(s.folder, if s.open is .Some(i) { s.saved[i].name } else { s.name }, s.env, r)
+            if missing is .Some(name) {
+                let where_ = if s.env.is_empty() { ". Choose an environment at the top right, or add it" } else { " in the ${s.env} environment. Add it" }
+                s.stop()
+                s.arrived(transfuse.Reply { error: "{{$name}} has no value$where_ under Variables." })
+                return
+            }
             s.sending = true
-            s.outbox = .Some(move r)
+            s.outbox = .Some(move full)
         }
-        .Cancel => if !listed { s.stop() }
+        .Cancel => if listed is .None { s.stop() }
         .CopyReply => s.copied = .Some(s.code(s.answer).text.clone())
-        .Save => { s.dirty = true; s.store() }
+        .Save => { s.dirty = true; let _ = s.store() }
         .Autosave => {
             s.saving = false
-            if s.open is .Some(_) { s.store() }
+            let _ = if s.open is .Some(_) { s.store() } else { s.store_vars() }
         }
         .Import => s.choosing = true
-        .Use(env) => {
-            if std.mem.replace(mut s.bruno, .None) is .Some(b) { s.take_bruno(b, env) }
-            if std.mem.replace(mut s.backup, .None) is .Some(b) { s.take_backup(b, env) }
-        }
-        .Quit => { s.store(); cmds.quit() }
+        .Quit => { let _ = s.store(); cmds.quit() }
     }
+}
+
+/// Starts a new request, whose name begins with the folder it goes into.
+priv fn App.fresh(mut s: App, name: str, mut cmds: ui.Cmds<Msg>) needs { std.sys.Fs } {
+    s.show(transfuse.Request {})
+    s.open = .None
+    s.name = name.clone()
+    s.show_vars()
+    cmds.focus(url_id())
 }
 
 fn App.arrived(mut s: App, r: transfuse.Reply) {
     s.sending = false
     s.imported = false
-    s.bruno = .None
-    s.backup = .None
     s.result = .Some(Result { status: r.status, micros: r.micros, bytes: r.body.len(), error: r.error.clone() })
     let shown = r.readable()
     s.reply = if shown is .Some((text, lang)) { transfuse.Code.of(text, lang, false) }
@@ -268,10 +427,12 @@ priv fn App.act(mut s: App, which: Which, act: transfuse.Act, pane: transfuse.Pa
     let changed = match which {
         .Headers => change(mut s.headers, act, pane)
         .Body => change(mut s.body, act, pane)
+        .Vars => change(mut s.vars, act, pane)
         .Reply => change(mut s.reply, act, pane)
         .ReplyHead => change(mut s.reply_head, act, pane)
     }
-    if changed { s.edited(mut cmds) }
+    if !changed { return }
+    if which is .Vars { s.vars_dirty = true; s.save_soon(mut cmds) } else { s.edited(mut cmds) }
 }
 
 priv fn change(mut c: transfuse.Code, act: transfuse.Act, pane: transfuse.Pane) -> bool {
@@ -280,57 +441,52 @@ priv fn change(mut c: transfuse.Code, act: transfuse.Act, pane: transfuse.Pane) 
     c.revision != before
 }
 
-/// Imports a Postman or Bruno collection, or a Postman backup. With several environments it asks which to use first.
+/// Imports what Postman or Bruno saved.
 pub fn App.import_file(mut s: App, path: str) needs { std.sys.Fs } {
     let bytes: Option<Vec<u8>> = try std.sys.Fs.read(path)
-    let bytes = bytes ?? []
     let text: Option<str> = try std.sys.Fs.read_text(path)
-    let text = text ?? ""
-    s.stop()
+    if !s.leave() { return }
     s.clear_reply()
     s.answer = .Reply
-    if transfuse.import_postman(text) is .Some(got) {
-        s.take(got, "")
-    } else if transfuse.read_bruno(path, text) is .Some(b) {
-        if b.envs.len() > 1 { s.bruno = .Some(b) } else { s.take_bruno(b, if b.envs.is_empty() { .None } else { .Some(0) }) }
-    } else if transfuse.read_backup(bytes) is .Some(b) {
-        if b.envs.len() > 1 { s.backup = .Some(b) } else { s.take_backup(b, if b.envs.is_empty() { .None } else { .Some(0) }) }
+    // The folders that are there keep what is in them.
+    let taken: Vec<str> = []
+    let files: Option<Vec<std.sys.DirEntry>> = try std.sys.Fs.list(s.folder)
+    for e in files ?? [] { taken.push(e.name.clone()) }
+    if transfuse.read_backup(bytes ?? []) is .Some(b) {
+        s.take(transfuse.import_backup(b, taken), taken.len())
+    } else if transfuse.read_bruno(path, text ?? "") is .Some(b) {
+        s.take(transfuse.import_bruno(b, taken), taken.len())
     } else {
         s.imported = true
         s.reply = transfuse.Code.of("This isn't a Postman or Bruno collection.\n\nPostman: open the menu beside a collection, choose Export\nand pick the JSON file it saves. For all of them at once, pick\nthe zip from Export Data in Postman's account settings.\n\nBruno: open the collection's folder and pick opencollection.yml\nor bruno.json.", "", false)
     }
 }
 
-priv fn App.take_bruno(mut s: App, b: transfuse.Bruno, env: Option<u64>) needs { std.sys.Fs } {
-    s.take(transfuse.import_bruno(b, env), if env is .Some(i) { "Values are from the ${b.envs[i].name} environment.\n" } else { "" })
-}
-
-priv fn App.take_backup(mut s: App, b: transfuse.Backup, env: Option<u64>) needs { std.sys.Fs } {
-    let n = b.collections.len()
-    let about = "From $n ${if n == 1 { "collection" } else { "collections" }}.\n"
-    if env is .Some(i) { about.push("Values are from the ${b.envs[i].name} environment.\n") }
-    s.take(transfuse.import_backup(b, env), about)
-}
-
-/// Saves every request of a collection, and shows what came across.
-priv fn App.take(mut s: App, got: transfuse.Imported, about: str) needs { std.sys.Fs } {
+/// Saves everything an import brought, and shows what came across. Its new folders start at `first`.
+priv fn App.take(mut s: App, got: transfuse.Imported, first: u64) needs { std.sys.Fs } {
     s.imported = true
     let open = if s.open is .Some(i) { s.saved[i].name.clone() } else { "" }
-    let count: u64 = 0
-    for item in got.list {
-        let name = transfuse.free_name(s.saved, item.name, .None)
-        if (try transfuse.save(s.folder, name, item.request)) is .Err(_) {
-            s.trouble = "Could not save to ${s.folder}"
-            break
-        }
-        s.saved.push(transfuse.Saved { name, request: item.request.clone() })
-        count += 1
-    }
+    let (count, notes) = transfuse.keep_import(s.folder, got, mut s.saved)
+    if count < got.list.len() { s.trouble = "Could not save to ${s.folder}" }
     transfuse.order(mut s.saved)
     for i in 0..s.saved.len() { if s.saved[i].name == open { s.open = .Some(i) } }
-    let report = "Imported $count ${if count == 1 { "request" } else { "requests" }}.\n$about"
-    if !got.notes.is_empty() { report.push("\nTo check:\n") }
-    for line in got.notes { report.push("- $line\n") }
+    let folders = got.roots.len() - first
+    let report = ""
+    if folders == 1 { s.unfold("${got.roots[first]}/x") }
+    if folders > 0 { report = "Imported $count ${if count == 1 { "request" } else { "requests" }} into ${if folders == 1 { "the ${got.roots[first]} folder" } else { "$folders folders" }}.\n" }
+    let before = s.envs.clone()
+    s.use_env(if s.env.is_empty() && before.is_empty() && !transfuse.envs_in(s.folder).is_empty() { transfuse.envs_in(s.folder)[0].clone() } else { s.env.clone() })
+    let new: Vec<str> = []
+    for e in s.envs { if !before.contains(e) { new.push(e.clone()) } }
+    if !new.is_empty() {
+        report.push("New environments: ${std.text.join(new, ", ")}.\n")
+        report.push(if s.env.is_empty() { "Choose one at the top right.\n" } else { "${s.env} is in use. You can switch at the top right.\n" })
+    }
+    if report.is_empty() { report = "There was nothing new to import.\n" }
+    if !notes.is_empty() { report.push("\nTo check:\n") }
+    for line in notes { report.push("- $line\n") }
+    // The file on show can have new values.
+    s.read_vars(s.vars_at.clone())
     s.reply = transfuse.Code.of(report, "", false)
 }
 

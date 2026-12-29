@@ -1,87 +1,160 @@
-/// Reads a collection exported from Postman, in its v2.0 or v2.1 format.
+/// Turns a collection exported from Postman into requests, from its v2.0 or v2.1 format.
 namespace transfuse
 
-/// The requests in a collection, and what the user should know about them.
-pub struct Imported { list: Vec<Saved>, notes: Vec<str> }
+/// What an import brings. `vars` has the values of folders, and `globals` the ones for every request.
+pub struct Imported {
+    list: Vec<Saved> = []
+    notes: Vec<str> = []
+    envs: Vec<Env> = []
+    vars: Vec<(str, Vec<Pair>)> = []
+    globals: Vec<Pair> = []
+    /// The folders that the collections went into, after the ones that were there before.
+    roots: Vec<str> = []
+}
+
+pub struct Env { name: str, vars: Vec<Pair> }
 
 /// What a request gets from the collection and folders it is in.
 priv struct Around { path: str, auth: std.json.Value }
 
-pub fn import_postman(text: str) -> Option<Imported> {
-    let read: Option<std.json.Value> = try std.json.decode_value_bytes(std.bytes.of_str(text), 200)
-    let root = read?
-    // Postman's own API puts the collection one level down.
-    if root.get_view("collection") is .Some(inner) { root = inner.to_owned() }
-    if !(root.get_view("item") is .Some(items) && items.is_array()) { return .None }
-    let out = Imported { list: [], notes: [] }
-    add_collection(root, "", Map.new<str, str>(), Map.new<str, str>(), mut out)
-    .Some(out)
-}
-
-/// Adds the requests of one collection. Its own variables win over `under`, and `over` wins over them.
-priv fn add_collection(root: std.json.Value, path: str, under: Map<str, str>, over: Map<str, str>, mut out: Imported) {
-    let vars = under.clone()
+/// Adds the requests of one collection. `known` has the values that come from outside it.
+priv fn add_collection(root: std.json.Value, known: Map<str, str>, mut out: Imported) {
+    let path = add_root(text_of(member(root, "info"), "name"), mut out)
+    let vars: Vec<Pair> = []
     for v in list_of(root, "variable") {
         let key = text_of(v, "key")
         if key.is_empty() { key = text_of(v, "id") }
-        let value = text_of(v, "value")
-        // Bruno and Postman leave the value empty when it is kept outside the file.
-        if !off(v) && !value.is_empty() { vars.insert(key.clone(), value.clone()) }
+        vars.push(Pair { name: key, value: text_of(v, "value"), off: off(v) })
     }
-    for (key, value) in over.entries() { vars.insert(key.clone(), value.clone()) }
-    walk(root, Around { path: path.clone(), auth: member(root, "auth") }, vars, mut out)
+    let known = known.clone()
+    add_vars(vars, mut known)
+    if !vars.is_empty() { out.vars.push((path.clone(), vars)) }
+    walk(root, Around { path, auth: member(root, "auth") }, known, mut out)
 }
 
-priv fn walk(at: std.json.Value, around: Around, vars: Map<str, str>, mut out: Imported) {
+/// Writes what was imported. Returns how many requests were saved, and what the user should know.
+pub fn keep_import(folder: str, got: Imported, mut saved: Vec<Saved>) -> (u64, Vec<str>) needs { std.sys.Fs } {
+    let notes = got.notes.clone()
+    let count: u64 = 0
+    for item in got.list {
+        if (try save(folder, item.name, item.request)) is .Err(_) { return (count, notes) }
+        saved.push(item.clone())
+        count += 1
+    }
+    for (dir, vars) in got.vars {
+        if (try replace_file(std.path.join(folder, "$dir/$SHARED.env"), pairs_text(vars))) is .Err(_) { notes.push("$dir: its variables couldn't be saved") }
+    }
+    let envs = envs_in(folder)
+    for e in got.envs {
+        let text = pairs_text(e.vars)
+        // The same environment again, from another export.
+        let there: Option<str> = try std.sys.Fs.read_text(std.path.join(folder, "${file_name(e.name)}.env"))
+        if there is .Some(there) && there == text { continue }
+        let name = free_env(envs, e.name, "")
+        if (try replace_file(std.path.join(folder, "$name.env"), text)) is .Err(_) { notes.push("$name: this environment couldn't be saved") } else { envs.push(name) }
+    }
+    if got.globals.is_empty() { return (count, notes) }
+    // Values for every request go after the ones that are there.
+    let path = std.path.join(folder, "$SHARED.env")
+    let there: Option<str> = try std.sys.Fs.read_text(path)
+    let have = there ?? ""
+    let new: Vec<Pair> = []
+    for g in got.globals {
+        let kept = false
+        for p in pairs_in(have) { if p.name == g.name { kept = true; if p.value != g.value && !g.off { notes.push("{{${g.name}}} already had another value for all requests, which was kept") } } }
+        if !kept { new.push(g.clone()) }
+    }
+    if new.is_empty() { return (count, notes) }
+    if !have.is_empty() && !have.ends_with("\n") { have.push("\n") }
+    if (try replace_file(path, "$have${pairs_text(new)}")) is .Err(_) { notes.push("The global variables couldn't be saved") }
+    (count, notes)
+}
+
+/// A new folder for a collection.
+priv fn add_root(name: str, mut out: Imported) -> str {
+    // A slash in a collection's name doesn't make two folders.
+    let clean = clean_folder(name.replace("/", " "))
+    if clean.is_empty() { clean = "Collection" }
+    let n: u64 = 1
+    let path = clean.clone()
+    while true {
+        let taken = false
+        for r in out.roots { if same_name(r, path) { taken = true } }
+        if !taken { break }
+        n += 1
+        path = "$clean $n"
+    }
+    out.roots.push(path.clone())
+    path
+}
+
+/// Values that are empty are kept outside the file, so they don't count.
+priv fn add_vars(pairs: Vec<Pair>, mut vars: Map<str, str>) {
+    for p in pairs { if !p.off && !p.value.is_empty() { vars.insert(p.name.clone(), p.value.clone()) } }
+}
+
+priv fn walk(at: std.json.Value, around: Around, known: Map<str, str>, mut out: Imported) {
     if has_script(at) { note(mut out, around.path, "scripts were left out") }
     for item in list_of(at, "item") {
-        let name = text_of(item, "name").trim().clone()
-        if name.is_empty() { name = "Request" }
-        let path = if around.path.is_empty() { name } else { "${around.path} - $name" }
         if item.get_view("item") is .Some(_) {
+            let path = below(around.path, text_of(item, "name"))
             let auth = member(item, "auth")
             if auth.is_null() { auth = around.auth.clone() }
-            walk(item, Around { path, auth }, vars, mut out)
+            walk(item, Around { path, auth }, known, mut out)
         } else if item.get_view("request") is .Some(r) {
+            let path = free_in(out, around.path, text_of(item, "name"))
             if has_script(item) { note(mut out, path, "scripts were left out") }
-            let made = request_of(r, path, around.auth, vars, mut out)
-            keep(mut out, made, path)
+            let made = request_of(r, path, around.auth, Map.new<str, str>(), mut out)
+            keep(mut out, made, path, known)
         }
     }
 }
 
-priv fn keep(mut out: Imported, made: Request, path: str) {
-    for name in left_in("${made.url}\n${made.headers}\n${made.body}") {
-        note(mut out, path, "{{$name}} isn't in the file, so fill it in by hand")
-    }
-    let title = file_name(path)
-    out.list.push(Saved { name: free_name(out.list, if title.is_empty() { "Request" } else { title }, .None), request: made.clone() })
+/// The folder `name` in the folder `path`.
+priv fn below(path: str, name: str) -> str {
+    let clean = clean_folder(name.replace("/", " "))
+    join_name(path, if clean.is_empty() { "Folder" } else { clean })
 }
 
+/// A name for a request that no other one in the folder `path` has.
+priv fn free_in(out: Imported, path: str, name: str) -> str {
+    let clean = file_name(name)
+    free_name(out.list, join_name(path, if clean.is_empty() { "Request" } else { clean }), .None)
+}
+
+priv fn keep(mut out: Imported, made: Request, path: str, known: Map<str, str>) {
+    for name in left_in("${made.url}\n${made.headers}\n${made.body}") {
+        let line = "{{$name}} has no value. Add it under Variables."
+        if !known.contains(name) && !out.notes.contains(line) { out.notes.push(line) }
+    }
+    out.list.push(Saved { name: path.clone(), request: made.clone() })
+}
+
+/// `vars` has only what belongs to this one request. Other names are filled in when it is sent.
 priv fn request_of(r: std.json.Value, path: str, around: std.json.Value, vars: Map<str, str>, mut out: Imported) -> Request {
     let made = Request {}
     // The short form of a request is only its address.
     if r.as_str() is .Some(url) {
-        made.url = fill(url, vars)
+        made.url = fill(url, vars, false)
         return made
     }
     let method = text_of(r, "method").trim().clone()
     if method.is_empty() { method = "GET" }
     if is_method(method) { made.method = method } else { note(mut out, path, "method $method became GET") }
-    made.url = fill(url_of(member(r, "url")), vars)
+    made.url = fill(url_of(member(r, "url")), vars, false)
 
     let typed = false
     let signed = false
     // Old exports keep the headers as text.
-    if member(r, "header").as_str() is .Some(text) { made.headers = fill(text.trim(), vars) }
+    if member(r, "header").as_str() is .Some(text) { made.headers = fill(text.trim(), vars, false) }
     for h in list_of(r, "header") {
-        let key = fill(text_of(h, "key"), vars)
+        let key = fill(text_of(h, "key"), vars, false)
         if key.trim().is_empty() { continue }
         if !off(h) {
             if same_name(key.trim(), "content-type") { typed = true }
             if same_name(key.trim(), "authorization") { signed = true }
         }
-        add_header(mut made, key, fill(text_of(h, "value"), vars), off(h))
+        add_header(mut made, key, fill(text_of(h, "value"), vars, false), off(h))
     }
 
     let auth = member(r, "auth")
@@ -127,21 +200,18 @@ priv fn sign(mut r: Request, auth: std.json.Value, path: str, vars: Map<str, str
     let kind = text_of(auth, "type")
     match kind {
         "" | "noauth" => {}
-        "bearer" => add_header(mut r, "Authorization", "Bearer ${fill(setting_of(auth, kind, "token"), vars)}", false)
+        "bearer" => add_header(mut r, "Authorization", "Bearer ${fill(setting_of(auth, kind, "token"), vars, false)}", false)
         "basic" => {
-            let pair = "${fill(setting_of(auth, kind, "username"), vars)}:${fill(setting_of(auth, kind, "password"), vars)}"
-            if !left_in(pair).is_empty() {
-                note(mut out, path, "the basic sign-in uses a variable that isn't in the file")
-                return
-            }
-            add_header(mut r, "Authorization", "Basic ${std.enc.base64_str(std.bytes.of_str(pair), .Standard)}", false)
+            let pair = "${fill(setting_of(auth, kind, "username"), vars, false)}:${fill(setting_of(auth, kind, "password"), vars, false)}"
+            // With names still to be filled in, it is encoded when it is sent.
+            add_header(mut r, "Authorization", "Basic ${if left_in(pair).is_empty() { basic(pair) } else { pair }}", false)
         }
         "apikey" => {
-            if fill(setting_of(auth, kind, "in"), vars) == "query" {
+            if fill(setting_of(auth, kind, "in"), vars, false) == "query" {
                 r.url.push(if r.url.contains("?") { "&" } else { "?" })
-                r.url.push("${escaped(fill(setting_of(auth, kind, "key"), vars))}=${escaped(fill(setting_of(auth, kind, "value"), vars))}")
+                r.url.push("${escaped(fill(setting_of(auth, kind, "key"), vars, false))}=${escaped(fill(setting_of(auth, kind, "value"), vars, false))}")
             } else {
-                add_header(mut r, fill(setting_of(auth, kind, "key"), vars), fill(setting_of(auth, kind, "value"), vars), false)
+                add_header(mut r, fill(setting_of(auth, kind, "key"), vars, false), fill(setting_of(auth, kind, "value"), vars, false), false)
             }
         }
         _ => note(mut out, path, "$kind sign-in isn't supported")
@@ -161,7 +231,7 @@ priv fn set_body(mut r: Request, body: std.json.Value, path: str, vars: Map<str,
     if off(body) { return "" }
     match text_of(body, "mode") {
         "raw" => {
-            r.body = fill(text_of(body, "raw"), vars)
+            r.body = fill(text_of(body, "raw"), vars, false)
             if r.body.is_empty() { return "" }
             return match text_of(member(member(body, "options"), "raw"), "language") {
                 "json" => "application/json"
@@ -175,16 +245,16 @@ priv fn set_body(mut r: Request, body: std.json.Value, path: str, vars: Map<str,
             for v in list_of(body, "urlencoded") {
                 if off(v) { continue }
                 if !r.body.is_empty() { r.body.push("&") }
-                r.body.push("${escaped(fill(text_of(v, "key"), vars))}=${escaped(fill(text_of(v, "value"), vars))}")
+                r.body.push("${escaped(fill(text_of(v, "key"), vars, false))}=${escaped(fill(text_of(v, "value"), vars, false))}")
             }
             return "application/x-www-form-urlencoded"
         }
         "graphql" => {
             let g = member(body, "graphql")
-            let given = fill(text_of(g, "variables"), vars)
+            let given = fill(text_of(g, "variables"), vars, false)
             if given.trim().is_empty() { given = "{}" }
             let query = std.bytes.Bytes.new()
-            std.json.push_str(mut query, fill(text_of(g, "query"), vars))
+            std.json.push_str(mut query, fill(text_of(g, "query"), vars, false))
             r.body = "{\"query\": ${std.text.from_utf8_lossy(query)}, \"variables\": $given}"
             return "application/json"
         }
@@ -207,7 +277,7 @@ priv fn has_script(item: std.json.Value) -> bool {
 }
 
 priv fn note(mut out: Imported, path: str, text: str) {
-    out.notes.push(if path.is_empty() { "The collection: $text" } else { "$path: $text" })
+    out.notes.push("$path: $text")
 }
 
 priv fn member(v: std.json.Value, key: str) -> std.json.Value {
@@ -236,51 +306,6 @@ priv fn text_of(v: std.json.Value, key: str) -> str {
 }
 
 priv fn off(v: std.json.Value) -> bool { member(v, "disabled").as_bool() ?? false }
-
-priv const FILL_MAX: u64 = 4_000_000
-
-/// Puts the values of `{{names}}` in. A value can have names of its own.
-priv fn fill(text: str, vars: Map<str, str>) -> str {
-    let s = text.clone()
-    for _ in 0..5u64 {
-        let out = ""
-        let at: u64 = 0
-        let changed = false
-        while (try s.find_from("{{", at)) is .Ok(open) {
-            // A file can have values that multiply without end.
-            if out.len() > FILL_MAX { return out }
-            let close = s.find_from("}}", open) ?? s.len()
-            if close == s.len() { break }
-            out.push(s[at..open])
-            if vars.lookup(s[open + 2..close].trim().clone()) is .Some(value) {
-                out.push(value)
-                changed = true
-            } else {
-                out.push(s[open..close + 2])
-            }
-            at = close + 2
-        }
-        out.push(s[at..s.len()])
-        s = out
-        if !changed { break }
-    }
-    s
-}
-
-/// The `{{names}}` that are still in a text, each once.
-priv fn left_in(text: str) -> Vec<str> {
-    let out: Vec<str> = []
-    let at: u64 = 0
-    while (try text.find_from("{{", at)) is .Ok(open) {
-        let close = text.find_from("}}", open) ?? text.len()
-        if close == text.len() { break }
-        let name = text[open + 2..close].trim().clone()
-        // Two brackets can also be part of a JSON body.
-        if !name.is_empty() && !name.contains("\"") && !name.contains("\n") && !out.contains(name) { out.push(name) }
-        at = close + 2
-    }
-    out
-}
 
 /// Text for a form or a query. Names that are still to be filled in stay readable.
 priv fn escaped(text: str) -> str {

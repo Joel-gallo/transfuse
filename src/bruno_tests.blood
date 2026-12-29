@@ -65,15 +65,19 @@ fn old_shop() needs { std.sys.Fs } fails { std.sys.IoError } {
 test "a Bruno folder of .bru files becomes requests" {
     provide { std.sys.MemFs } {
         old_shop()?
-        let .Some(b) = read_bruno("/shop/bruno.json", "{}") else { assert false; return }
+        let .Some(b) = read_bruno("/shop/bruno.json", std.sys.Fs.read_text("/shop/bruno.json")?) else { assert false; return }
         assert b.envs.len() == 1 && b.envs[0].name == "Local"
-        let got = import_bruno(b, .Some(0))
+        let got = import_bruno(b, [])
         assert got.list.len() == 2
-        assert got.list[0].name == "People - Get"
-        assert got.list[0].request == Request { url: "http://localhost/v2/users/7%3F?a=1", headers: "X-All: 1\nx-near: near\n# Off: 1\nAuthorization: Bearer abc" }
+        assert got.list[0].name == "Shop/People/Get"
+        assert got.list[0].request == Request { url: "{{host}}/{{v}}/users/7%3F?a=1", headers: "X-All: 1\nx-near: near\n# Off: 1\nAuthorization: Bearer {{token}}" }
         assert got.list[1].request == Request { method: "POST", url: "a.test?k=v", headers: "X-All: 1\nX-Near: far\nContent-Type: application/x-www-form-urlencoded", body: "a=b%20c" }
-        assert std.text.join(got.notes, "\n") == "bad.bru: this file couldn't be read\nForm: scripts were left out"
-        assert import_bruno(b, .None).list[0].request.url == "{{host}}/v2/users/7%3F?a=1"
+        assert std.text.join(got.notes, "\n") == "bad.bru: this file couldn't be read\nShop/Form: scripts were left out"
+        let saved: Vec<Saved> = []
+        let _ = keep_import("/box", got, mut saved)
+        // The folder's value is closer than the collection's.
+        assert filled("/box", got.list[0].name, "Local", got.list[0].request).0.url == "http://localhost/v2/users/7%3F?a=1"
+        assert filled("/box", got.list[1].name, "Local", Request { url: "{{v}}" }).0.url == "v1"
     }
 }
 
@@ -89,16 +93,17 @@ test "a Bruno collection in YAML becomes requests, from a folder or one file" {
         put("/y/Sub/live.yml", "info:\n  name: Live\n  type: websocket\n")?
         put("/y/docker.yml", "services: {}\n")?
         let .Some(b) = read_bruno("/y/opencollection.yml", std.sys.Fs.read_text("/y/opencollection.yml")?) else { assert false; return }
-        let got = import_bruno(b, .Some(1))
-        let want = Request { method: "POST", url: "base.test", headers: "Authorization: Basic dTpw\nContent-Type: application/json", body: "{\"query\": \"{ a }\", \"variables\": {}}" }
-        assert got.list.len() == 1 && got.list[0].name == "Sub - Ask" && got.list[0].request == want
-        assert std.text.join(got.notes, "\n") == "Sub - Live: this kind of request isn't supported"
+        let got = import_bruno(b, [])
+        let want = Request { method: "POST", url: "{{host}}", headers: "Authorization: Basic dTpw\nContent-Type: application/json", body: "{\"query\": \"{ a }\", \"variables\": {}}" }
+        assert got.list.len() == 1 && got.list[0].name == "Y/Sub/Ask" && got.list[0].request == want
+        assert std.text.join(got.notes, "\n") == "Y/Sub/Live: this kind of request isn't supported"
+        assert got.envs[1].name == "Local" && pairs_text(got.envs[1].vars) == "host=base.test\nkey=\nother=1\n"
 
         let one = "opencollection: 1.0.0\nconfig:\n  environments:\n    - name: E\n      variables:\n        - name: host\n          value: e.test\nitems:\n  - info:\n      name: F\n      type: folder\n    items:\n      - info:\n          name: G\n          type: http\n        http:\n          method: get\n          url: \"{{host}}/:a/:b\"\n          params:\n            - name: a\n              value: x\n              type: path\n            - name: b\n              value: \"\"\n              type: path\n"
         let .Some(b) = read_bruno("/one.yml", one) else { assert false; return }
-        let got = import_bruno(b, .Some(0))
-        assert got.list.len() == 1 && got.list[0].name == "F - G" && got.list[0].request == Request { url: "e.test/x/:b" }
-        assert std.text.join(got.notes, "\n") == "F - G: :b in the address wasn't filled in"
+        let got = import_bruno(b, [])
+        assert got.list.len() == 1 && got.list[0].name == "Collection/F/G" && got.list[0].request == Request { url: "{{host}}/x/:b" }
+        assert std.text.join(got.notes, "\n") == "Collection/F/G: :b in the address wasn't filled in"
         assert read_bruno("/y/docker.yml", "services: {}\n") is .None
     }
 }

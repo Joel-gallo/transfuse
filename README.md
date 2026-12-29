@@ -1,6 +1,6 @@
 # Transfuse
 
-A 1.8 MB API client for Mac, Windows and Linux. It imports your Postman and Bruno collections and needs no account. Written in [Blood](https://blood-lang.org).
+A 1.9 MB API client for Mac, Windows and Linux. It imports your Postman and Bruno collections and needs no account. Written in [Blood](https://blood-lang.org).
 
 [![Watch the 21-second film](docs/film.jpg)](docs/film.mp4)
 
@@ -23,8 +23,10 @@ Transfuse is free and open source, for personal and commercial use.
 1. Sends a request with a method, an address, headers and a body.
 2. Shows the reply with its status, time and size. JSON is laid out and coloured.
 3. Keeps every request you send as a `.http` file in `~/Transfuse`. There is no account.
-4. Imports Postman collections, in the v2.0 and v2.1 formats, and Bruno collections, in the YAML and `.bru` formats.
-5. Lets AI tools send your saved requests, [through MCP](#use-it-from-ai-tools).
+4. Sorts requests into [folders](#folders), and searches them.
+5. Switches between [environments](#environments-and-variables), such as local and production.
+6. Imports Postman collections, in the v2.0 and v2.1 formats, and Bruno collections, in the YAML and `.bru` formats.
+7. Lets AI tools send your saved requests, [through MCP](#use-it-from-ai-tools).
 
 On Windows and Linux, press Ctrl instead of Command.
 
@@ -34,6 +36,34 @@ On Windows and Linux, press Ctrl instead of Command.
 | Command-N | Starts a new request |
 | Command-S | Saves now. Changes to a saved request are also saved by themselves. |
 | Escape | Cancels the request |
+
+## Folders
+
+1. To put a request in a folder, type the folder in its name: `Shop/Users/List`. The folder is made for you.
+2. To start a new request in a folder, click `+` beside the folder.
+3. To find a request, type part of its name, folder or address in Search.
+
+Folders are real folders in `~/Transfuse`. To rename, move or delete a whole folder, do it in Finder or your file manager, then open Transfuse again.
+
+## Environments and variables
+
+1. Click the menu at the top right and choose New environment.
+2. Give it a name and write one value a line, such as `host=api.example.com`.
+3. Use the value in an address, header or body as `{{host}}`.
+4. To switch, choose another environment from the same menu.
+
+Values are filled in when you send. The saved request keeps `{{host}}`. If an address or a header uses a name without a value, the request isn't sent and the app says which name it is.
+
+A folder can have values of its own, and so can all requests together. Choose which ones to edit in the Variables tab. If a name has more than one value, the closest one is used, in this order:
+
+1. A folder inside another folder.
+2. The environment.
+3. The top folder, which is the collection in an import.
+4. All requests.
+
+In a header, `Authorization: Basic name:password` is encoded for you, so `Basic {{name}}:{{password}}` works too.
+
+Environments are `.env` files in `~/Transfuse`, and the values of a folder are in its `variables.env`. A line that starts with `#` is off.
 
 ## Size and memory
 
@@ -74,21 +104,19 @@ To bring all your collections at once:
 1. In Postman, open Settings, Account settings, Account, Export Data. Choose collections and environments, then Request Data Export. In a team, only admins can do this.
 2. Postman emails you a link to a zip file. The link works for two days.
 3. In Transfuse, click Import and pick the zip. You don't need to unpack it.
-4. If the backup has more than one environment, choose the one with the values to use. It is used for every collection.
 
-Each request becomes a saved request. Its folder becomes part of its name, such as `Users - Get one`. In a backup, the name starts with the collection. Variables from the collection are filled in, and bearer, basic and API key sign-ins become headers. Headers that were switched off are kept as lines that start with `#`, which aren't sent.
+Each collection becomes a folder, and its own folders stay as they are. Its variables are kept with the folder, and global variables apply to all requests. Environments come across from a backup, or from an environment you export by itself. Bearer, basic and API key sign-ins become headers. Headers that were switched off are kept as lines that start with `#`, which aren't sent.
 
-Scripts, form uploads, other kinds of sign-in and Postman's history don't come across. Environments only come across in a backup. The app lists the requests that need a look.
+Scripts, form uploads, other kinds of sign-in and Postman's history don't come across. The app lists the requests that need a look.
 
 ## Import from Bruno
 
 1. In Transfuse, click Import and open your collection's folder.
 2. Pick `opencollection.yml`. In an older collection, pick `bruno.json`. A single YAML file exported from Bruno works too.
-3. If the collection has more than one environment, choose the one with the values to use.
 
-Folders, inherited headers and sign-ins, variables and environment values come across. Secrets don't, because Bruno keeps them outside the collection.
+Folders, inherited headers and sign-ins, variables and environments come across. Secrets don't, because Bruno keeps them outside the collection.
 
-Values are written into each request, so tokens from the environment end up in the files in `~/Transfuse`. Scripts, tests, file and multipart forms, gRPC, WebSocket and other kinds of sign-in are left out. The app lists what it skipped. It doesn't change your Bruno files.
+Scripts, tests, file and multipart forms, gRPC, WebSocket and other kinds of sign-in are left out. The app lists what it skipped. It doesn't change your Bruno files.
 
 ## Use it from AI tools
 
@@ -113,20 +141,21 @@ For other tools, add this to their MCP settings. On Windows and Linux, use the p
 }
 ```
 
-- **Your sign-ins:** the AI tool can send a saved request with its sign-in, but Transfuse hides the values of headers and address parts that look like tokens or passwords. It doesn't hide secrets in a body, or ones the server repeats in its reply.
+- **Environments:** requests are sent with the environment you chose in the window. The AI tool sees its name and can't switch it.
+- **Your sign-ins:** the AI tool can send a saved request with its sign-in, but Transfuse hides the values of headers and address parts that look like tokens or passwords. It doesn't hide secrets in a body, or ones the server repeats in its reply. The AI tool can't save a request that uses a variable whose name looks like a token or password.
 - **Requests can change data.** A saved `DELETE` really deletes. Let your AI tool ask you before it sends.
 - **Files:** the AI tool could still open `~/Transfuse` itself if you let it read your files.
 - Requests that an AI tool saves show up in the window the next time you open the app. It never replaces a saved request.
 
 ## Good to know
 
-- Files in `~/Transfuse` are plain text. A token in a header is stored as you typed it.
+- Files in `~/Transfuse` are plain text. A token in a header or an environment is stored as you typed it.
 - An address without `http://` or `https://` uses `https`, or `http` for this Mac.
 - A body without a `Content-Type` header is sent as JSON if it starts with `{` or `[`, and as plain text otherwise.
 - Redirects are followed for GET, HEAD and POST. Other methods show the redirect.
 - A reply can be up to 256 MB. Replies that aren't text aren't shown.
 - A request body can be up to 9 MB.
-- It has no OAuth, file uploads, sharing, sync, test scripts or environments.
+- It has no OAuth, file uploads, sharing, sync or test scripts.
 
 ## How it is made
 

@@ -44,24 +44,24 @@ test "the mouse and the keyboard work every part of the window" {
 
         // Pick POST from the menu.
         r.click(300.0, 66.0)
-        assert r.s.menu
-        r.does(.Activate { id: ui.key("root").child("main").child("top").child("ask").child("pick").child("menu").index(1).child("item") })
-        assert !r.s.menu && r.s.request().method == "POST"
+        assert r.s.menu == .Some(.Method)
+        r.does(.Activate { id: pick_id(.Method).child("menu").index(1).child("item") })
+        assert r.s.menu is .None && r.s.request().method == "POST"
         r.click(300.0, 66.0)
-        assert r.s.menu
+        assert r.s.menu is .Some(_)
         r.does(.Key { key: .Escape })
-        assert !r.s.menu
+        assert r.s.menu is .None
         r.click(300.0, 66.0)
         r.click(100.0, 600.0)
-        assert !r.s.menu
+        assert r.s.menu is .None
 
         // The arrow keys and Return pick too, and stop at the ends.
         r.click(300.0, 66.0)
         r.does(.Key { key: .Down })
         r.does(.Key { key: .Down })
-        assert r.s.menu && r.s.mark == 3 && r.s.request().method == "POST"
+        assert r.s.menu is .Some(_) && r.s.mark == 3 && r.s.request().method == "POST"
         r.does(.Key { key: .Enter })
-        assert !r.s.menu && !r.s.sending && r.s.request().method == "PATCH"
+        assert r.s.menu is .None && !r.s.sending && r.s.request().method == "PATCH"
         r.click(300.0, 66.0)
         for _ in 0..9 { r.does(.Key { key: .Up }) }
         assert r.s.mark == 0
@@ -111,32 +111,64 @@ test "the mouse and the keyboard work every part of the window" {
         // Open a saved request, then delete it with two clicks.
         r.click(70.0, SIDE_TOP + 16.0)
         assert r.s.url == "" && r.s.saved.len() == 1
-        r.click(116.0, SIDE_TOP + 56.0)
+        r.click(116.0, SIDE_TOP + 94.0)
         assert r.s.url == "a.test/x" && r.s.body.text == "[1]\nok"
-        r.click(1135.0, 26.0)
+        r.click(965.0, 26.0)
         assert r.s.sure
-        r.click(1100.0, 26.0)
+        r.click(940.0, 26.0)
         assert r.s.saved.is_empty()
     }
 }
 
-test "a Bruno collection with two environments asks which to use" {
+test "an import brings its environments, and one of them is used" {
     provide { std.sys.MemFs } {
         transfuse.old_shop()?
+        transfuse.put("/shop/environments/Prod.bru", "vars {\n  host: https://prod\n}\n")?
         let r = rig()
         r.s.import_file("/shop/bruno.json")
-        assert r.s.bruno is .None && r.s.reply.text.starts_with("Imported 2 requests.\nValues are from the Local environment.\n")
-        transfuse.put("/shop/environments/Prod.bru", "vars {\n  host: https://prod\n}\n")?
-        r.s.import_file("/shop/bruno.json")
-        assert r.s.saved.len() == 2 && r.s.bruno is .Some(_)
+        assert r.s.reply.text.starts_with("Imported 2 requests into the Shop folder.\nNew environments: Local, Prod.\nLocal is in use.")
         r.w.invalidate()
         r.frame()
-        let list = ui.key("root").child("main").child("panes").child("answer").child("envs").child("list")
-        r.does(.Activate { id: list.index(1).child("use") })
-        assert r.s.bruno is .None && r.s.saved.len() == 4 && r.s.reply.text.contains("the Prod environment")
-        r.s.import_file("/shop/bruno.json")
-        tell(mut r.s, .New)
-        assert r.s.bruno is .None && r.s.saved.len() == 4
+
+        // Switch to the other one with the mouse.
+        r.click(1090.0, 26.0)
+        assert r.s.menu == .Some(.Env)
+        r.does(.Activate { id: pick_id(.Env).child("menu").index(2).child("item") })
+        assert r.s.env == "Prod" && transfuse.chosen_env("/box") == "Prod" && r.s.menu is .None
+
+        // The folder is open. Close it and open it again.
+        assert lines(r.s).len() == 3
+        r.click(100.0, SIDE_TOP + 94.0)
+        assert lines(r.s).len() == 1
+        r.click(100.0, SIDE_TOP + 94.0)
+        r.click(100.0, SIDE_TOP + 94.0 + 29.0)
+        assert r.s.name == "Shop/Form"
+        r.click(209.0, SIDE_TOP + 94.0)
+        assert r.s.name == "Shop/" && r.s.open is .None && r.s.unfolded == ["Shop"]
+
+        // Search, and open what is found.
+        r.click(100.0, SIDE_TOP + 52.0)
+        r.type_text("get")
+        assert lines(r.s).len() == 3
+        r.click(100.0, SIDE_TOP + 94.0 + 58.0)
+        assert r.s.name == "Shop/People/Get"
+
+        // Edit the environment, its name and then the folder's values.
+        r.click(425.0, 116.0)
+        assert r.s.ask is .Vars && r.s.on_env()
+        r.click(400.0, 400.0)
+        r.does(.Key { key: .End, mods: ui.Mods { cmd: true } })
+        r.type_text("n=1")
+        assert r.s.vars.text.contains("n=1") && r.s.vars_dirty
+        r.click(500.0, 156.0)
+        r.type_text("X")
+        tell(mut r.s, .Autosave)
+        assert r.s.env.contains("X") && r.s.envs.len() == 2
+        r.click(300.0, 156.0)
+        assert r.s.menu == .Some(.Scope)
+        r.does(.Key { key: .Down })
+        r.does(.Key { key: .Enter })
+        assert r.s.vars_at == "Shop/variables.env" && r.s.vars.text == "v=v1\n"
     }
 }
 
@@ -159,17 +191,17 @@ test "a long reply draws only what is in view, and scrolls" {
     }
 }
 
-test "a Postman backup with two environments asks which to use" {
+test "a menu with many options stays short" {
     provide { std.sys.MemFs } {
-        std.sys.Fs.write("/backup.zip", transfuse.backup_zip())?
+        for i in 10..60u64 { transfuse.replace_file("/box/E$i.env", "a=1")? }
         let r = rig()
-        r.s.import_file("/backup.zip")
-        assert r.s.saved.is_empty() && r.s.backup is .Some(_)
-        r.w.invalidate()
-        r.frame()
-        let list = ui.key("root").child("main").child("panes").child("answer").child("envs").child("list")
-        r.does(.Activate { id: list.index(0).child("use") })
-        assert r.s.backup is .None && r.s.saved.len() == 2 && r.s.saved[1].name == "Shop - Users - List"
-        assert r.s.reply.text == "Imported 2 requests.\nFrom 2 collections.\nValues are from the Local environment.\n"
+        r.click(1090.0, 26.0)
+        for _ in 0..30 { r.does(.Key { key: .Down }) }
+        r.does(.Key { key: .Enter })
+        assert r.s.env == "E39"
+        r.click(1090.0, 26.0)
+        r.does(.Key { key: .End })
+        r.does(.Key { key: .Enter })
+        assert r.s.env == "Environment"
     }
 }

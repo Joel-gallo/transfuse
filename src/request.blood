@@ -75,6 +75,11 @@ pub fn Request.header_lines(r: Request) -> str {
         let name = line[0..colon].trim()
         let value = line[colon + 1..line.len()].trim()
         if same_name(name, "content-type") { typed = true }
+        // `Basic name:password` is easier to read, and names can be filled in.
+        if same_name(name, "authorization") && value.len() > 6 && same_name(value[0..6], "basic ") && value.contains(":") {
+            out.push("$name: Basic ${basic(value[6..value.len()].trim())}\n")
+            continue
+        }
         // Curl removes a header without a value, unless it ends in a semicolon.
         out.push(if value.is_empty() { "$name;\n" } else { "$name: $value\n" })
     }
@@ -87,6 +92,8 @@ pub fn Request.header_lines(r: Request) -> str {
     out.push("Expect:\n")
     out
 }
+
+priv fn basic(pair: str) -> str { std.enc.base64_str(std.bytes.of_str(pair), .Standard) }
 
 /// A name for a request that has none, such as `api.github.com users ada`.
 pub fn Request.title(r: Request) -> str {
@@ -121,6 +128,13 @@ priv fn is_method(word: str) -> bool {
 }
 
 priv fn lower(b: u8) -> u8 { if b >= 65 && b <= 90 { b + 32 } else { b } }
+
+/// A text with small letters, apart from the ones that aren't in ASCII.
+pub fn low(text: str) -> str {
+    let out = std.bytes.Bytes.new()
+    for i in 0..text.len() { out.push_byte(lower(text.byte(i))) }
+    std.text.from_utf8_lossy(out)
+}
 
 /// Whether two names are the same apart from capitals.
 fn same_name(a: str, b: str) -> bool {

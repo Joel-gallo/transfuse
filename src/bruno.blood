@@ -2,12 +2,12 @@
 namespace transfuse
 
 /// `root` has the requests, in the shape of Bruno's YAML files.
-pub struct Bruno { root: std.json.Value, envs: Vec<Env>, broken: Vec<str> }
+pub struct Bruno { name: str, root: std.json.Value, envs: Vec<BrunoEnv>, broken: Vec<str> }
 
-pub struct Env { name: str, from_: Vec<str>, vars: Vec<Pair> }
+priv struct BrunoEnv { name: str, from_: Vec<str>, vars: Vec<Pair> }
 
 /// What a request gets from the collection and folders it is in.
-priv struct Level { path: str = "", auth: std.json.Value = .Null, headers: Vec<Pair> = [], vars: Map<str, str> = Map.new<str, str>() }
+priv struct Level { path: str = "", auth: std.json.Value = .Null, headers: Vec<Pair> = [], known: Map<str, str> = Map.new<str, str>() }
 
 /// `path` is the collection's `opencollection.yml` or `bruno.json`, and `text` is what it holds.
 pub fn read_bruno(path: str, text: str) -> Option<Bruno> needs { std.sys.Fs } {
@@ -15,9 +15,11 @@ pub fn read_bruno(path: str, text: str) -> Option<Bruno> needs { std.sys.Fs } {
     let kind = std.path.host_flavor()
     let dir: str = std.path.parent_in(kind, path) ?? "."
     let old = (std.path.file_name_in(kind, path) ?? "") == "bruno.json"
-    let out = Bruno { root: .Null, envs: [], broken: [] }
+    let out = Bruno { name: "", root: .Null, envs: [], broken: [] }
     let base = "{}"
     if old {
+        let read: Option<std.json.Value> = try std.json.decode_value_bytes(std.bytes.of_str(text), 200)
+        out.name = text_of(read ?? .Null, "name")
         let own: Option<str> = try std.sys.Fs.read_text(std.path.join(dir, "collection.bru"))
         if own is .Some(own) {
             if bru_folder(own) is .Some(json) { base = json } else { out.broken.push("collection.bru") }
@@ -25,6 +27,7 @@ pub fn read_bruno(path: str, text: str) -> Option<Bruno> needs { std.sys.Fs } {
     } else {
         let root = read_yaml(text)?
         if root.get_view("opencollection") is .None { return .None }
+        out.name = text_of(member(root, "info"), "name")
         for e in list_of(member(root, "config"), "environments") { out.envs.push(env_of(e)) }
         if !list_of(root, "items").is_empty() {
             out.root = root
@@ -84,12 +87,12 @@ priv fn gather(dir: str, at: str, ext: str, node: str, deep: u64, mut broken: Ve
     out
 }
 
-priv fn env_of(e: std.json.Value) -> Env {
+priv fn env_of(e: std.json.Value) -> BrunoEnv {
     let from_: Vec<str> = []
     let one = text_of(e, "extends")
     if !one.is_empty() { from_.push(one) }
     for v in list_of(e, "extends") { if v.as_str() is .Some(name) { from_.push(name) } }
-    Env { name: text_of(e, "name"), from_, vars: pairs_from(e, "variables") }
+    BrunoEnv { name: text_of(e, "name"), from_, vars: pairs_from(e, "variables") }
 }
 
 priv fn pairs_from(at: std.json.Value, key: str) -> Vec<Pair> {
@@ -102,27 +105,39 @@ priv fn pairs_from(at: std.json.Value, key: str) -> Vec<Pair> {
     out
 }
 
-/// Turns the collection into requests, with the values of one environment.
-pub fn import_bruno(b: Bruno, env: Option<u64>) -> Imported {
-    let out = Imported { list: [], notes: [] }
+/// Turns the collection into requests. `taken` has the folders that are there already.
+pub fn import_bruno(b: Bruno, taken: Vec<str>) -> Imported {
+    let out = Imported { roots: taken.clone() }
+    let known = Map.new<str, str>()
+    for i in 0..b.envs.len() {
+        let vars = with_parents(b, i, 0)
+        add_vars(vars, mut known)
+        out.envs.push(Env { name: b.envs[i].name.clone(), vars })
+    }
     for path in b.broken { note(mut out, path, "this file couldn't be read") }
     let node = node_of(b.root)
-    let level = inner(Level {}, member(node, "request"), "", mut out)
-    if env is .Some(i) { add_env(b, i, 0, mut level.vars) }
+    let level = inner(Level { known }, member(node, "request"), add_root(b.name, mut out), true, mut out)
     walk_bruno(b.root, level, mut out)
     out
 }
 
-priv fn add_env(b: Bruno, i: u64, deep: u64, mut vars: Map<str, str>) {
-    if deep > 10 { return }
+/// An environment's values after the ones of the environments it extends.
+priv fn with_parents(b: Bruno, i: u64, deep: u64) -> Vec<Pair> {
+    let out: Vec<Pair> = []
+    if deep > 10 { return out }
     for name in b.envs[i].from_ {
-        for k in 0..b.envs.len() { if b.envs[k].name == name && k != i { add_env(b, k, deep + 1, mut vars) } }
+        for k in 0..b.envs.len() {
+            if b.envs[k].name == name && k != i { for p in with_parents(b, k, deep + 1) { out.push(p.clone()) } }
+        }
     }
-    add_vars(b.envs[i].vars, mut vars)
-}
-
-priv fn add_vars(pairs: Vec<Pair>, mut vars: Map<str, str>) {
-    for p in pairs { if !p.off && !p.value.is_empty() { vars.insert(p.name.clone(), p.value.clone()) } }
+    let kept: Vec<Pair> = []
+    for p in out {
+        let own = false
+        for q in b.envs[i].vars { if !q.off && q.name == p.name { own = true } }
+        if !own { kept.push(p.clone()) }
+    }
+    for p in b.envs[i].vars { kept.push(p.clone()) }
+    kept
 }
 
 /// A folder that was read from disk has its own file one level down.
@@ -130,12 +145,15 @@ priv fn node_of(item: std.json.Value) -> std.json.Value {
     if item.get_view("node") is .Some(n) { n.to_owned() } else { item.clone() }
 }
 
-priv fn inner(around: Level, own: std.json.Value, path: str, mut out: Imported) -> Level {
-    let l = Level { path: path.clone(), auth: around.auth.clone(), headers: around.headers.clone(), vars: around.vars.clone() }
+priv fn inner(around: Level, own: std.json.Value, path: str, folder: bool, mut out: Imported) -> Level {
+    let l = Level { path: path.clone(), auth: around.auth.clone(), headers: around.headers.clone(), known: around.known.clone() }
     let auth = member(own, "auth")
     if auth.is_object() { l.auth = auth }
     l.headers = merged(l.headers, pairs_from(own, "headers"))
-    add_vars(pairs_from(own, "variables"), mut l.vars)
+    let vars = pairs_from(own, "variables")
+    add_vars(vars, mut l.known)
+    // A request's own values are filled in, and a folder keeps its own.
+    if folder && !vars.is_empty() { out.vars.push((path.clone(), vars)) }
     if !list_of(own, "scripts").is_empty() { note(mut out, path, "scripts were left out") }
     l
 }
@@ -159,26 +177,27 @@ priv fn walk_bruno(at: std.json.Value, around: Level, mut out: Imported) {
         let kind = text_of(info, "type")
         let name = text_of(info, "name").trim().clone()
         if name.is_empty() { name = text_of(item, "dir") }
-        if name.is_empty() { name = "Request" }
-        let path = if around.path.is_empty() { name } else { "${around.path} - $name" }
         if item.get_view("items") is .Some(_) || kind == "folder" {
-            walk_bruno(item, inner(around, member(node, "request"), path, mut out), mut out)
+            walk_bruno(item, inner(around, member(node, "request"), below(around.path, name), true, mut out), mut out)
             continue
         }
+        let path = free_in(out, around.path, name)
         match kind {
             "http" | "graphql" => {
                 let runtime = member(node, "runtime")
                 let ask = member(node, kind)
-                let own = inner(around, runtime, path, mut out)
+                let own = inner(around, runtime, path, false, mut out)
+                let vars = Map.new<str, str>()
+                add_vars(pairs_from(runtime, "variables"), mut vars)
                 own.headers = merged(own.headers, pairs_from(ask, "headers"))
                 let read: Option<std.json.Value> = try std.json.decode_value_bytes(std.bytes.of_str(as_postman(ask, own)), 200)
                 let .Some(r) = read else { note(mut out, path, "this request couldn't be read"); continue }
-                let made = request_of(r, path, .Null, own.vars, mut out)
+                let made = request_of(r, path, .Null, vars, mut out)
                 for v in list_of(ask, "params") {
                     let part = ":${text_of(v, "name")}"
                     if text_of(v, "type") == "path" && part.len() > 1 && made.url.contains(part) { note(mut out, path, "$part in the address wasn't filled in") }
                 }
-                keep(mut out, made, path)
+                keep(mut out, made, path, around.known)
             }
             "grpc" | "ws" | "websocket" => note(mut out, path, "this kind of request isn't supported")
             _ => {}

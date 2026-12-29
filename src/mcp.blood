@@ -4,18 +4,18 @@ namespace transfuse
 
 /// The first one has no opening handshake. The others start with `initialize`.
 priv const VERSIONS: [str; 5] = ["2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
-priv const SERVER: str = r#"{"name":"transfuse","title":"Transfuse","version":"0.4.0"}"#
-priv const ABOUT: str = "Transfuse keeps the user's HTTP requests. Prefer send_saved_request when a saved request fits, because it signs in with the user's own headers. Their values are hidden from you."
+priv const SERVER: str = r#"{"name":"transfuse","title":"Transfuse","version":"0.5.0"}"#
+priv const ABOUT: str = "Transfuse keeps the user's HTTP requests. Prefer send_saved_request when a saved request fits, because it signs in with the user's own headers. Their values are hidden from you. {{name}} stands for a value from the environment the user chose."
 priv const HIDDEN: str = "(hidden)"
 priv const SHOWN_MAX: u64 = 100_000
 priv const WAIT_MS: u64 = 60_000
 
 priv const TOOLS: str = r#"[
-{"name":"list_requests","title":"List saved requests","description":"Lists the requests saved in Transfuse, with their names, methods and addresses.","inputSchema":{"type":"object","properties":{},"additionalProperties":false},"annotations":{"readOnlyHint":true,"openWorldHint":false}},
+{"name":"list_requests","title":"List saved requests","description":"Lists the requests saved in Transfuse, with their names, methods and addresses. A name such as Shop/Users/List is in folders. Also says which environment is in use.","inputSchema":{"type":"object","properties":{},"additionalProperties":false},"annotations":{"readOnlyHint":true,"openWorldHint":false}},
 {"name":"get_request","title":"Read a saved request","description":"Shows a saved request with its headers and body. Values of sign-in headers are hidden.","inputSchema":{"type":"object","properties":{"name":{"type":"string","description":"A name from list_requests"}},"required":["name"],"additionalProperties":false},"annotations":{"readOnlyHint":true,"openWorldHint":false}},
-{"name":"send_saved_request","title":"Send a saved request","description":"Sends a saved request exactly as it is saved, with its sign-in, and returns the status, headers and body. It can change or delete data on the server.","inputSchema":{"type":"object","properties":{"name":{"type":"string","description":"A name from list_requests"}},"required":["name"],"additionalProperties":false},"annotations":{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":true}},
+{"name":"send_saved_request","title":"Send a saved request","description":"Sends a saved request with its sign-in and the values of the environment in use, and returns the status, headers and body. It can change or delete data on the server.","inputSchema":{"type":"object","properties":{"name":{"type":"string","description":"A name from list_requests"}},"required":["name"],"additionalProperties":false},"annotations":{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":true}},
 {"name":"send_request","title":"Send a new request","description":"Sends an HTTP request without saving it, and returns the status, headers and body. It can change or delete data on the server.","inputSchema":{"type":"object","properties":{"method":{"type":"string","enum":["GET","POST","PUT","PATCH","DELETE","HEAD","OPTIONS"],"default":"GET"},"url":{"type":"string"},"headers":{"type":"object","additionalProperties":{"type":"string"}},"body":{"type":"string"}},"required":["url"],"additionalProperties":false},"annotations":{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":true}},
-{"name":"save_request","title":"Save a request","description":"Saves a new request in Transfuse without sending it. It never replaces one: if the name is taken, the new one gets a number.","inputSchema":{"type":"object","properties":{"name":{"type":"string"},"method":{"type":"string","enum":["GET","POST","PUT","PATCH","DELETE","HEAD","OPTIONS"],"default":"GET"},"url":{"type":"string"},"headers":{"type":"object","additionalProperties":{"type":"string"}},"body":{"type":"string"}},"required":["name","url"],"additionalProperties":false},"annotations":{"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}}
+{"name":"save_request","title":"Save a request","description":"Saves a new request in Transfuse without sending it. Put it in folders with a name such as Shop/Users/List. {{name}} is filled in from the user's environment when it is sent, but not for tokens or passwords. It never replaces one: if the name is taken, the new one gets a number.","inputSchema":{"type":"object","properties":{"name":{"type":"string"},"method":{"type":"string","enum":["GET","POST","PUT","PATCH","DELETE","HEAD","OPTIONS"],"default":"GET"},"url":{"type":"string"},"headers":{"type":"object","additionalProperties":{"type":"string"}},"body":{"type":"string"}},"required":["name","url"],"additionalProperties":false},"annotations":{"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}}
 ]"#
 
 /// Answers messages, one a line, until the other side closes the input.
@@ -105,7 +105,8 @@ priv fn use_tool(name: str, args: std.json.Value, folder: str) -> Option<(bool, 
     }
     if name == "list_requests" {
         if list.is_empty() { return .Some((true, "There are no saved requests.")) }
-        let out = ""
+        let env = chosen_env(folder)
+        let out = if env.is_empty() { "" } else { "Environment: $env\n" }
         for r in list { out.push("${r.name}: ${r.request.method} ${hide_address(r.request.url)}\n") }
         return .Some((true, out))
     }
@@ -114,7 +115,7 @@ priv fn use_tool(name: str, args: std.json.Value, folder: str) -> Option<(bool, 
     if own {
         let found = false
         for s in list { if !found && s.name == title { r = s.request.clone(); found = true } }
-        for s in list { if !found && same_name(s.name, title) { r = s.request.clone(); found = true } }
+        for s in list { if !found && same_name(s.name, title) { r = s.request.clone(); title = s.name.clone(); found = true } }
         if !found { return .Some((false, "There is no saved request named \"$title\". Use list_requests to see the names.")) }
         if name == "get_request" { return .Some((true, hide(r).to_file())) }
     } else {
@@ -136,15 +137,22 @@ priv fn use_tool(name: str, args: std.json.Value, folder: str) -> Option<(bool, 
     if name == "save_request" {
         // A line break in an address would become a header in the file.
         r.url = r.url.replace("\r", "").replace("\n", "")
-        let clean = file_name(title)
+        let (dir, leaf) = split_name(title)
+        let clean = file_name(leaf)
         if clean.is_empty() { return .Some((false, "name is missing")) }
-        let free = free_name(list, clean, .None)
+        let free = free_name(list, join_name(clean_folder(dir), clean), .None)
+        // Otherwise a request to any server could show the AI tool what a token is.
+        if uses_secret("${r.url}\n${r.headers}\n${r.body}", values_for(folder, free, chosen_env(folder)), 0) { return .Some((false, "Not saved. It uses a value that looks like a token or a password. Leave it out, and the user can add it in Transfuse.")) }
         if (try save(folder, free, r)) is .Err(_) { return .Some((false, "Could not save to $folder")) }
         return .Some((true, "Saved as \"$free\"."))
     }
     if r.body.len() > 9_000_000 { return .Some((false, "The body is too large. It can be up to 9 MB.")) }
-    let left = left_in("${r.url}\n${r.headers}")
-    if own && !left.is_empty() { return .Some((false, "Not sent. {{${left[0]}}} has no value in this request. The user has to fill it in.")) }
+    if own {
+        let env = chosen_env(folder)
+        let (full, missing) = filled(folder, title, env, r)
+        if missing is .Some(name) { return .Some((false, "Not sent. {{$name}} has no value${if env.is_empty() { "" } else { " in the $env environment" }}. The user has to add it in Transfuse, under Variables.")) }
+        r = full
+    }
     let started: Option<Wire> = try Wire.start(r)
     let .Some(w) = move started else { return .Some((false, "Could not start curl")) }
     let waited: u64 = 0
@@ -177,10 +185,8 @@ priv fn told(r: Reply) -> str {
 
 /// Whether a header or a part of an address is likely to hold a password or a token.
 fn is_secret(name: str) -> bool {
-    let letters = std.bytes.Bytes.new()
-    for i in 0..name.len() { letters.push_byte(lower(name.byte(i))) }
-    let low = std.text.from_utf8_lossy(letters)
-    for word in ["auth", "token", "key", "secret", "cookie", "password", "passwd", "session", "signature", "credential"] { if low.contains(word) { return true } }
+    let low = low(name)
+    for word in ["auth", "token", "key", "secret", "cookie", "pass", "pwd", "jwt", "bearer", "session", "signature", "credential"] { if low.contains(word) { return true } }
     false
 }
 

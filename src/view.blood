@@ -6,6 +6,7 @@ const SIDE_W: f32 = 232.0
 const SIDE_TOP: f32 = if transfuse.MAC { 40.0 } else { 12.0 }
 const TOP_H: f32 = 96.0
 const BAR_H: f32 = 40.0
+priv const HINT_H: f32 = 22.0
 
 priv fn rgb(c: u32) -> ui.Color { ui.Color.from_rgb(c, 1.0) }
 
@@ -18,7 +19,20 @@ priv const EDGE: u32 = 0x2b2928
 priv const LIT: u32 = 0x3d3a37
 priv const RED: u32 = 0xd92d3a
 
-fn menu_id() -> ui.Id { ui.key("root").child("main").child("top").child("ask").child("pick").child("method").child("trigger").child("action") }
+/// How many options a menu shows at a time.
+priv const MENU_MAX: u64 = 12
+
+/// Where the button that opens a menu is.
+fn pick_id(pick: Pick) -> ui.Id {
+    let main = ui.key("root").child("main")
+    match pick {
+        .Method => main.child("top").child("ask").child("pick").child("method")
+        .Env => main.child("top").child("title").child("pick").child("env")
+        .Scope => main.child("panes").child("ask").child("vars").child("scope").child("pick").child("which")
+    }
+}
+
+fn menu_id(pick: Pick) -> ui.Id { pick_id(pick).child("trigger").child("action") }
 
 fn url_id() -> ui.Id { ui.key("root").child("main").child("top").child("ask").child("url") }
 
@@ -54,7 +68,7 @@ fn draw(s: App, mut v: ui.View<Msg>) {
     let tall = size.h - TOP_H - BAR_H
     let root = v.style(ui.Style { bg: .Some(rgb(BACK)) })
     v.row("root", ui.Box { h: .Fill, style: root }) { mut v =>
-        if s.menu { v.on_click(.Shut) }
+        if s.menu is .Some(_) { v.on_click(.Shut) }
         side(s, mut v)
         v.col("main", ui.Box { w: .Fixed(main_w), h: .Fill }) { mut v =>
             top(s, mut v)
@@ -63,8 +77,9 @@ fn draw(s: App, mut v: ui.View<Msg>) {
                     v.row("bar", bar_box(mut v)) { mut v =>
                         tab(mut v, "headers", "Headers", .Headers, s.ask)
                         tab(mut v, "body", "Body", .Body, s.ask)
+                        tab(mut v, "vars", "Variables", .Vars, s.ask)
                     }
-                    pane(mut v, "code", s.code(s.ask), s.ask, half, tall, s.code_face)
+                    if s.ask is .Vars { values(s, mut v, half, tall) } else { pane(mut v, "code", s.code(s.ask), s.ask, half, tall, s.code_face) }
                 }
                 let line = v.style(ui.Style { bg: .Some(rgb(EDGE)) })
                 v.rect("edge", ui.Box { w: .Fixed(1.0), h: .Fill, style: line })
@@ -85,13 +100,13 @@ fn draw(s: App, mut v: ui.View<Msg>) {
     v.key(.Char { ch: 'n' }, cmd, .New)
     v.key(.Char { ch: 's' }, cmd, .Save)
     v.key(.Escape, ui.Mods {}, .Cancel)
-    if s.menu {
-        let last = transfuse.METHODS.len() - 1
+    if s.menu is .Some(pick) {
+        let last = s.options(pick).0.len() - 1
         v.key(.Up, ui.Mods {}, .Mark(if s.mark == 0 { 0 } else { s.mark - 1 }))
         v.key(.Down, ui.Mods {}, .Mark(std.num.min(s.mark + 1, last)))
         v.key(.Home, ui.Mods {}, .Mark(0))
         v.key(.End, ui.Mods {}, .Mark(last))
-        v.key(.Enter, ui.Mods {}, .Method(s.mark))
+        v.key(.Enter, ui.Mods {}, .Choose(pick, s.mark))
     }
 }
 
@@ -107,8 +122,14 @@ priv fn side(s: App, mut v: ui.View<Msg>) {
             ui.kit.button(mut v, "new", "New request", ui.kit.ButtonStyle { fill: true }, .Dark, .New)
             ui.kit.button(mut v, "import", "Import", ui.kit.ButtonStyle {}, .Dark, .Import)
         }
+        let find = v.style(ui.Style {
+            font: ui.Font.sized(12.5, ui.FACE_REGULAR), bg: .Some(rgb(BACK)), color: .Some(rgb(if s.find.is_empty() { FAINT } else { INK })), caret_ink: .Some(rgb(INK))
+            border: .Some(rgb(EDGE)), border_w: 1.0, radius: 6.0
+        })
+        v.field("find", "Search", s.find, ui.FieldSpec { h: .Fixed(28.0), style: find }, { move t => Msg.Find(move t) })
+        let all = lines(s)
         v.scroll("list", ui.Box { h: .Fill, gap: 1.0 }) { mut v =>
-            for i in 0..s.saved.len() { saved_row(s, mut v, i) }
+            for i in 0..all.len() { line_row(s, mut v, i, all[i]) }
         }
         if s.saved.is_empty() {
             let hint = v.style(ui.Style { color: .Some(rgb(QUIET)), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
@@ -117,18 +138,52 @@ priv fn side(s: App, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn saved_row(s: App, mut v: ui.View<Msg>, i: u64) {
-    let on = s.open is .Some(o) && o == i
-    let method = s.saved[i].request.method
+/// One line of the list: a folder, or the request `saved[at]`.
+struct Line { deep: u64, name: str, dir: str = "", at: Option<u64> = .None, open: bool = false }
+
+/// The lines to show. A search shows every request that matches, in its folders.
+fn lines(s: App) -> Vec<Line> {
+    let out: Vec<Line> = []
+    let find = transfuse.low(s.find.trim())
+    let before: Vec<str> = []
+    for i in 0..s.saved.len() {
+        let item = s.saved[i]
+        if !find.is_empty() && !transfuse.low(item.name).contains(find) && !transfuse.low(item.request.url).contains(find) { continue }
+        let dirs = transfuse.folders_of(item.name)
+        let shown = true
+        for k in 0..dirs.len() {
+            let open = !find.is_empty() || s.unfolded.contains(dirs[k])
+            if shown && !(k < before.len() && before[k] == dirs[k]) {
+                out.push(Line { deep: k, name: transfuse.split_name(dirs[k]).1.clone(), dir: dirs[k].clone(), open })
+            }
+            if !open { shown = false }
+        }
+        if shown { out.push(Line { deep: dirs.len(), name: transfuse.split_name(item.name).1.clone(), at: .Some(i) }) }
+        before = dirs
+    }
+    out
+}
+
+priv fn line_row(s: App, mut v: ui.View<Msg>, i: u64, l: Line) {
+    let on = l.at is .Some(_) && l.at == s.open
     let bg = if on { rgb(EDGE) } else { ui.Color.clear() }
-    let st = v.style(ui.Style { bg: .Some(bg), hover_bg: .Some(rgb(EDGE)), radius: 5.0, pad: ui.Insets.xy(8.0, 0.0) })
+    let left = 8.0 + std.num.min(l.deep, 6).to_f32() * 12.0
+    let st = v.style(ui.Style { bg: .Some(bg), hover_bg: .Some(rgb(EDGE)), radius: 5.0, pad: ui.Insets { left, top: 0.0, right: 4.0, bottom: 0.0 } })
+    let label = v.style(ui.Style { color: .Some(rgb(if on { INK } else { 0xbdbab7 })), font: ui.Font.sized(12.5, if l.at is .None { ui.FACE_MEDIUM } else { ui.FACE_REGULAR }) })
     v.row_ix(i, ui.Box { h: .Fixed(28.0), gap: 8.0, align: .Center, style: st }) { mut v =>
-        v.on_click(.Open(i))
-        let tag = v.style(ui.Style { color: .Some(rgb(method_ink(method))), font: ui.Font.sized(10.0, ui.FACE_MONO) })
-        v.text_box("method", if method.len() > 5 { method[0..3].clone() } else { method.clone() }, .Fixed(34.0), .Hug, tag)
-        let ink = if on { INK } else { 0xbdbab7 }
-        let label = v.style(ui.Style { color: .Some(rgb(ink)), font: ui.Font.sized(12.5, ui.FACE_REGULAR) })
-        v.text_box("name", s.saved[i].name, .Fill, .Fixed(17.0), label)
+        if l.at is .Some(at) {
+            v.on_click(.Open(at))
+            let method = s.saved[at].request.method
+            let tag = v.style(ui.Style { color: .Some(rgb(method_ink(method))), font: ui.Font.sized(10.0, ui.FACE_MONO) })
+            v.text_box("method", if method.len() > 5 { method[0..3].clone() } else { method.clone() }, .Fixed(34.0), .Hug, tag)
+            v.text_box("name", l.name, .Fill, .Fixed(17.0), label)
+        } else {
+            v.on_click(.Fold(l.dir.clone()))
+            v.system_symbol("chev", if l.open { "chevron.down" } else { "chevron.right" }, 12.0, 10.0, 1u8, .Color { color: rgb(QUIET) })
+            v.text_box("name", l.name, .Fill, .Fixed(17.0), label)
+            let add = v.style(ui.Style { color: .Some(rgb(QUIET)), hover_bg: .Some(rgb(LIT)), radius: 4.0, font: ui.Font.aligned(14.0, ui.FACE_REGULAR, .Center), pad: ui.Insets.xy(0.0, 2.0) })
+            v.button_box("add", "+", .Fixed(22.0), .Fixed(22.0), add, .NewIn(l.dir.clone()))
+        }
     }
 }
 
@@ -147,12 +202,10 @@ priv fn top(s: App, mut v: ui.View<Msg>) {
                 let look = ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }
                 ui.kit.button(mut v, "delete", if s.sure { "Click again to delete" } else { "Delete" }, look, .Dark, .Delete)
             }
+            v.col("pick", ui.Box { w: .Fixed(160.0), h: .Hug }) { mut v => picker(s, mut v, "env", .Env, 28.0) }
         }
         v.row("ask", ui.Box { h: .Fixed(36.0), gap: 8.0, align: .Center }) { mut v =>
-            v.col("pick", ui.Box { w: .Fixed(112.0), h: .Hug, gap: 4.0 }) { mut v =>
-                ui.kit.select(mut v, "method", "", transfuse.METHODS, .Some(s.method), false, .Dark, .Menu, { i => Msg.Method(i) })
-                if s.menu { methods(s, mut v) }
-            }
+            v.col("pick", ui.Box { w: .Fixed(112.0), h: .Hug }) { mut v => picker(s, mut v, "method", .Method, 34.0) }
             let field = v.style(ui.Style {
                 font: ui.Font.sized(13.0, ui.FACE_MONO), bg: .Some(rgb(PANEL))
                 color: .Some(rgb(if s.url.is_empty() { FAINT } else { INK })), caret_ink: .Some(rgb(INK))
@@ -171,21 +224,45 @@ priv fn top(s: App, mut v: ui.View<Msg>) {
     }
 }
 
-/// The kit's own menu doesn't show which option the mouse is over.
-priv fn methods(s: App, mut v: ui.View<Msg>) {
+/// A button that opens a list. The kit's own list doesn't show which option the mouse is over.
+priv fn picker(s: App, mut v: ui.View<Msg>, key: str, which: Pick, h: f32) {
+    let (options, now) = s.options(which)
+    let open = s.menu == .Some(which)
+    v.col(key, ui.Box { h: .Hug, gap: 4.0 }) { mut v =>
+        v.stack("trigger", ui.Box { h: .Fixed(h) }) { mut v =>
+            let look = v.style(ui.Style {
+                pad: ui.Insets { left: 10.0, top: (h - 18.0) / 2.0, right: 26.0, bottom: (h - 18.0) / 2.0 }, radius: 6.0, font: ui.Font.sized(12.5, ui.FACE_REGULAR)
+                bg: .Some(rgb(PANEL)), hover_bg: .Some(rgb(EDGE)), pressed_bg: .Some(rgb(EDGE)), color: .Some(rgb(INK)), border: .Some(rgb(EDGE)), border_w: 1.0
+                focus_for: v.scope_id().child("action")
+            })
+            v.button_box("action", options[now], .Fill, .Fill, look, .Menu(which))
+            v.describe(if open { ui.EXPANDED } else { 0u8 }, "")
+            v.row("ornament", ui.Box { h: .Fill, align: .Center, style: v.style(ui.Style { pad: ui.Insets { left: 0.0, top: 0.0, right: 8.0, bottom: 0.0 } }) }) { mut v =>
+                v.decorative()
+                v.space()
+                v.system_symbol("chev", if open { "chevron.up" } else { "chevron.down" }, 14.0, 11.0, 1u8, .Color { color: rgb(QUIET) })
+            }
+        }
+        if open { menu(s, mut v, which, options, now) }
+    }
+}
+
+priv fn menu(s: App, mut v: ui.View<Msg>, which: Pick, options: Vec<str>, now: u64) {
     let st = v.style(ui.Style {
         pad: ui.Insets.all(4.0), radius: 6.0, bg: .Some(rgb(PANEL)), border: .Some(rgb(EDGE)), border_w: 1.0
         shadow_blur: 10.0, shadow_dy: 4.0, shadow_alpha: 0.22, overlay: true, blocks_input: false
     })
     v.col("menu", ui.Box { h: .Hug, gap: 2.0, style: st }) { mut v =>
-        for i in 0..transfuse.METHODS.len() {
-            let on = i == s.method
+        // A long list shows the part around the option that the arrow keys are on.
+        let first = std.num.min(std.num.max(s.mark, MENU_MAX / 2) - MENU_MAX / 2, std.num.max(options.len(), MENU_MAX) - MENU_MAX)
+        for i in first..std.num.min(first + MENU_MAX, options.len()) {
+            let on = i == now
             v.row_ix(i, ui.Box { h: .Fixed(28.0) }) { mut v =>
                 let look = v.style(ui.Style {
                     font: ui.Font.sized(13.0, if on { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR }), color: .Some(rgb(if on { INK } else { 0xbdbab7 }))
                     bg: .Some(if i == s.mark { rgb(EDGE) } else { ui.Color.clear() }), hover_bg: .Some(rgb(LIT)), pressed_bg: .Some(rgb(EDGE)), radius: 4.0, pad: ui.Insets.xy(8.0, 5.0)
                 })
-                v.button_box("item", transfuse.METHODS[i], .Fill, .Fill, look, .Method(i))
+                v.button_box("item", options[i], .Fill, .Fill, look, .Choose(which, i))
                 v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
             }
         }
@@ -219,21 +296,6 @@ priv fn answer(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
         v.text("wait", "Sending...", v.style(quiet))
         return
     }
-    let envs: Vec<str> = []
-    if s.bruno is .Some(b) { for e in b.envs { envs.push(e.name.clone()) } }
-    if s.backup is .Some(b) { for e in b.envs { envs.push(e.name.clone()) } }
-    if !envs.is_empty() {
-        v.col("envs", ui.Box { w: .Fill, h: .Fill, gap: 12.0 }) { mut v =>
-            v.text("which", "Which environment has the values to use?", v.style(quiet))
-            v.scroll("list", ui.Box { h: .Fill, gap: 8.0, style: v.style(ui.Style { pad: ui.Insets.xy(18.0, 0.0) }) }) { mut v =>
-                for i in 0..envs.len() {
-                    v.row_ix(i, ui.Box {}) { mut v => ui.kit.button(mut v, "use", envs[i], ui.kit.ButtonStyle {}, .Dark, .Use(.Some(i))) }
-                }
-                ui.kit.button(mut v, "none", "None of them", ui.kit.ButtonStyle { kind: .Ghost }, .Dark, .Use(.None))
-            }
-        }
-        return
-    }
     if s.imported {
         pane(mut v, "code", s.reply, .Reply, w, h, s.code_face)
         return
@@ -247,6 +309,28 @@ priv fn answer(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
         return
     }
     pane(mut v, "code", s.code(s.answer), s.answer, w, h, s.code_face)
+}
+
+/// The Variables tab: whose values it shows, and the values.
+priv fn values(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
+    v.col("vars", ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
+        v.row("scope", ui.Box { h: .Fixed(BAR_H), gap: 8.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(10.0, 0.0) }) }) { mut v =>
+            v.col("pick", ui.Box { w: if s.on_env() { .Fixed(w * 0.42) } else { .Fill }, h: .Hug }) { mut v => picker(s, mut v, "which", .Scope, 28.0) }
+            if s.on_env() {
+                let look = v.style(ui.Style {
+                    font: ui.Font.sized(12.5, ui.FACE_REGULAR), bg: .Some(rgb(PANEL)), color: .Some(rgb(if s.env_name.is_empty() { FAINT } else { INK })), caret_ink: .Some(rgb(INK))
+                    border: .Some(rgb(EDGE)), border_w: 1.0, radius: 6.0
+                })
+                v.field("name", "Name", s.env_name, ui.FieldSpec { h: .Fixed(28.0), style: look }, { move t => Msg.EnvName(move t) })
+                ui.kit.button(mut v, "delete", if s.sure_env { "Sure?" } else { "Delete" }, ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, .Dark, .DeleteEnv)
+            }
+        }
+        if s.vars.text.is_empty() {
+            let quiet = v.style(ui.Style { color: .Some(rgb(FAINT)), font: ui.Font.sized(12.0, ui.FACE_REGULAR), pad: ui.Insets { left: 14.0, top: 0.0, right: 10.0, bottom: 6.0 } })
+            v.text_box("hint", "Write host=api.test, then use {{host}} in a request.", .Fill, .Fixed(HINT_H), quiet)
+        }
+        pane(mut v, "code", s.vars, .Vars, w, h - BAR_H - (if s.vars.text.is_empty() { HINT_H } else { 0.0 }), s.code_face)
+    }
 }
 
 /// A pane of text. It draws only the rows and columns in view, so a long reply costs no more than a short one.
@@ -347,7 +431,7 @@ priv fn input(move e: ui.InputEvent, which: Which, p: transfuse.Pane, top: f32, 
 /// Whether a pane wants this key, or leaves it to the window.
 priv fn takes(key: ui.KeyIn, mods: ui.Mods, which: Which) -> bool {
     if mods.ctrl { return false }
-    let edits = which is .Headers || which is .Body
+    let edits = which is .Headers || which is .Body || which is .Vars
     match key {
         .Char { ch } => mods.cmd && (ch == 'a' || ch == 'c' || (edits && (ch == 'x' || ch == 'v' || ch == 'z' || ch == 'Z' || ch == 'y')))
         .Enter => edits && !mods.cmd

@@ -64,36 +64,38 @@ Shot dialog
 Keys "$PSScriptRoot\collection.json"; Keys '{ENTER}'; Start-Sleep 4
 Shot import
 Get-ChildItem $box | ForEach-Object Name
-if (!(Test-Path "$box\Users - Add.http") -or !(Test-Path "$box\Teapot.http")) { Fail 'importing' }
+if (!(Test-Path "$box\Shop\Users\Add.http") -or !(Test-Path "$box\Shop\Teapot.http")) { Fail 'importing' }
 
 [void][Win]::SetForegroundWindow($p.MainWindowHandle)
 Click 190 28; Start-Sleep 5
 Keys "$PSScriptRoot\bruno\opencollection.yml"; Keys '{ENTER}'; Start-Sleep 4
 Shot bruno
+if (!(Test-Path "$box\Ward\Ping.http")) { Fail 'importing from Bruno' }
+if (!(Get-Content -Raw "$box\Ward\Ping.http").Contains('GET {{host}}/ping') -or !(Get-Content -Raw "$box\Local.env").Contains('token=abc')) { Fail 'keeping the environment' }
 [void][Win]::SetForegroundWindow($p.MainWindowHandle)
-Click 604 218; Start-Sleep 1     # The Local environment
-Shot bruno-done
-if (!(Test-Path "$box\Ping.http")) { Fail 'importing from Bruno' }
-$ping = Get-Content -Raw "$box\Ping.http"; $ping
-if (!$ping.Contains('GET http://localhost:8765/ping') -or !$ping.Contains('Bearer abc')) { Fail 'filling in the environment' }
+Click 100 222; Click 600 66; Keys '{ENTER}'; Start-Sleep 3   # Ping, in the Ward folder
+Shot bruno-sent
+$got = Reply
+if (!$got.Contains('/ping') -or !$got.Contains('Bearer abc')) { Fail 'filling in the environment' }
+Click 930 26; Shot envs; Click 930 121   # The Prod environment
+if ((Get-Content "$box\.environment") -ne 'Prod') { Fail 'switching the environment' }
+Click 425 116; Shot variables
+Click 930 26; Click 930 91               # and Local again
 
 Click 190 28; Start-Sleep 5
 Keys "$PSScriptRoot\bru\bruno.json"; Keys '{ENTER}'; Start-Sleep 4
 Shot bru
-if (!(Test-Path "$box\Old ping.http")) { Fail 'importing .bru files' }
+if (!(Test-Path "$box\Old\Old ping.http")) { Fail 'importing .bru files' }
 
 [void][Win]::SetForegroundWindow($p.MainWindowHandle)
 Click 190 28; Start-Sleep 5
 Keys "$PSScriptRoot\postman-backup.zip"; Keys '{ENTER}'; Start-Sleep 4
 Shot backup
-[void][Win]::SetForegroundWindow($p.MainWindowHandle)
-Click 604 218; Start-Sleep 1     # The Local environment
-Shot backup-done
-if (!(Test-Path "$box\Billing - Pay.http") -or !(Select-String -Quiet 'GET http://localhost:8765/users' "$box\Shop - Users - List.http")) { Fail 'importing a Postman backup' }
+if (!(Test-Path "$box\Billing\Pay.http") -or !(Select-String -Quiet -SimpleMatch 'GET {{host}}/users' "$box\Shop 2\Users\List.http")) { Fail 'importing a Postman backup' }
 
 [void][Win]::SetForegroundWindow($p.MainWindowHandle)
 Click 600 66; Keys '{END}'; Keys '?changed=1'
 Keys '%{F4}'; Start-Sleep 3
 if (!$p.HasExited) { Fail 'closing' }
-if (!(Select-String -Quiet 'changed=1' "$box\*.http")) { Fail 'saving on close' }
+if (!(Get-ChildItem $box -Recurse -Filter *.http | Select-String -Quiet 'changed=1')) { Fail 'saving on close' }
 'RESULT everything worked'

@@ -1,12 +1,13 @@
-/// Reads everything Postman exports at once: the zip it sends by email, or the older single JSON file.
+/// Reads what Postman exports: a collection, an environment, or everything at once in a zip or a single JSON file.
 namespace transfuse
 
-pub struct Backup { collections: Vec<std.json.Value>, envs: Vec<Env>, globals: Map<str, str>, broken: Vec<str> }
+/// `broken` has the names of what could not be read.
+pub struct Backup { collections: Vec<std.json.Value>, envs: Vec<Env>, globals: Vec<Pair>, broken: Vec<str> }
 
 priv const FILE_MAX: u64 = 268_435_456
 
 pub fn read_backup(bytes: Vec<u8>) -> Option<Backup> {
-    let out = Backup { collections: [], envs: [], globals: Map.new<str, str>(), broken: [] }
+    let out = Backup { collections: [], envs: [], globals: [], broken: [] }
     if bytes.len() > 4 && bytes[0] == 80 && bytes[1] == 75 {
         for f in unzip(bytes)? {
             let base = std.path.file_name_in(.Posix, f.name) ?? ""
@@ -18,11 +19,9 @@ pub fn read_backup(bytes: Vec<u8>) -> Option<Backup> {
         }
     } else {
         let read: Option<std.json.Value> = try std.json.decode_value_bytes(bytes, 200)
-        let root = read?
-        if !member(root, "collections").is_array() { return .None }
-        sort_out(root, mut out)
+        sort_out(read?, mut out)
     }
-    if out.collections.is_empty() && out.broken.is_empty() { .None } else { .Some(out) }
+    if out.collections.is_empty() && out.broken.is_empty() && out.envs.is_empty() && out.globals.is_empty() { .None } else { .Some(out) }
 }
 
 /// Puts one file where it belongs, by what is in it.
@@ -32,39 +31,34 @@ priv fn sort_out(root: std.json.Value, mut out: Backup) {
     if member(v, "collections").is_array() {
         for c in list_of(v, "collections") { sort_out(c, mut out) }
         for e in list_of(v, "environments") { sort_out(e, mut out) }
-        for g in list_of(v, "globals") { add_value(g, mut out.globals) }
+        for g in list_of(v, "globals") { out.globals.push(value_of(g)) }
     } else if member(v, "item").is_array() {
         out.collections.push(v)
     } else if member(v, "requests").is_array() {
         out.broken.push("${text_of(v, "name")} (saved by an old Postman, so export it again from a newer one)")
     } else if member(v, "values").is_array() {
         if text_of(v, "_postman_variable_scope") == "globals" {
-            for g in list_of(v, "values") { add_value(g, mut out.globals) }
+            for g in list_of(v, "values") { out.globals.push(value_of(g)) }
             return
         }
         let vars: Vec<Pair> = []
-        for x in list_of(v, "values") { vars.push(Pair { name: text_of(x, "key"), value: text_of(x, "value"), off: !(member(x, "enabled").as_bool() ?? true) }) }
-        out.envs.push(Env { name: text_of(v, "name"), from_: [], vars })
+        for x in list_of(v, "values") { vars.push(value_of(x)) }
+        out.envs.push(Env { name: text_of(v, "name"), vars })
     }
 }
 
-priv fn add_value(v: std.json.Value, mut to: Map<str, str>) {
-    let value = text_of(v, "value")
-    if (member(v, "enabled").as_bool() ?? true) && !value.is_empty() { to.insert(text_of(v, "key"), value) }
+priv fn value_of(v: std.json.Value) -> Pair {
+    Pair { name: text_of(v, "key"), value: text_of(v, "value"), off: !(member(v, "enabled").as_bool() ?? true) }
 }
 
-/// Turns every collection into requests, with the values of one environment.
-pub fn import_backup(b: Backup, env: Option<u64>) -> Imported {
-    let out = Imported { list: [], notes: [] }
+/// Turns every collection into requests. `taken` has the folders that are there already.
+pub fn import_backup(b: Backup, taken: Vec<str>) -> Imported {
+    let out = Imported { roots: taken.clone(), envs: b.envs.clone(), globals: b.globals.clone() }
     for name in b.broken { note(mut out, name, "this couldn't be read") }
-    let over = Map.new<str, str>()
-    if env is .Some(i) {
-        for p in b.envs[i].vars { if !p.off && !p.value.is_empty() { over.insert(p.name.clone(), p.value.clone()) } }
-    }
-    for c in b.collections {
-        let name = text_of(member(c, "info"), "name").trim().clone()
-        add_collection(c, if name.is_empty() { "Collection" } else { name }, b.globals, over, mut out)
-    }
+    let known = Map.new<str, str>()
+    add_vars(b.globals, mut known)
+    for e in b.envs { add_vars(e.vars, mut known) }
+    for c in b.collections { add_collection(c, known, mut out) }
     out
 }
 

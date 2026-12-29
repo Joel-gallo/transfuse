@@ -22,37 +22,49 @@ priv const SHOP: str = r#"{
   ]
 }"#
 
+priv fn postman(text: str) -> Option<Imported> {
+    let .Some(b) = read_backup(std.bytes.of_str(text)) else { return .None }
+    .Some(import_backup(b, []))
+}
+
 test "a Postman collection becomes saved requests" {
-    let .Some(got) = import_postman(SHOP) else { assert false; return }
+    let .Some(got) = postman(SHOP) else { assert false; return }
     let r = got.list
     assert r.len() == 6
-    assert r[0].name == "Users - Get one"
-    assert r[0].request.url == "https://shop.test/v1/users/7?x={{x}}"
-    assert r[0].request.headers == "A: b\n# Off: 1\nAuthorization: Bearer t1"
-    assert r[1].request == Request { method: "POST", url: "https://shop.test/v1/users", headers: "Content-Type: application/json", body: "{\"a\": {\"b\": 1}}" }
+    assert r[0].name == "Shop/Users/Get one"
+    assert r[0].request.url == "{{base}}/users/7?x={{x}}"
+    assert r[0].request.headers == "A: b\n# Off: 1\nAuthorization: Bearer {{token}}"
+    assert r[1].request == Request { method: "POST", url: "{{base}}/users", headers: "Content-Type: application/json", body: "{\"a\": {\"b\": 1}}" }
     assert r[2].request.headers == "Authorization: Basic dTpw\nContent-Type: application/x-www-form-urlencoded"
     assert r[2].request.body == "a%20b=%C3%A9%26&c=2"
-    assert r[3].name == "Form 2" && r[3].request.url == "a.test?k=v%20v"
+    assert r[3].name == "Shop/Form 2" && r[3].request.url == "a.test?k=v%20v"
     assert r[4].request.body == "{\"query\": \"{ a(b: \\\"c\\\") }\", \"variables\": {}}"
     assert r[5].request == Request { url: "b.test" }
-    assert std.text.join(got.notes, "\n") == "Users - Get/one: scripts were left out\nUsers - Get/one: {{x}} isn't in the file, so fill it in by hand\nForm: the form body was left out\nGraph: oauth2 sign-in isn't supported"
+    assert std.text.join(got.notes, "\n") == "Shop/Users/Get one: scripts were left out\n{{x}} has no value. Add it under Variables.\nShop/Form 2: the form body was left out\nShop/Graph: oauth2 sign-in isn't supported"
+    assert got.vars.len() == 1 && got.vars[0].0 == "Shop" && pairs_text(got.vars[0].1) == "base=https://{{host}}/v1\nhost=shop.test\ntoken=t1\n"
 }
 
 test "the older format and odd files" {
     let old = r#"{"item": [{"name": "", "request": {"url": "a.test", "header": "A: b", "auth": {"type": "basic", "basic": {"username": "u", "password": "p"}}, "body": null}}]}"#
-    let .Some(got) = import_postman(old) else { assert false; return }
+    let .Some(got) = postman(old) else { assert false; return }
     assert got.list[0].request.headers == "A: b\nAuthorization: Basic dTpw" && got.notes.is_empty()
-    assert import_postman("nope") is .None
-    assert import_postman("{\"item\": 3}") is .None
-    assert import_postman("[1]") is .None
-    assert import_postman(r#"{"item": [{}, 4, {"name": "x", "request": null}, {"request": {"url": {}, "header": [null]}}]}"#) is .Some(_)
+    assert postman("nope") is .None
+    assert postman("{\"item\": 3}") is .None
+    assert postman("[1]") is .None
+    assert postman(r#"{"item": [{}, 4, {"name": "x", "request": null}, {"request": {"url": {}, "header": [null]}}]}"#) is .Some(_)
     // A variable that names itself must not go on for ever.
     let loop_ = r#"{"variable": [{"key": "a", "value": "{{a}}{{a}}"}], "item": [{"name": "x", "request": "{{a}}"}]}"#
-    assert import_postman(loop_) is .Some(_)
+    assert postman(loop_) is .Some(_)
+}
+
+test "a sign-in with names is encoded when it is sent" {
+    let .Some(got) = postman(r#"{"info": {"name": "a/b."}, "item": [{"name": "x", "request": {"url": "a.test", "auth": {"type": "basic", "basic": {"username": "{{u}}", "password": "p:1"}}}}]}"#) else { assert false; return }
+    assert got.list[0].name == "a b/x" && got.list[0].request.headers == "Authorization: Basic {{u}}:p:1"
+    assert Request { url: "a.test", headers: "authorization: basic u:p:1" }.header_lines().starts_with("authorization: Basic dTpwOjE=\n")
 }
 
 test "a variable without a value stays in the request and is noted" {
-    let .Some(got) = import_postman(r#"{"variable": [{"key": "host", "value": ""}], "item": [{"name": "x", "request": "{{host}}/a"}]}"#) else { assert false; return }
+    let .Some(got) = postman(r#"{"variable": [{"key": "host", "value": ""}], "item": [{"name": "x", "request": "{{host}}/a"}]}"#) else { assert false; return }
     assert got.list[0].request.url == "{{host}}/a"
-    assert std.text.join(got.notes, "\n") == "x: {{host}} isn't in the file, so fill it in by hand"
+    assert std.text.join(got.notes, "\n") == "{{host}} has no value. Add it under Variables."
 }

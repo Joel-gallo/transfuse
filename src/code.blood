@@ -348,8 +348,8 @@ pub fn Code.color(c: Code, row: u64, mut out: Vec<syntax.Span>) {
     let n = b - a
     if n > COLOR_MAX || c.lang.is_empty() {
         out.push(syntax.Span { start: 0, end: n, tone: .Plain })
-    } else if c.lang == "headers" {
-        let colon = std.num.min(c.text[a..b].find(":") ?? n, n)
+    } else if c.lang == "headers" || c.lang == "vars" {
+        let colon = std.num.min(c.text[a..b].find(if c.lang == "vars" { "=" } else { ":" }) ?? n, n)
         out.push(syntax.Span { start: 0, end: colon, tone: .Property })
         if colon < n { out.push(syntax.Span { start: colon, end: n, tone: .StringLit }) }
     } else {
