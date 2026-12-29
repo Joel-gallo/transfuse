@@ -71,7 +71,7 @@ test "a Bruno folder of .bru files becomes requests" {
         assert got.list.len() == 2
         assert got.list[0].name == "Shop/People/Get"
         assert got.list[0].request == Request { url: "{{host}}/{{v}}/users/7%3F?a=1", headers: "X-All: 1\nx-near: near\n# Off: 1\nAuthorization: Bearer {{token}}" }
-        assert got.list[1].request == Request { method: "POST", url: "a.test?k=v", headers: "X-All: 1\nX-Near: far\nContent-Type: application/x-www-form-urlencoded", body: "a=b%20c" }
+        assert got.list[1].request == Request { method: "POST", url: "a.test?k=v", headers: "X-All: 1\nX-Near: far\n# form: d=1\nContent-Type: application/x-www-form-urlencoded", body: "a=b%20c" }
         assert std.text.join(got.notes, "\n") == "bad.bru: this file couldn't be read\nShop/Form: scripts were left out"
         let saved: Vec<Saved> = []
         let _ = keep_import("/box", got, mut saved)
@@ -105,6 +105,22 @@ test "a Bruno collection in YAML becomes requests, from a folder or one file" {
         assert got.list.len() == 1 && got.list[0].name == "Collection/F/G" && got.list[0].request == Request { url: "{{host}}/x/:b" }
         assert std.text.join(got.notes, "\n") == "Collection/F/G: :b in the address wasn't filled in"
         assert read_bruno("/y/docker.yml", "services: {}\n") is .None
+    }
+}
+
+test "form rows and files from Bruno" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/b")?
+        put("/b/bruno.json", "{\"name\": \"B\"}")?
+        put("/b/a.bru", "meta {\n  name: A\n}\n\npost {\n  url: a.test?p=1\n  body: multipartForm\n}\n\nparams:query {\n  p: 1\n  ~q: 2\n}\n\nbody:multipart-form {\n  t: hi @contentType(text/x)\n  ~u: off\n  pic: @file(img/a.png|b.png)\n}\n")?
+        let .Some(b) = read_bruno("/b/bruno.json", "{\"name\": \"B\"}") else { assert false; return }
+        let got = import_bruno(b, [])
+        assert got.list[0].request == Request { method: "POST", url: "a.test?p=1", headers: "# query: q=2\nContent-Type: multipart/form-data", body: "t=hi\n# u=off\npic=@" }
+        assert got.notes.len() == 1 && got.notes[0].starts_with("B/A: choose the file for pic again, under Body. It was img/a.png")
+
+        let one = "opencollection: 1.0.0\nitems:\n  - info:\n      name: G\n      type: http\n    http:\n      method: POST\n      url: a.test\n      body:\n        type: multipart-form\n        data:\n          - name: t\n            type: text\n            value: hi\n          - name: pic\n            type: file\n            value:\n              - a.png\n"
+        let .Some(b) = read_bruno("/one.yml", one) else { assert false; return }
+        assert import_bruno(b, []).list[0].request.body == "t=hi\npic=@"
     }
 }
 

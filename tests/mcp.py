@@ -55,6 +55,18 @@ for name, text in {"Local.env": "host=localhost:8765\napi_token=s3cret\n", ".env
 bad, text = use("send_saved_request", name="Shop/List")
 assert not bad and "/list" in text and "s3cret" in text, text
 assert use("save_request", name="Shop/Look", url="{{host}}/{{api_token}}")[0]
+# Only the user can send a file.
+own = os.path.join(box, "Users.http")
+for body, head in [("a=@" + own, {"Content-Type": "multipart/form-data"}), ("# a=@" + own, {"content-type": "Multipart/Form-Data"}), ("< " + own, {})]:
+    assert "Only the user can add a file" in use("send_request", method="POST", url="localhost:8765/x", headers=head, body=body)[1]
+    assert use("save_request", name="Leak", method="POST", url="localhost:8765/x", headers=head, body=body)[0]
+bad, text = use("send_request", method="POST", url="localhost:8765/x", headers={"Content-Type": "multipart/form-data"}, body="a=1\nb=2")
+assert not bad and 'name=\\"b\\"' in text, text
+with open(os.path.join(box, "Up.http"), "w", newline="") as f:
+    f.write("POST localhost:8765/x?p=1\n# query: api_key=k9\nContent-Type: multipart/form-data\n\nf=@" + own)
+assert "k9" not in use("get_request", name="Up")[1]
+bad, text = use("send_saved_request", name="Up")
+assert not bad and "localhost:8765/echo" in text, text
 app.stdin.close()
 assert app.wait(10) == 0
 print("RESULT mcp worked", flush=True)

@@ -21,13 +21,14 @@ Transfuse is free and open source, for personal and commercial use.
 ## What it does
 
 1. Sends a request with a method, an address, headers and a body.
-2. Shows the reply with its status, time and size. JSON is laid out and coloured.
-3. Keeps every request you send as a `.http` file in `~/Transfuse`. There is no account.
-4. Sorts requests into [folders](#folders), and searches them.
-5. Switches between [environments](#environments-and-variables), such as local and production.
-6. [Signs in](#sign-ins) with a token, a password, Digest, NTLM, an AWS signature or OAuth 2.0.
-7. Imports Postman collections, in the v2.0 and v2.1 formats, and Bruno collections, in the YAML and `.bru` formats.
-8. Lets AI tools send your saved requests, [through MCP](#use-it-from-ai-tools).
+2. Edits the query and forms as tables, and [uploads files](#queries-forms-and-files).
+3. Shows the reply with its status, time and size. JSON is laid out and coloured.
+4. Keeps every request you send as a `.http` file in `~/Transfuse`. There is no account.
+5. Sorts requests into [folders](#folders), and searches them.
+6. Switches between [environments](#environments-and-variables), such as local and production.
+7. [Signs in](#sign-ins) with a token, a password, Digest, NTLM, an AWS signature or OAuth 2.0.
+8. Imports Postman collections, in the v2.0 and v2.1 formats, and Bruno collections, in the YAML and `.bru` formats.
+9. Lets AI tools send your saved requests, [through MCP](#use-it-from-ai-tools).
 
 On Windows and Linux, press Ctrl instead of Command.
 
@@ -45,6 +46,19 @@ On Windows and Linux, press Ctrl instead of Command.
 3. To find a request, type part of its name, folder or address in Search.
 
 Folders are real folders in `~/Transfuse`. To rename, move or delete a whole folder, do it in Finder or your file manager, then open Transfuse again.
+
+## Queries, forms and files
+
+The Query tab shows the part of the address after `?` as a table. Type in the empty row to add one. Clear a row's box to switch it off without losing it, or click `×` to remove it.
+
+The menu in the Body tab chooses the kind of body:
+
+- **Text:** JSON or any other text.
+- **Form:** rows of names and values, sent as `application/x-www-form-urlencoded`.
+- **Form with files:** rows sent as `multipart/form-data`. Click File in a row to choose a file.
+- **File:** the whole body is one file.
+
+Only the path of a file is saved, so the file has to stay where it is. In the `.http` file, a form with files has one row a line, such as `name=Ada` or `photo=@/Users/ada/cat.png`. A body from a file is `< /Users/ada/cat.png`.
 
 ## Environments and variables
 
@@ -128,7 +142,9 @@ To bring all your collections at once:
 
 Each collection becomes a folder, and its own folders stay as they are. Its variables are kept with the folder, and global variables apply to all requests. Environments come across from a backup, or from an environment you export by itself. Bearer, Basic, API key, Digest, NTLM, AWS and OAuth 2.0 sign-ins come across. Tokens don't always, so OAuth 2.0 may ask you to sign in again. Headers that were switched off are kept as lines that start with `#`, which aren't sent.
 
-Scripts, form uploads, other kinds of sign-in and Postman's history don't come across. The app lists the requests that need a look.
+Forms with files come across without the files. Choose each one again under Body, so that a collection from someone else can't send your files.
+
+Scripts, other kinds of sign-in and Postman's history don't come across. The app lists the requests that need a look.
 
 ## Import from Bruno
 
@@ -137,7 +153,9 @@ Scripts, form uploads, other kinds of sign-in and Postman's history don't come a
 
 Folders, inherited headers and sign-ins, variables and environments come across. That includes Digest, NTLM, AWS and OAuth 2.0. Secrets don't, because Bruno keeps them outside the collection.
 
-Scripts, tests, file and multipart forms, gRPC, WebSocket and other kinds of sign-in are left out. The app lists what it skipped. It doesn't change your Bruno files.
+Forms with files come across, and you choose each file again under Body.
+
+Scripts, tests, gRPC, WebSocket and other kinds of sign-in are left out. The app lists what it skipped. It doesn't change your Bruno files.
 
 ## Use it from AI tools
 
@@ -165,6 +183,7 @@ For other tools, add this to their MCP settings. On Windows and Linux, use the p
 - **Environments:** requests are sent with the environment you chose in the window. The AI tool sees its name and can't switch it.
 - **Your sign-ins:** the AI tool can send a saved request with its sign-in, but Transfuse hides the values of headers and address parts that look like tokens or passwords. It doesn't hide secrets in a body, or ones the server repeats in its reply. The AI tool can't save a request that uses a variable whose name looks like a token or password.
 - **Requests can change data.** A saved `DELETE` really deletes. Let your AI tool ask you before it sends.
+- **Uploads:** the AI tool can send a saved request that has a file you chose. It can't add a file itself.
 - **Files:** the AI tool could still open `~/Transfuse` itself if you let it read your files.
 - **OAuth 2.0:** the AI tool can send a saved request that you have signed in to. If it needs your browser, it is told to ask you. It can't add an OAuth 2.0 sign-in itself.
 - Requests that an AI tool saves show up in the window the next time you open the app. It never replaces a saved request.
@@ -176,8 +195,8 @@ For other tools, add this to their MCP settings. On Windows and Linux, use the p
 - A body without a `Content-Type` header is sent as JSON if it starts with `{` or `[`, and as plain text otherwise.
 - Redirects are followed for GET, HEAD and POST. Other methods show the redirect.
 - A reply can be up to 256 MB. Replies that aren't text aren't shown.
-- A request body can be up to 9 MB.
-- It has no file uploads, sharing, sync or test scripts.
+- A request body that you type can be up to 9 MB. Files can be larger.
+- It has no sharing, sync or test scripts.
 
 ## How it is made
 

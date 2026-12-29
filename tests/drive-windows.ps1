@@ -49,7 +49,7 @@ if ((Reply) -notmatch 'Ada Lovelace') { Fail 'copying a reply' }
 Click 80 28                      # New request
 Click 600 66; Keys 'localhost:8765/x'
 Click 300 66; Click 300 134      # POST, from the menu
-Click 335 116                    # Body
+Click 396 116                    # Body
 $word = -join [char[]](0x65E5, 0x672C, 0x8A9E, 0x20, 0xE9)
 Set-Clipboard "{`"pasted`": `"$word`", `"n`": 1}"
 Click 400 300; Keys '^v'; Keys ' '
@@ -61,10 +61,10 @@ if (!$got.Contains($word)) { Fail 'pasting a body' }
 
 Click 80 28                      # A request that signs in through the browser
 Click 600 66; Keys 'localhost:8765/mine'
-Click 270 116                    # Headers
+Click 331 116                    # Headers
 Set-Clipboard 'Authorization: OAuth2 grant=authorization_code token_url=http://localhost:8765/oauth/token auth_url=http://localhost:8765/oauth/authorize client_id=me'
 Click 400 300; Keys '^v'
-Click 395 116; Shot auth         # Auth
+Click 456 116; Shot auth         # Auth
 Click 600 66; Keys '{ENTER}'
 foreach ($i in 1..30) { if (Test-Path "$box\.tokens") { break }; Start-Sleep 1 }
 Start-Sleep 2
@@ -74,6 +74,23 @@ Start-Sleep 1
 [void][Win]::SetForegroundWindow($p.MainWindowHandle)
 Shot signed-in
 if (!(Reply).Contains('Bearer authorization_code-1')) { Fail 'signing in through the browser' }
+
+Click 80 28                      # A form with a file
+Click 600 66; Keys 'localhost:8765/upload'
+Click 300 66; Click 300 134      # POST
+Click 396 116; Click 400 156; Click 400 252   # Body, Form with files
+Set-Content -NoNewline -Encoding utf8 "$HOME\my file.txt" 'inside the file'
+Click 510 196; Start-Sleep 8
+Shot upload-dialog
+Keys "$HOME\my file.txt"; Keys '{ENTER}'; Start-Sleep 3
+[void][Win]::SetForegroundWindow($p.MainWindowHandle)
+Click 600 66; Keys '{ENTER}'; Start-Sleep 3
+Shot uploaded
+$got = Reply
+if (!$got.Contains('inside the file') -or !$got.Contains('my file.txt')) { Fail 'uploading a file' }
+Click 267 116; Click 300 156; Keys 'q'; Click 430 156; Keys 'a b'; Start-Sleep 3   # Query
+Shot query
+if (!(Get-ChildItem $box -Recurse -Filter *.http | Select-String -Quiet -SimpleMatch '/upload?q=a%20b')) { Fail 'changing the query' }
 
 Click 190 28; Start-Sleep 8      # Import
 Shot dialog
@@ -95,7 +112,7 @@ $got = Reply
 if (!$got.Contains('/ping') -or !$got.Contains('Bearer abc')) { Fail 'filling in the environment' }
 Click 930 26; Shot envs; Click 930 121   # The Prod environment
 if ((Get-Content "$box\.environment") -ne 'Prod') { Fail 'switching the environment' }
-Click 455 116; Shot variables
+Click 516 116; Shot variables
 Click 930 26; Click 930 91               # and Local again
 
 Click 190 28; Start-Sleep 5

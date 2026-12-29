@@ -10,6 +10,9 @@ pub struct Request {
     url: str = ""
     headers: str = ""
     body: str = ""
+    /// What `filled` makes of a body with files. Only curl gets to see these.
+    parts: Vec<Row> = []
+    upload: Option<str> = .None
 }
 
 /// The file's text: the method and address, the headers, a blank line and the body.
@@ -75,6 +78,8 @@ pub fn Request.header_lines(r: Request) -> str {
         let name = line[0..colon].trim()
         let value = line[colon + 1..line.len()].trim()
         if same_name(name, "content-type") { typed = true }
+        // Curl adds the boundary to this one.
+        if same_name(name, "content-type") && !r.parts.is_empty() { continue }
         // Curl does these by itself, from other settings.
         if sign_line(line) is .Some((kind, _)) && (kind == .Digest || kind == .Ntlm || kind == .Aws || kind == .OAuth) { continue }
         // `Basic name:password` is easier to read, and names can be filled in.
@@ -87,7 +92,9 @@ pub fn Request.header_lines(r: Request) -> str {
     }
     if !typed {
         let body = r.body.trim()
-        out.push(if body.is_empty() { "Content-Type:\n" }
+        out.push(if !r.parts.is_empty() { "" }
+            else if r.upload is .Some(_) { "Content-Type: application/octet-stream\n" }
+            else if body.is_empty() { "Content-Type:\n" }
             else if body.starts_with("{") || body.starts_with("[") { "Content-Type: application/json\n" }
             else { "Content-Type: text/plain\n" })
     }

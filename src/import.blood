@@ -142,6 +142,7 @@ priv fn request_of(r: std.json.Value, path: str, around: std.json.Value, vars: M
     if method.is_empty() { method = "GET" }
     if is_method(method) { made.method = method } else { note(mut out, path, "method $method became GET") }
     made.url = fill(url_of(member(r, "url")), vars, false)
+    for v in list_of(member(r, "url"), "query") { if off(v) { add_off(mut made, OFF_QUERY, v, vars) } }
 
     let typed = false
     let signed = false
@@ -170,6 +171,12 @@ priv fn add_header(mut r: Request, key: str, value: str, disabled: bool) {
     if !r.headers.is_empty() { r.headers.push("\n") }
     let line = "${key.trim()}: ${value}".replace("\r", "").replace("\n", " ")
     r.headers.push(if disabled { "# $line" } else { line })
+}
+
+/// Keeps a row that is off, for the table.
+priv fn add_off(mut r: Request, mark: str, v: std.json.Value, vars: Map<str, str>) {
+    if !r.headers.is_empty() { r.headers.push("\n") }
+    r.headers.push("$mark${escaped(fill(text_of(v, "key"), vars, false))}=${escaped(fill(text_of(v, "value"), vars, false))}")
 }
 
 priv fn url_of(url: std.json.Value) -> str {
@@ -300,7 +307,7 @@ priv fn set_body(mut r: Request, body: std.json.Value, path: str, vars: Map<str,
         }
         "urlencoded" => {
             for v in list_of(body, "urlencoded") {
-                if off(v) { continue }
+                if off(v) { add_off(mut r, OFF_FORM, v, vars); continue }
                 if !r.body.is_empty() { r.body.push("&") }
                 r.body.push("${escaped(fill(text_of(v, "key"), vars, false))}=${escaped(fill(text_of(v, "value"), vars, false))}")
             }
@@ -315,8 +322,26 @@ priv fn set_body(mut r: Request, body: std.json.Value, path: str, vars: Map<str,
             r.body = "{\"query\": ${std.text.from_utf8_lossy(query)}, \"variables\": $given}"
             return "application/json"
         }
-        "formdata" => note(mut out, path, "the form body was left out")
-        "file" => note(mut out, path, "the file body was left out")
+        "formdata" => {
+            for v in list_of(body, "formdata") {
+                let row = Row { name: fill(text_of(v, "key"), vars, false), value: fill(text_of(v, "value"), vars, false) }
+                if text_of(v, "type") == "file" {
+                    // A collection from someone else could name any file on this computer, so the user picks it.
+                    let was = text_of(v, "src")
+                    if was.is_empty() { for one in list_of(v, "src") { if one.as_str() is .Some(text) { was = text; break } } }
+                    row = Row { name: row.name.clone(), file: true }
+                    note(mut out, path, "choose the file for ${row.name} again, under Body${if was.is_empty() { "" } else { ". It was $was" }}")
+                }
+                if !r.body.is_empty() { r.body.push("\n") }
+                r.body.push("${if off(v) { "# " } else { "" }}${piece_of(row, .Parts)}")
+            }
+            return if r.body.is_empty() { "" } else { PARTS_TYPE }
+        }
+        "file" => {
+            r.body = "< "
+            let was = text_of(member(body, "file"), "src")
+            note(mut out, path, "choose the file to send again, under Body${if was.is_empty() { "" } else { ". It was $was" }}")
+        }
         _ => {}
     }
     ""
@@ -364,12 +389,19 @@ priv fn text_of(v: std.json.Value, key: str) -> str {
 
 priv fn off(v: std.json.Value) -> bool { member(v, "disabled").as_bool() ?? false }
 
-/// Text for a form or a query. Names that are still to be filled in stay readable.
+/// Text for a form or a query. Names that are still to be filled in, such as `{{my name}}`, stay readable.
 priv fn escaped(text: str) -> str {
     let out = ""
     let hex = "0123456789ABCDEF"
-    for i in 0..text.len() {
+    let i: u64 = 0
+    while i < text.len() {
         let b = text.byte(i)
+        if b == 123 && text[i..text.len()].starts_with("{{") {
+            let end = text.find_from("}}", i) ?? i
+            let name = end > i
+            for k in i..end { let c = text.byte(k); if c < 32 || c == 34 || c == 35 || c == 37 || c == 38 || c == 43 || c == 61 { name = false } }
+            if name { out.push(text[i..end + 2]); i = end + 2; continue }
+        }
         let plain = (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122)
             || b == 45 || b == 46 || b == 95 || b == 126 || b == 123 || b == 125
         if plain {
@@ -379,6 +411,7 @@ priv fn escaped(text: str) -> str {
             let lo = (b % 16).to_u64()
             out.push("%${hex[hi..hi + 1]}${hex[lo..lo + 1]}")
         }
+        i += 1
     }
     out
 }

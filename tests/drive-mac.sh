@@ -77,7 +77,7 @@ reply | grep -q 'Ada Lovelace' || fail 'copying a reply'
 click 79 56                      # New request
 click 720 66; paste 'localhost:8765/x'
 click 302 66; click 300 134      # POST, from the menu
-click 339 116                    # Body
+click 400 116                    # Body
 click 400 300; paste '{"pasted": "日本語 é", "n": 1}'
 key $RETURN cmd; sleep 2
 shot post
@@ -95,7 +95,7 @@ got=$(reply)
 echo "$got" | grep -q '/ping' && echo "$got" | grep -q 'Bearer abc' || fail 'filling in the environment'
 click 1090 26; shot envs; click 1090 121; sleep .5   # The Prod environment
 [ "$(cat "$box/.environment")" = Prod ] || fail 'switching the environment'
-click 455 116; shot variables
+click 516 116; shot variables
 click 1090 26; click 1090 91; sleep .5               # and Local again
 pick "$here/bru/bruno.json" bru
 [ -f "$box/Old/Old ping.http" ] || fail 'importing .bru files'

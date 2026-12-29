@@ -2,11 +2,15 @@
 namespace transfuse.app
 
 @derive(Copy, Eq)
-pub enum Which { Headers, Body, Auth, Vars, Reply, ReplyHead }
+pub enum Which { Query, Headers, Body, Auth, Vars, Reply, ReplyHead }
 
 /// The lists that open under a button.
 @derive(Copy, Eq)
-pub enum Pick { Method, Env, Scope, Auth, Grant }
+pub enum Pick { Method, Env, Scope, Auth, Grant, Shape }
+
+/// What a file that is being picked is for: an import, a row of the form, or the whole body.
+@derive(Copy, Eq)
+pub enum Want { Import, Row(u64), Body }
 
 pub enum Msg {
     Start
@@ -31,6 +35,11 @@ pub enum Msg {
     /// A setting of the sign-in.
     Sign { name: str, value: str }
     SignOut
+    /// A row of the query or the form, by its place in the rows that are on or off. No row removes it.
+    Row { live: bool, i: u64, row: Option<transfuse.Row> }
+    /// Turns a row on or off.
+    Flip { live: bool, i: u64 }
+    PickFile(Want)
     Url(str)
     Tab(Which)
     Act { which: Which, act: transfuse.Act, pane: transfuse.Pane }
@@ -91,8 +100,12 @@ pub struct App {
     /// Text on its way to the clipboard, and the pane that wants what is on it.
     copied: Option<str> = .None
     pasting: Option<Which> = .None
-    /// The user wants to pick a file to import.
-    choosing: bool = false
+    /// The user wants to pick a file, and what the open dialog is for.
+    choosing: Option<Want> = .None
+    wants: Option<Want> = .None
+    /// The text and its type from before the body became a form or a file.
+    kept: str = ""
+    kept_type: str = ""
     /// The reply pane shows what an import did.
     imported: bool = false
 }
@@ -121,7 +134,7 @@ pub fn App.request(s: App) -> transfuse.Request {
 pub fn App.code(s: App, which: Which) -> view transfuse.Code {
     match which {
         .Headers => s.headers
-        .Body | .Auth => s.body
+        .Body | .Auth | .Query => s.body
         .Vars => s.vars
         .Reply => s.reply
         .ReplyHead => s.reply_head
@@ -143,6 +156,9 @@ priv fn App.show(mut s: App, r: transfuse.Request) {
     s.body = transfuse.Code.of(r.body, "json", true)
     s.ask = if r.body.is_empty() { .Headers } else { .Body }
     s.clear_reply()
+    s.kept = ""
+    s.kept_type = ""
+    if s.wants != .Some(.Import) { s.wants = .None }
     s.sure = false
     s.dirty = false
 }
@@ -279,6 +295,10 @@ pub fn App.options(s: App, pick: Pick) -> (Vec<str>, u64) {
             if kind is .Other { now = out.len(); out.push("Set in Headers") }
         }
         .Grant => { for g in transfuse.GRANTS { out.push(g.clone()) }; now = transfuse.grant_of(transfuse.sign_in_of(s.headers.text).1) }
+        .Shape => {
+            let shape = s.request().shape()
+            for i in 0..transfuse.SHAPES.len() { out.push(transfuse.SHAPES[i].clone()); if transfuse.shape_at(i) == shape { now = i } }
+        }
         .Scope => for (path, label) in s.scopes() { if path == s.vars_at { now = out.len() }; out.push(label.clone()) }
     }
     (out, now)
@@ -294,6 +314,37 @@ priv fn App.stop(mut s: App) {
 priv fn App.sign(mut s: App, kind: transfuse.Kind, pairs: Vec<transfuse.Pair>, mut cmds: ui.Cmds<Msg>) {
     s.headers = transfuse.Code.of(transfuse.with_sign_in(s.headers.text, kind, pairs), "headers", true)
     s.edited(mut cmds)
+}
+
+/// The table that is on show.
+pub fn App.table(s: App) -> Option<transfuse.Table> {
+    if s.ask is .Query { return .Some(.Query) }
+    if !(s.ask is .Body) { return .None }
+    match s.request().shape() { .Form => .Some(.Form), .Parts => .Some(.Parts), _ => .None }
+}
+
+/// Takes over what a table changed.
+priv fn App.put(mut s: App, r: transfuse.Request) {
+    s.url = r.url.clone()
+    if s.headers.text != r.headers { s.headers = transfuse.Code.of(r.headers, "headers", true) }
+    if s.body.text != r.body { s.body = transfuse.Code.of(r.body, "json", true) }
+    s.dirty = true
+}
+
+/// Puts the file that the user picked where it belongs.
+pub fn App.picked(mut s: App, path: str) needs { std.sys.Fs } {
+    let r = s.request()
+    match s.wants {
+        .Some(.Row(i)) if r.shape() is .Parts => {
+            let rows = r.rows(.Parts).0
+            let name = if i < rows.len() { rows[i].name.clone() } else { "" }
+            if name.is_empty() { name = "file" }
+            s.put(r.with_row(.Parts, true, i, .Some(transfuse.Row { name, value: path.clone(), file: true })))
+        }
+        .Some(.Body) if r.shape() is .File => { r.body = "< $path"; s.put(r) }
+        _ => return
+    }
+    if s.open is .Some(_) { let _ = s.store() }
 }
 
 /// Saves what is open before something else takes its place. Says whether that worked.
@@ -370,6 +421,19 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
                 if kind == .OAuth { pairs = [transfuse.Pair { name: "grant", value: transfuse.grant_name(0) }, transfuse.Pair { name: "token_url", value: "" }] } else if kind == .Aws { pairs = [] }
                 s.sign(kind, pairs, mut cmds)
             }
+            .Shape => {
+                let r = s.request()
+                let to = transfuse.shape_at(i)
+                if to == r.shape() { return }
+                if r.shape() is .Text { s.kept = r.body.clone(); s.kept_type = transfuse.type_in(r.headers) }
+                let out = r.reshaped(to)
+                if to is .Text {
+                    out.body = s.kept.clone()
+                    if transfuse.type_in(out.headers).is_empty() && !s.kept_type.is_empty() { out.headers = transfuse.with_type(out.headers, s.kept_type) }
+                }
+                s.put(out)
+                s.edited(mut cmds)
+            }
             .Grant => s.sign(.OAuth, transfuse.with_value(transfuse.sign_in_of(s.headers.text).1, "grant", transfuse.grant_name(i)), mut cmds)
             .Scope => {
                 if !s.store_vars() { return }
@@ -401,6 +465,9 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
             s.sign(kind, transfuse.with_value(pairs, name, value), mut cmds)
         }
         .SignOut => transfuse.sign_out(s.folder, transfuse.filled(s.folder, s.name, s.env, s.request()).0)
+        .Row { live, i, row } => { if s.table() is .Some(t) { s.put(s.request().with_row(t, live, i, row)); s.edited(mut cmds) } }
+        .Flip { live, i } => { if s.table() is .Some(t) { s.put(s.request().flipped(t, live, i)); s.edited(mut cmds) } }
+        .PickFile(want) => s.choosing = .Some(want)
         .Url(t) => { s.url = move t; s.edited(mut cmds) }
         .Tab(w) => if w is .Reply || w is .ReplyHead { s.answer = w } else { s.ask = w }
         .Act { which, act, pane } => s.act(which, act, pane, mut cmds)
@@ -417,6 +484,7 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
                 return
             }
             s.stop()
+            if full.lost_file() is .Some(why) { s.arrived(transfuse.Reply { error: why }); return }
             s.sending = true
             s.held = .Some(full.clone())
             s.outbox = .Some(move full)
@@ -428,7 +496,7 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
             s.saving = false
             let _ = if s.open is .Some(_) { s.store() } else { s.store_vars() }
         }
-        .Import => s.choosing = true
+        .Import => s.choosing = .Some(.Import)
         .Quit => { let _ = s.store(); cmds.quit() }
     }
 }
@@ -464,7 +532,7 @@ priv fn App.act(mut s: App, which: Which, act: transfuse.Act, pane: transfuse.Pa
     }
     let changed = match which {
         .Headers => change(mut s.headers, act, pane)
-        .Body | .Auth => change(mut s.body, act, pane)
+        .Body | .Auth | .Query => change(mut s.body, act, pane)
         .Vars => change(mut s.vars, act, pane)
         .Reply => change(mut s.reply, act, pane)
         .ReplyHead => change(mut s.reply_head, act, pane)
@@ -543,25 +611,29 @@ priv fn folder() -> str needs { std.sys.Env } {
 /// Opens the file dialog when asked, and imports what was picked. Says whether there is something new to show.
 fn choose(mut s: App, mut picker: Option<transfuse.Picker>) -> bool needs { std.sys.Fs, std.sys.Process } {
     let asked = s.choosing
-    s.choosing = false
+    s.choosing = .None
     match std.mem.replace(mut picker, .None) {
         .Some(p) => {
             if p.pump() {
-                if transfuse.Picker.finish(move p) is .Some(path) { s.import_file(path); return true }
+                if transfuse.Picker.finish(move p) is .Some(path) {
+                    if s.wants == .Some(.Import) { s.import_file(path) } else { s.picked(path) }
+                    return true
+                }
                 return false
             }
             if std.mem.replace(mut picker, .Some(move p)) is .Some(old) { transfuse.Picker.drop(move old) }
             false
         }
         .None => {
-            if !asked { return false }
-            match try transfuse.Picker.open() {
+            let .Some(want) = asked else { return false }
+            s.wants = asked
+            match try transfuse.Picker.open(want != .Import) {
                 .Ok(p) => {
                     if std.mem.replace(mut picker, .Some(move p)) is .Some(old) { transfuse.Picker.drop(move old) }
                     false
                 }
                 .Err(_) => {
-                    s.trouble = "Could not open a file dialog${if std.os.target() is .Linux { ". Install zenity to import." } else { "" }}"
+                    s.trouble = "Could not open a file dialog${if std.os.target() is .Linux { ". Install zenity to choose files." } else { "" }}"
                     true
                 }
             }

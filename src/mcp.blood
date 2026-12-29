@@ -4,7 +4,7 @@ namespace transfuse
 
 /// The first one has no opening handshake. The others start with `initialize`.
 priv const VERSIONS: [str; 5] = ["2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
-priv const SERVER: str = r#"{"name":"transfuse","title":"Transfuse","version":"0.6.0"}"#
+priv const SERVER: str = r#"{"name":"transfuse","title":"Transfuse","version":"0.7.0"}"#
 priv const ABOUT: str = "Transfuse keeps the user's HTTP requests. Prefer send_saved_request when a saved request fits, because it signs in with the user's own headers. Their values are hidden from you. {{name}} stands for a value from the environment the user chose."
 priv const HIDDEN: str = "(hidden)"
 priv const SHOWN_MAX: u64 = 100_000
@@ -137,6 +137,8 @@ priv fn use_tool(name: str, args: std.json.Value, folder: str) -> Option<(bool, 
     }
     // The token of a sign-in that the user did could otherwise go to any server.
     if !own && sign_in_of(r.headers).0 == .OAuth { return .Some((false, "Only the user can set up an OAuth 2.0 sign-in. Leave it out, and they can add it in Transfuse.")) }
+    // Any file on this computer could otherwise go to any server.
+    if !own && r.reads_files() { return .Some((false, "Only the user can add a file to a request. Leave it out, and they can choose one in Transfuse, under Body.")) }
     if name == "save_request" {
         // A line break in an address would become a header in the file.
         r.url = r.url.replace("\r", "").replace("\n", "")
@@ -155,6 +157,7 @@ priv fn use_tool(name: str, args: std.json.Value, folder: str) -> Option<(bool, 
         let (full, missing) = filled(folder, title, env, r)
         if missing is .Some(name) { return .Some((false, "Not sent. {{$name}} has no value${if env.is_empty() { "" } else { " in the $env environment" }}. The user has to add it in Transfuse, under Variables.")) }
         r = full
+        if r.lost_file() is .Some(why) { return .Some((false, "Not sent. $why")) }
         held = r.clone()
         let (ready, want) = signed(folder, r, now_s())
         r = ready
@@ -162,6 +165,11 @@ priv fn use_tool(name: str, args: std.json.Value, folder: str) -> Option<(bool, 
             if sign_in_now(folder, want) is .Some(why) { return .Some((false, "Not sent. $why")) }
             r = signed(folder, r, now_s()).0
         }
+    }
+    if !own {
+        let plain = r.clone()
+        pack(mut r, plain, Map.new<str, str>(), false)
+        if !r.parts.is_empty() { r.body = "" }
     }
     if sign_in_of(r.headers).0 == .OAuth { return .Some((false, "Not sent. The sign-in gave no token that can be used.")) }
     let started: Option<Wire> = try Wire.start(r)
@@ -208,6 +216,8 @@ fn hide(r: Request) -> Request {
     for line in r.headers.lines() {
         let colon = line.find(":") ?? 0
         if !out.headers.is_empty() { out.headers.push("\n") }
+        // A part of the address that is off.
+        if line.starts_with(OFF_QUERY) { out.headers.push("$OFF_QUERY${hide_address("?${line[OFF_QUERY.len()..line.len()]}")[1..]}"); continue }
         out.headers.push(if colon > 0 && is_secret(line[0..colon]) { "${line[0..colon]}: $HIDDEN" } else { line.clone() })
     }
     out

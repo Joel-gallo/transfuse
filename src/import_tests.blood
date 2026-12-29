@@ -16,7 +16,7 @@ priv const SHOP: str = r#"{
     {"name": "Form", "request": {"method": "POST", "auth": {"type": "basic", "basic": [{"key": "password", "value": "p"}, {"key": "username", "value": "u"}]},
       "body": {"mode": "urlencoded", "urlencoded": [{"key": "a b", "value": "é&"}, {"key": "n", "value": "1", "disabled": true}, {"key": "c", "value": "2"}]}, "url": "a.test"}},
     {"name": "Form", "request": {"method": "POST", "auth": {"type": "apikey", "apikey": [{"key": "in", "value": "query"}, {"key": "key", "value": "k"}, {"key": "value", "value": "v v"}]},
-      "body": {"mode": "formdata", "formdata": []}, "url": "a.test"}},
+      "body": {"mode": "formdata", "formdata": [{"key": "t", "value": "@x", "type": "text"}, {"key": "f", "type": "file", "src": ["/h/a.png"]}, {"key": "o", "value": "1", "disabled": true}]}, "url": {"raw": "a.test", "query": [{"key": "z z", "value": "1", "disabled": true}]}}},
     {"name": "Graph", "request": {"method": "POST", "auth": {"type": "oauth2"}, "body": {"mode": "graphql", "graphql": {"query": "{ a(b: \"c\") }", "variables": ""}}, "url": "a.test"}},
     {"name": "Short", "request": "b.test"}
   ]
@@ -35,12 +35,13 @@ test "a Postman collection becomes saved requests" {
     assert r[0].request.url == "{{base}}/users/7?x={{x}}"
     assert r[0].request.headers == "A: b\n# Off: 1\nAuthorization: Bearer {{token}}"
     assert r[1].request == Request { method: "POST", url: "{{base}}/users", headers: "Content-Type: application/json", body: "{\"a\": {\"b\": 1}}" }
-    assert r[2].request.headers == "Authorization: Basic dTpw\nContent-Type: application/x-www-form-urlencoded"
+    assert r[2].request.headers == "Authorization: Basic dTpw\n# form: n=1\nContent-Type: application/x-www-form-urlencoded"
     assert r[2].request.body == "a%20b=%C3%A9%26&c=2"
     assert r[3].name == "Shop/Form 2" && r[3].request.url == "a.test?k=v%20v"
+    assert r[3].request.headers == "# query: z%20z=1\nContent-Type: multipart/form-data" && r[3].request.body == "t=\"@x\"\nf=@\n# o=1"
     assert r[4].request.body == "{\"query\": \"{ a(b: \\\"c\\\") }\", \"variables\": {}}"
     assert r[5].request == Request { url: "b.test" }
-    assert std.text.join(got.notes, "\n") == "Shop/Users/Get one: scripts were left out\n{{x}} has no value. Add it under Variables.\nShop/Form 2: the form body was left out\nShop/Graph: the OAuth 2.0 sign-in has no token address"
+    assert std.text.join(got.notes, "\n") == "Shop/Users/Get one: scripts were left out\n{{x}} has no value. Add it under Variables.\nShop/Form 2: choose the file for f again, under Body. It was /h/a.png\nShop/Graph: the OAuth 2.0 sign-in has no token address"
     assert got.vars.len() == 1 && got.vars[0].0 == "Shop" && pairs_text(got.vars[0].1) == "base=https://{{host}}/v1\nhost=shop.test\ntoken=t1\n"
 }
 

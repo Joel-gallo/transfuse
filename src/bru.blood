@@ -124,6 +124,9 @@ priv fn text_in(all: Vec<Block>, name: str) -> str {
     out
 }
 
+/// Two lists as one.
+priv fn both(a: str, b: str) -> str { if a == "[]" { b.clone() } else if b == "[]" { a.clone() } else { "${a[0..a.len() - 1]},${b[1..b.len()]}" } }
+
 priv fn pairs_json(pairs: Vec<Pair>, kind: str) -> str {
     let out = "["
     for p in pairs {
@@ -192,14 +195,24 @@ priv fn bru_request(text: str) -> Option<str> {
         "" | "none" => "null"
         "graphql" => "{\"query\":${json_text(text_in(all, "body:graphql"))},\"variables\":${json_text(text_in(all, "body:graphql:vars"))}}"
         "formUrlEncoded" => "{\"type\":\"form-urlencoded\",\"data\":${pairs_json(pairs_of(all, "body:form-urlencoded"), "")}}"
-        "multipartForm" => "{\"type\":\"multipart-form\"}"
+        "multipartForm" => {
+            let rows: Vec<Pair> = []
+            let files: Vec<Pair> = []
+            for p in pairs_of(all, "body:multipart-form") {
+                let value = p.value[0..(p.value.find("@contentType(") ?? p.value.len())].trim().clone()
+                if !value.starts_with("@file(") { rows.push(Pair { name: p.name.clone(), value, off: p.off }); continue }
+                let end = value.find(")") ?? value.len()
+                files.push(Pair { name: p.name.clone(), value: value[6..end].clone(), off: p.off })
+            }
+            "{\"type\":\"multipart-form\",\"data\":${both(pairs_json(rows, "text"), pairs_json(files, "file"))}}"
+        }
         "json" => "{\"type\":\"json\",\"data\":${json_text("${text_in(all, "body")}${text_in(all, "body:json")}")}}"
         other => "{\"type\":${json_text(other)},\"data\":${json_text(text_in(all, "body:$other"))}}"
     }
     // A GraphQL body can also be in a request of the plain kind.
     if value_in(ask, "body") == "graphql" { kind = "graphql" }
     let auth = bru_auth(all, value_in(ask, "auth"))
-    .Some("{\"info\":{\"name\":${json_text(value_in(meta, "name"))},\"type\":${json_text(kind)}},${json_text(kind)}:{\"method\":${json_text(method)},\"url\":${json_text(value_in(ask, "url"))},\"headers\":${pairs_json(pairs_of(all, "headers"), "")},\"params\":${pairs_json(pairs_of(all, "params:path"), "path")},\"auth\":$auth,\"body\":$body},\"runtime\":{\"variables\":${pairs_json(pairs_of(all, "vars:pre-request"), "")},\"scripts\":${bru_scripts(all)}}}")
+    .Some("{\"info\":{\"name\":${json_text(value_in(meta, "name"))},\"type\":${json_text(kind)}},${json_text(kind)}:{\"method\":${json_text(method)},\"url\":${json_text(value_in(ask, "url"))},\"headers\":${pairs_json(pairs_of(all, "headers"), "")},\"params\":${both(pairs_json(pairs_of(all, "params:path"), "path"), pairs_json(pairs_of(all, "params:query"), "query"))},\"auth\":$auth,\"body\":$body},\"runtime\":{\"variables\":${pairs_json(pairs_of(all, "vars:pre-request"), "")},\"scripts\":${bru_scripts(all)}}}")
 }
 
 priv fn bru_env(text: str, name: str) -> Option<str> {

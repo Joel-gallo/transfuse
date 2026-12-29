@@ -102,3 +102,25 @@ test "real sign-ins" {
         assert sign_in_now("/box", want) is .Some(why) && why.starts_with("The user has to sign in")
     }
 }
+
+test "real files and forms" {
+    provide { std.sys.Host } {
+        if std.sys.Env.var("TRANSFUSE_LIVE") is .None { return }
+        let dir = std.sys.Env.var("RUNNER_TEMP") ?? std.sys.Env.var("TMPDIR") ?? "/tmp"
+        let path = std.path.join(dir, "transfuse \"é, ;1.txt".replace("\"", if WINDOWS { "" } else { "\"" }))
+        std.sys.Fs.write(path, std.bytes.of_str("line 1\r\n日本"))?
+        for method in ["POST", "PUT"] {
+            let r = Request { method: method.clone(), url: "$AT/x", headers: "Content-Type: multipart/form-data", body: "a=\"@b;type=x\"\nf=@$path" }
+            let r = filled("/nowhere", "r", "", r).0
+            assert r.lost_file() is .None
+            let got = std.json.decode_value_bytes(send(r)?.body, 9)?
+            let body = text_of(got, "body")
+            assert text_of(got, "method") == method && text_of(member(got, "headers"), "Content-Type").starts_with("multipart/form-data; boundary=")
+            assert body.contains("name=\"a\"\r\n\r\n@b;type=x\r\n") && body.contains("name=\"f\"; filename=") && body.contains("\r\n\r\nline 1\r\n日本\r\n")
+        }
+        let r = filled("/nowhere", "r", "", Request { method: "PUT", url: "$AT/x", body: "< $path" }).0
+        let got = std.json.decode_value_bytes(send(r)?.body, 9)?
+        assert text_of(got, "body") == "line 1\r\n日本" && text_of(member(got, "headers"), "Content-Type") == "application/octet-stream"
+        std.sys.Fs.remove(path)?
+    }
+}

@@ -2,10 +2,13 @@
 
 ## 2026-12-29
 
-Transfuse 0.2.0 adds Bruno, 0.3.0 adds MCP, 0.4.0 adds Postman backups, 0.5.0 adds environments and folders, and 0.6.0 adds more sign-ins. Everything else under Added came with 0.1.0.
+Transfuse 0.2.0 adds Bruno, 0.3.0 adds MCP, 0.4.0 adds Postman backups, 0.5.0 adds environments and folders, 0.6.0 adds more sign-ins, and 0.7.0 adds tables for queries and forms, with file upload. Everything else under Added came with 0.1.0.
 
 ### Added
 
+- **0.7.0:** File upload. A body can be a form with files, or a whole file. Pick the file from the Body tab. Only its path is saved with the request.
+- **0.7.0:** A Query tab that shows the query of an address as a table, and tables for forms in the Body tab. A row can be switched off without losing it.
+- **0.7.0:** Form uploads and switched-off query and form rows come across from Postman and Bruno. You pick each file again yourself, so a collection from someone else can't send your files. Before, form uploads were left out and those rows were dropped.
 - **0.6.0:** An Auth tab with Bearer, Basic, Digest, NTLM, AWS signature and OAuth 2.0 sign-ins. OAuth 2.0 can open your browser to sign in, and it gets and renews tokens by itself. Before, only sign-ins that fit in a header worked.
 - **0.6.0:** Digest, NTLM, AWS and OAuth 2.0 sign-ins come across from Postman and Bruno. Before, the app only listed them as skipped.
 - **0.5.0:** Environments. Write `{{host}}` in a request and switch its value from a menu, for example between local and production. Folders can have values of their own. A request that uses a name without a value isn't sent, and the app says which name it is.

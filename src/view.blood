@@ -21,6 +21,8 @@ priv const RED: u32 = 0xd92d3a
 
 /// How many options a menu shows at a time.
 priv const MENU_MAX: u64 = 12
+/// Tells the rows that are off from the ones that are on.
+priv const OFF_IX: u64 = 1_000_000
 
 /// Where the button that opens a menu is.
 fn pick_id(pick: Pick) -> ui.Id {
@@ -30,6 +32,7 @@ fn pick_id(pick: Pick) -> ui.Id {
         .Env => main.child("top").child("title").child("pick").child("env")
         .Auth => main.child("panes").child("ask").child("auth").child("kind").child("pick").child("which")
         .Grant => main.child("panes").child("ask").child("auth").child("grant").child("which")
+        .Shape => main.child("panes").child("ask").child("body").child("kind").child("which")
         .Scope => main.child("panes").child("ask").child("vars").child("scope").child("pick").child("which")
     }
 }
@@ -66,7 +69,8 @@ priv fn tone_ink(t: syntax.Tone) -> u32 {
 fn draw(s: App, mut v: ui.View<Msg>) {
     let size = v.vp()
     let main_w = size.w - SIDE_W
-    let half = std.f32.round(main_w * 0.42)
+    // The five tabs need this much.
+    let half = std.num.max(std.f32.round(main_w * 0.42), 330.0)
     let tall = size.h - TOP_H - BAR_H
     let root = v.style(ui.Style { bg: .Some(rgb(BACK)) })
     v.row("root", ui.Box { h: .Fill, style: root }) { mut v =>
@@ -77,12 +81,13 @@ fn draw(s: App, mut v: ui.View<Msg>) {
             v.row("panes", ui.Box { h: .Fill }) { mut v =>
                 v.col("ask", ui.Box { w: .Fixed(half), h: .Fill }) { mut v =>
                     v.row("bar", bar_box(mut v)) { mut v =>
+                        tab(mut v, "query", "Query", .Query, s.ask)
                         tab(mut v, "headers", "Headers", .Headers, s.ask)
                         tab(mut v, "body", "Body", .Body, s.ask)
                         tab(mut v, "auth", "Auth", .Auth, s.ask)
                         tab(mut v, "vars", "Variables", .Vars, s.ask)
                     }
-                    if s.ask is .Vars { values(s, mut v, half, tall) } else if s.ask is .Auth { auth(s, mut v, half, tall) } else { pane(mut v, "code", s.code(s.ask), s.ask, half, tall, s.code_face) }
+                    if s.ask is .Vars { values(s, mut v, half, tall) } else if s.ask is .Auth { auth(s, mut v, half, tall) } else if s.ask is .Query { table(s, mut v, .Query, half, tall) } else if s.ask is .Body { body(s, mut v, half, tall) } else { pane(mut v, "code", s.code(s.ask), s.ask, half, tall, s.code_face) }
                 }
                 let line = v.style(ui.Style { bg: .Some(rgb(EDGE)) })
                 v.rect("edge", ui.Box { w: .Fixed(1.0), h: .Fill, style: line })
@@ -341,6 +346,67 @@ priv fn auth(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
         }
     }
 }
+
+/// The Body tab: what kind of body it is, and then its text, its rows or its file.
+priv fn body(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
+    v.col("body", ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
+        v.col("kind", ui.Box { h: .Fixed(BAR_H), style: v.style(ui.Style { pad: ui.Insets.xy(10.0, 6.0) }) }) { mut v => picker(s, mut v, "which", .Shape, 28.0) }
+        let rest = h - BAR_H
+        if s.table() is .Some(t) { table(s, mut v, t, w, rest); return }
+        let r = s.request()
+        if r.shape() is .Text { pane(mut v, "code", s.body, .Body, w, rest, s.code_face); return }
+        v.row("file", ui.Box { h: .Fixed(28.0), style: v.style(ui.Style { pad: ui.Insets.xy(10.0, 0.0) }) }) { mut v => file_button(mut v, r.upload_path(), .PickFile(.Body)) }
+    }
+}
+
+/// Shows which file is chosen. A click chooses another one.
+priv fn file_button(mut v: ui.View<Msg>, path: str, move msg: Msg) {
+    let look = v.style(ui.Style {
+        font: ui.Font.sized(12.5, ui.FACE_REGULAR), bg: .Some(rgb(PANEL)), hover_bg: .Some(rgb(EDGE)), pressed_bg: .Some(rgb(EDGE)), color: .Some(rgb(if path.is_empty() { QUIET } else { INK }))
+        border: .Some(rgb(EDGE)), border_w: 1.0, radius: 6.0, pad: ui.Insets.xy(8.0, 5.0)
+    })
+    let name = path.clone()
+    for i in 0..path.len() { let c = path.byte(i); if (c == 47 || c == 92) && i + 1 < path.len() { name = path[i + 1..path.len()].clone() } }
+    v.button_box("choose", if path.is_empty() { "Choose a file" } else { name }, .Fill, .Fixed(28.0), look, move msg)
+}
+
+/// Rows of names and values. The empty one adds a row, and the ones that are off come after it.
+priv fn table(s: App, mut v: ui.View<Msg>, t: transfuse.Table, w: f32, h: f32) {
+    let (on, off) = s.request().rows(t)
+    let none = transfuse.Row {}
+    v.scroll("rows", ui.Box { w: .Fixed(w), h: .Fixed(h), gap: 6.0, style: v.style(ui.Style { pad: ui.Insets.xy(10.0, 6.0) }) }) { mut v =>
+        for i in 0..on.len() { table_row(mut v, t, true, i, on[i], false, w) }
+        table_row(mut v, t, true, on.len(), none, true, w)
+        for i in 0..off.len() { table_row(mut v, t, false, i, off[i], false, w) }
+    }
+}
+
+priv fn table_row(mut v: ui.View<Msg>, t: transfuse.Table, live: bool, i: u64, r: transfuse.Row, new: bool, w: f32) {
+    v.row_ix(if live { i } else { OFF_IX + i }, ui.Box { h: .Fixed(28.0), gap: 6.0, align: .Center }) { mut v =>
+        if new { v.spacer("on", .Fixed(18.0), .Fill) } else {
+            v.stack("on", ui.Box { w: .Fixed(18.0), h: .Fixed(18.0) }) { mut v =>
+                let look = v.style(ui.Style { bg: .Some(rgb(if live { LIT } else { BACK })), hover_bg: .Some(rgb(LIT)), border: .Some(rgb(LIT)), border_w: 1.0, radius: 4.0 })
+                v.button_box("action", "", .Fill, .Fill, look, .Flip { live, i })
+                v.describe_switch(live)
+                if live { v.row("mark", ui.Box { h: .Fill, align: .Center }) { mut v => v.decorative(); v.system_symbol("tick", "checkmark", 18.0, 11.0, 2u8, .Color { color: rgb(INK) }) } }
+            }
+        }
+        let (a, b) = (r.clone(), r.clone())
+        v.col("name", ui.Box { w: .Fixed(std.f32.round(w * 0.34)), h: .Hug }) { mut v =>
+            v.field("field", "Name", r.name, row_field(mut v, r.name.is_empty(), live), { move x => Msg.Row { live, i, row: .Some(transfuse.Row { name: move x, value: a.value.clone(), file: a.file }) } })
+        }
+        if r.file { file_button(mut v, r.value, if live { .PickFile(.Row(i)) } else { .Flip { live, i } }) } else {
+            v.field("value", "Value", r.value, row_field(mut v, r.value.is_empty(), live), { move x => Msg.Row { live, i, row: .Some(transfuse.Row { name: b.name.clone(), value: move x }) } })
+            if t is .Parts && live { ui.kit.button(mut v, "file", "File", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, .Dark, .PickFile(.Row(i))) }
+        }
+        if new { v.spacer("drop", .Fixed(22.0), .Fill) } else {
+            let look = v.style(ui.Style { color: .Some(rgb(QUIET)), hover_bg: .Some(rgb(LIT)), radius: 4.0, font: ui.Font.aligned(14.0, ui.FACE_REGULAR, .Center), pad: ui.Insets.xy(0.0, 2.0) })
+            v.button_box("drop", "×", .Fixed(22.0), .Fixed(22.0), look, .Row { live, i, row: .None })
+        }
+    }
+}
+
+priv fn row_field(mut v: ui.View<Msg>, empty: bool, live: bool) -> ui.FieldSpec { small_field(mut v, empty || !live) }
 
 /// The Variables tab: whose values it shows, and the values.
 priv fn values(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {

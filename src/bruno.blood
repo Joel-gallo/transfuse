@@ -245,7 +245,16 @@ priv fn as_postman(ask: std.json.Value, own: Level) -> str {
     let sent = match mode {
         "" => if body.get_view("query") is .Some(_) { "{\"mode\":\"graphql\",\"graphql\":${body.encode()}}" } else { "null" }
         "form-urlencoded" => "{\"mode\":\"urlencoded\",\"urlencoded\":${postman_pairs(pairs_from(body, "data"))}}"
-        "multipart-form" => "{\"mode\":\"formdata\"}"
+        "multipart-form" => {
+            let rows: Vec<str> = []
+            for v in list_of(body, "data") {
+                let files = list_of(v, "value")
+                let text = text_of(v, "value")
+                if !files.is_empty() && text.is_empty() { text = files[0].as_str() ?? "" }
+                rows.push("{\"key\":${json_text(text_of(v, "name"))},\"type\":${json_text(text_of(v, "type"))},\"value\":${json_text(text)},\"src\":${json_text(text)},\"disabled\":${off(v)}}")
+            }
+            "{\"mode\":\"formdata\",\"formdata\":[${std.text.join(rows, ",")}]}"
+        }
         "file" => "{\"mode\":\"file\"}"
         _ => {
             if mode == "sparql" { headers = merged([Pair { name: "Content-Type", value: "application/sparql-query" }], headers) }
@@ -253,12 +262,14 @@ priv fn as_postman(ask: std.json.Value, own: Level) -> str {
         }
     }
     let parts: Vec<Pair> = []
+    let unused: Vec<Pair> = []
     for v in list_of(ask, "params") {
+        if text_of(v, "type") == "query" && off(v) { unused.push(Pair { name: text_of(v, "name"), value: text_of(v, "value"), off: true }) }
         if text_of(v, "type") != "path" { continue }
         // These two would end the path.
         parts.push(Pair { name: text_of(v, "name"), value: text_of(v, "value").replace("#", "%23").replace("?", "%3F") })
     }
-    "{\"method\":${json_text(method)},\"url\":{\"raw\":${json_text(text_of(ask, "url"))},\"variable\":${postman_pairs(parts)}},\"header\":${postman_pairs(headers)},\"auth\":$sign,\"body\":$sent}"
+    "{\"method\":${json_text(method)},\"url\":{\"raw\":${json_text(text_of(ask, "url"))},\"variable\":${postman_pairs(parts)},\"query\":${postman_pairs(unused)}},\"header\":${postman_pairs(headers)},\"auth\":$sign,\"body\":$sent}"
 }
 
 priv fn postman_pairs(pairs: Vec<Pair>) -> str {
