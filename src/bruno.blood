@@ -11,8 +11,10 @@ priv struct Level { path: str = "", auth: std.json.Value = .Null, headers: Vec<P
 
 /// `path` is the collection's `opencollection.yml` or `bruno.json`, and `text` is what it holds.
 pub fn read_bruno(path: str, text: str) -> Option<Bruno> needs { std.sys.Fs } {
-    let dir: str = std.path.parent(path) ?? "."
-    let old = (std.path.file_name(path) ?? "") == "bruno.json"
+    // Windows gives a path with backslashes.
+    let kind = std.path.host_flavor()
+    let dir: str = std.path.parent_in(kind, path) ?? "."
+    let old = (std.path.file_name_in(kind, path) ?? "") == "bruno.json"
     let out = Bruno { root: .Null, envs: [], broken: [] }
     let base = "{}"
     if old {

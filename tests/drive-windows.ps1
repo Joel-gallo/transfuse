@@ -77,6 +77,11 @@ if (!(Test-Path "$box\Ping.http")) { Fail 'importing from Bruno' }
 $ping = Get-Content -Raw "$box\Ping.http"; $ping
 if (!$ping.Contains('GET http://localhost:8765/ping') -or !$ping.Contains('Bearer abc')) { Fail 'filling in the environment' }
 
+Click 190 28; Start-Sleep 5
+Keys "$PSScriptRoot\bru\bruno.json"; Keys '{ENTER}'; Start-Sleep 4
+Shot bru
+if (!(Test-Path "$box\Old ping.http")) { Fail 'importing .bru files' }
+
 [void][Win]::SetForegroundWindow($p.MainWindowHandle)
 Click 600 66; Keys '{END}'; Keys '?changed=1'
 Keys '%{F4}'; Start-Sleep 3

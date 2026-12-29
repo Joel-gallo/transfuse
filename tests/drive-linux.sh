@@ -74,6 +74,8 @@ click 680 215; sleep 1           # The Local environment
 shot bruno-done
 cat "$box/Ping.http" || fail 'importing from Bruno'
 grep -q 'GET http://localhost:8765/ping' "$box/Ping.http" && grep -q 'Bearer abc' "$box/Ping.http" || fail 'filling in the environment'
+pick "$here/bru/bruno.json" bru
+[ -f "$box/Old ping.http" ] || fail 'importing .bru files'
 
 click 700 66; key End; say '?changed=1'
 xdotool key --clearmodifiers alt+F4; sleep 2
