@@ -13,6 +13,8 @@ pub enum Msg {
     Menu
     /// A click on nothing, which closes the menu.
     Shut
+    /// The arrow keys move through the menu, and Return picks.
+    Mark(u64)
     Method(u64)
     Url(str)
     Tab(Which)
@@ -44,6 +46,8 @@ pub struct App {
     body: transfuse.Code = transfuse.Code { lang: "json" }
     ask: Which = .Headers
     menu: bool = false
+    /// The option in the menu that the arrow keys are on.
+    mark: u64 = 0
     sending: bool = false
     /// The request to send next. `main` takes it from here.
     outbox: Option<transfuse.Request> = .None
@@ -202,7 +206,15 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
             s.name = ""
         }
         .Name(t) => { s.name = move t; s.edited(mut cmds) }
-        .Menu => s.menu = !listed
+        .Menu => {
+            s.menu = !listed
+            s.mark = s.method
+            if s.menu { cmds.focus(menu_id()) }
+        }
+        .Mark(i) => {
+            s.menu = listed
+            s.mark = i
+        }
         .Shut => {}
         .Method(i) => { s.method = i; s.edited(mut cmds) }
         .Url(t) => { s.url = move t; s.edited(mut cmds) }

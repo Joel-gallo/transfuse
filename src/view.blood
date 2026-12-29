@@ -18,6 +18,8 @@ priv const EDGE: u32 = 0x2b2928
 priv const LIT: u32 = 0x3d3a37
 priv const RED: u32 = 0xd92d3a
 
+fn menu_id() -> ui.Id { ui.key("root").child("main").child("top").child("ask").child("pick").child("method").child("trigger").child("action") }
+
 fn url_id() -> ui.Id { ui.key("root").child("main").child("top").child("ask").child("url") }
 
 priv fn code_font(face: u8) -> ui.Font { ui.Font.sized(12.5, face) }
@@ -83,6 +85,14 @@ fn draw(s: App, mut v: ui.View<Msg>) {
     v.key(.Char { ch: 'n' }, cmd, .New)
     v.key(.Char { ch: 's' }, cmd, .Save)
     v.key(.Escape, ui.Mods {}, .Cancel)
+    if s.menu {
+        let last = transfuse.METHODS.len() - 1
+        v.key(.Up, ui.Mods {}, .Mark(if s.mark == 0 { 0 } else { s.mark - 1 }))
+        v.key(.Down, ui.Mods {}, .Mark(std.num.min(s.mark + 1, last)))
+        v.key(.Home, ui.Mods {}, .Mark(0))
+        v.key(.End, ui.Mods {}, .Mark(last))
+        v.key(.Enter, ui.Mods {}, .Method(s.mark))
+    }
 }
 
 priv fn bar_box(mut v: ui.View<Msg>) -> ui.Box {
@@ -173,7 +183,7 @@ priv fn methods(s: App, mut v: ui.View<Msg>) {
             v.row_ix(i, ui.Box { h: .Fixed(28.0) }) { mut v =>
                 let look = v.style(ui.Style {
                     font: ui.Font.sized(13.0, if on { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR }), color: .Some(rgb(if on { INK } else { 0xbdbab7 }))
-                    bg: .Some(ui.Color.clear()), hover_bg: .Some(rgb(LIT)), pressed_bg: .Some(rgb(EDGE)), radius: 4.0, pad: ui.Insets.xy(8.0, 5.0)
+                    bg: .Some(if i == s.mark { rgb(EDGE) } else { ui.Color.clear() }), hover_bg: .Some(rgb(LIT)), pressed_bg: .Some(rgb(EDGE)), radius: 4.0, pad: ui.Insets.xy(8.0, 5.0)
                 })
                 v.button_box("item", transfuse.METHODS[i], .Fill, .Fill, look, .Method(i))
                 v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")

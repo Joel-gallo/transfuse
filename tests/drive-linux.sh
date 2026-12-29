@@ -57,7 +57,7 @@ click 90 28                      # New request
 click 700 66; say 'localhost:8765/x'
 click 300 66; xdotool mousemove --window "$win" 300 134; sleep .5
 shot menu                        # POST is lit under the mouse
-click 300 134
+key Down; shot menu-keys; key Return   # and the arrow keys pick it
 click 335 116                    # Body
 printf '{"pasted": "日本語 é", "n": 1}' | xclip -selection clipboard
 click 400 300; key ctrl+v; say ' '
