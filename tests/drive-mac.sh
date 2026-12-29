@@ -13,7 +13,7 @@ cat > "$home/hand.c" <<'C'
 #include <string.h>
 #include <unistd.h>
 static void send(CGEventRef e, CGEventFlags f) { CGEventSetFlags(e, f); CGEventPost(kCGHIDEventTap, e); CFRelease(e); usleep(60000); }
-// hand window PID | hand click X Y | hand key CODE [cmd] [shift]
+// hand window PID | hand click X Y | hand type ASCII | hand key CODE [cmd] [shift]
 int main(int n, char **v) {
     if (!strcmp(v[1], "window")) {
         CFArrayRef all = CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly, 0);
@@ -30,6 +30,17 @@ int main(int n, char **v) {
         CGPoint p = CGPointMake(atof(v[2]), atof(v[3]));
         CGEventType t[] = {kCGEventMouseMoved, kCGEventLeftMouseDown, kCGEventLeftMouseUp};
         for (int i = 0; i < 3; i++) send(CGEventCreateMouseEvent(0, t[i], p, kCGMouseButtonLeft), 0);
+        return 0;
+    }
+    if (!strcmp(v[1], "type")) {
+        for (char *c = v[2]; *c; c++) {
+            UniChar u = *c;
+            for (int down = 1; down >= 0; down--) {
+                CGEventRef e = CGEventCreateKeyboardEvent(0, 0, down);
+                CGEventKeyboardSetUnicodeString(e, 1, &u);
+                send(e, 0);
+            }
+        }
         return 0;
     }
     CGEventFlags f = 0;
@@ -54,9 +65,11 @@ reply() { click 900 400; key $A cmd; key $C cmd; pbpaste; }
 pick() {
     click 187 56; sleep 3
     shot "$2-dialog"
-    click 830 89; sleep .5       # The dialog's title. The keyboard is still with the app.
+    # The keyboard is still with the app, so click in the list of files first.
+    click 630 414; click 630 414
     key $G cmd shift; sleep 1.5
-    key $A cmd; paste "$1"; sleep 1.5
+    hand type "$1"; sleep 1.5    # The dialog has no Edit menu, so it can't paste.
+    shot "$2-path"
     key $RETURN; sleep 1.5
     key $RETURN; sleep 2
     shot "$2"
