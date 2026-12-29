@@ -22,13 +22,14 @@ Transfuse is free and open source, for personal and commercial use.
 
 1. Sends a request with a method, an address, headers and a body.
 2. Edits the query and forms as tables, and [uploads files](#queries-forms-and-files).
-3. Shows the reply with its status, time and size. JSON is laid out and coloured.
-4. Keeps every request you send as a `.http` file in `~/Transfuse`. There is no account.
-5. Sorts requests into [folders](#folders), and searches them.
-6. Switches between [environments](#environments-and-variables), such as local and production.
-7. [Signs in](#sign-ins) with a token, a password, Digest, NTLM, an AWS signature or OAuth 2.0.
-8. Imports Postman collections, in the v2.0 and v2.1 formats, and Bruno collections, in the YAML and `.bru` formats.
-9. Lets AI tools send your saved requests, [through MCP](#use-it-from-ai-tools).
+3. Makes a request from a pasted [curl command](#curl-commands), and copies one as curl.
+4. Shows the reply with its status, time and size. JSON is laid out and coloured.
+5. Keeps every request you send as a `.http` file in `~/Transfuse`. There is no account.
+6. Sorts requests into [folders](#folders), and searches them.
+7. Switches between [environments](#environments-and-variables), such as local and production.
+8. [Signs in](#sign-ins) with a token, a password, Digest, NTLM, an AWS signature or OAuth 2.0.
+9. Imports Postman collections, in the v2.0 and v2.1 formats, and Bruno collections, in the YAML and `.bru` formats.
+10. Lets AI tools send your saved requests, [through MCP](#use-it-from-ai-tools).
 
 On Windows and Linux, press Ctrl instead of Command.
 
@@ -59,6 +60,12 @@ The menu in the Body tab chooses the kind of body:
 - **File:** the whole body is one file.
 
 Only the path of a file is saved, so the file has to stay where it is. In the `.http` file, a form with files has one row a line, such as `name=Ada` or `photo=@/Users/ada/cat.png`. A body from a file is `< /Users/ada/cat.png`.
+
+## curl commands
+
+To make a request from a command, paste it into the address. It starts a new request, and the one that was open stays as it is. The app lists anything it left out. Files are always left out, so choose them again under Body.
+
+To copy a request as a command, click Copy as curl at the top. The command has the values of your environment and your sign-in in it, so check it for passwords and tokens before you share it. If an OAuth 2.0 sign-in has no token yet, the command says `TOKEN` in its place. The command is for Bash and similar shells. On Windows, use it in Git Bash or WSL.
 
 ## Environments and variables
 

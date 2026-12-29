@@ -40,6 +40,7 @@ pub enum Msg {
     /// Turns a row on or off.
     Flip { live: bool, i: u64 }
     PickFile(Want)
+    CopyCurl
     Url(str)
     Tab(Which)
     Act { which: Which, act: transfuse.Act, pane: transfuse.Pane }
@@ -100,6 +101,8 @@ pub struct App {
     /// Text on its way to the clipboard, and the pane that wants what is on it.
     copied: Option<str> = .None
     pasting: Option<Which> = .None
+    /// A `curl` command that was pasted into the address, with its line ends gone.
+    curled: Option<str> = .None
     /// The user wants to pick a file, and what the open dialog is for.
     choosing: Option<Want> = .None
     wants: Option<Want> = .None
@@ -468,6 +471,13 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
         .Row { live, i, row } => { if s.table() is .Some(t) { s.put(s.request().with_row(t, live, i, row)); s.edited(mut cmds) } }
         .Flip { live, i } => { if s.table() is .Some(t) { s.put(s.request().flipped(t, live, i)); s.edited(mut cmds) } }
         .PickFile(want) => s.choosing = .Some(want)
+        .CopyCurl => {
+            let full = transfuse.filled(s.folder, s.name, s.env, s.request()).0
+            // A token that has run out still shows what the command looks like.
+            s.copied = .Some(transfuse.signed(s.folder, full, 0).0.to_curl())
+        }
+        // Typing makes it longer by one character, and pasting by more.
+        .Url(t) if t.len() > s.url.len() + 6 && transfuse.from_curl(t) is .Some(_) => s.curled = .Some(move t)
         .Url(t) => { s.url = move t; s.edited(mut cmds) }
         .Tab(w) => if w is .Reply || w is .ReplyHead { s.answer = w } else { s.ask = w }
         .Act { which, act, pane } => s.act(which, act, pane, mut cmds)
@@ -499,6 +509,27 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
         .Import => s.choosing = .Some(.Import)
         .Quit => { let _ = s.store(); cmds.quit() }
     }
+}
+
+/// Makes a new request from a pasted command. `clip` is what is on the clipboard, which still has its line ends.
+pub fn App.take_curl(mut s: App, clip: str) needs { std.sys.Fs } {
+    let .Some(text) = std.mem.replace(mut s.curled, .None) else { return }
+    if ui.field_single_line(clip).trim() == text.trim() { text = clip.clone() }
+    let .Some((r, notes)) = transfuse.from_curl(text) else { return }
+    // What was open stays as it is.
+    let name = if s.open is .None { transfuse.split_name(s.name).0.clone() } else { "" }
+    if !s.leave() { return }
+    s.show(r)
+    s.open = .None
+    s.name = if name.is_empty() { "" } else { "$name/" }
+    s.dirty = true
+    s.show_vars()
+    if notes.is_empty() { return }
+    s.imported = true
+    s.answer = .Reply
+    let report = "Made from a curl command. Left out:\n\n"
+    for line in notes { report.push("- $line\n") }
+    s.reply = transfuse.Code.of(report, "", false)
 }
 
 /// Starts a new request, whose name begins with the folder it goes into.
@@ -739,6 +770,7 @@ pub fn main() -> u8 {
                         let _ = ui.engine.host_clipboard_write(host, text)
                         s.copied = .None
                     }
+                    if s.curled is .Some(_) { s.take_curl(ui.engine.host_clipboard_read(host) ?? "") }
                     if s.pasting is .Some(_) { s.paste(ui.engine.host_clipboard_read(host) ?? "", mut cmds) }
                 },
             )

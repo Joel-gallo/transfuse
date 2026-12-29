@@ -92,6 +92,13 @@ Click 267 116; Click 300 156; Keys 'q'; Click 430 156; Keys 'a b'; Start-Sleep 3
 Shot query
 if (!(Get-ChildItem $box -Recurse -Filter *.http | Select-String -Quiet -SimpleMatch '/upload?q=a%20b')) { Fail 'changing the query' }
 
+Click 80 28; Click 600 66        # A pasted curl command
+Set-Clipboard "curl 'localhost:8765/pasted' \`n  -H 'X-A: yes' \`n  -d '{`"a`":`n 1}'"
+Keys '^v'; Keys '^{ENTER}'; Start-Sleep 3
+Shot curl
+$got = Reply
+if (!$got.Contains('"X-A": "yes"') -or !$got.Contains('{\"a\":\n 1}')) { Fail 'pasting a curl command' }
+
 Click 190 28; Start-Sleep 8      # Import
 Shot dialog
 Keys "$PSScriptRoot\collection.json"; Keys '{ENTER}'; Start-Sleep 4

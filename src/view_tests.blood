@@ -298,3 +298,26 @@ test "the Query and Body tables change the address and the body" {
         assert r.s.body.text == ""
     }
 }
+
+test "a pasted curl command becomes a new request" {
+    provide { std.sys.MemFs } {
+        let r = rig()
+        r.click(600.0, 66.0)
+        r.type_text("a.test/old")
+        tell(mut r.s, .Save)
+        r.does(.Key { key: .Char { ch: 'a' }, mods: ui.Mods { cmd: true } })
+        let clip = "curl a.test/new \\\n -H 'A: b' -k -d 'x\ny'"
+        r.type_text(ui.field_single_line(clip))
+        r.s.take_curl(clip)
+        assert r.s.url == "http://a.test/new" && r.s.body.text == "x\ny" && r.s.open is .None && r.s.imported
+        assert r.s.saved.len() == 1 && r.s.saved[0].request.url == "a.test/old"
+        r.w.invalidate()
+        r.frame()
+        tell(mut r.s, .CopyCurl)
+        assert r.s.copied is .Some(text) && text.starts_with("curl 'http://a.test/new' \\\n  -H 'A: b'")
+        // Typing one doesn't.
+        tell(mut r.s, .New)
+        for t in ["c", "cu", "cur", "curl", "curl ", "curl a"] { tell(mut r.s, .Url(t.clone())) }
+        assert r.s.curled is .None && r.s.url == "curl a"
+    }
+}

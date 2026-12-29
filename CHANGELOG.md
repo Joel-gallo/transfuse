@@ -2,10 +2,12 @@
 
 ## 2026-12-29
 
-Transfuse 0.2.0 adds Bruno, 0.3.0 adds MCP, 0.4.0 adds Postman backups, 0.5.0 adds environments and folders, 0.6.0 adds more sign-ins, and 0.7.0 adds tables for queries and forms, with file upload. Everything else under Added came with 0.1.0.
+Transfuse 0.2.0 adds Bruno, 0.3.0 adds MCP, 0.4.0 adds Postman backups, 0.5.0 adds environments and folders, 0.6.0 adds more sign-ins, 0.7.0 adds tables for queries and forms, with file upload, and 0.8.0 adds curl commands. Everything else under Added came with 0.1.0.
 
 ### Added
 
+- **0.8.0:** Paste a curl command into the address, and it becomes a new request. It reads commands from docs and from the "Copy as cURL" of browsers, for Bash and for the Windows command line. If something can't be taken over, such as a file or a proxy, the app says so.
+- **0.8.0:** Copy as curl. It copies the open request as a command, with the values of the environment filled in.
 - **0.7.0:** File upload. A body can be a form with files, or a whole file. Pick the file from the Body tab. Only its path is saved with the request.
 - **0.7.0:** A Query tab that shows the query of an address as a table, and tables for forms in the Body tab. A row can be switched off without losing it.
 - **0.7.0:** Form uploads and switched-off query and form rows come across from Postman and Bruno. You pick each file again yourself, so a collection from someone else can't send your files. Before, form uploads were left out and those rows were dropped.

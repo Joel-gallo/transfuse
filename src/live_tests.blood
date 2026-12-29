@@ -124,3 +124,21 @@ test "real files and forms" {
         std.sys.Fs.remove(path)?
     }
 }
+
+/// What a shell gets back for a command that was copied.
+test "a copied curl command works in a shell" {
+    provide { std.sys.Host } {
+        if WINDOWS || std.sys.Env.var("TRANSFUSE_LIVE") is .None { return }
+        for body in ["{\"a\": \"it's \\n $$HOME `é` !\"}", "line 1\n\\ 'two'"] {
+            let r = Request { method: "POST", url: "$AT/x?a=[1]&b={2}", headers: "X-A: 'q' \"r\" $$1", body: body.clone() }
+            let child = std.sys.spawn_io(std.sys.argv_command(["/bin/sh", "-c", "${r.to_curl()} -s"]), std.sys.SpawnOptions { stdin: .Null, stdout: .Capture, stderr: .Null, own_group: true, reset_sigpipe: true })?
+            let p = Picker { child: move child, out: std.bytes.Bytes.new() }
+            while !p.pump() { std.sys.Clock.sleep(std.time.millis(5)) }
+            let got = std.json.decode_value_bytes(std.bytes.of_str(Picker.finish(move p) ?? ""), 9)?
+            assert text_of(got, "body") == body && text_of(got, "path") == "/x?a=[1]&b={2}" && text_of(member(got, "headers"), "X-A") == "'q' \"r\" $$1"
+            // The app sends the same.
+            let sent = std.json.decode_value_bytes(send(r)?.body, 9)?
+            assert text_of(sent, "body") == body && text_of(member(sent, "headers"), "Content-Type") == text_of(member(got, "headers"), "Content-Type")
+        }
+    }
+}

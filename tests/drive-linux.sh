@@ -97,6 +97,16 @@ echo "$got" | grep -q 'inside the file é' && echo "$got" | grep -q 'filename=.*
 click 267 116; click 320 156; say 'q'; click 480 156; say 'a b'; shot query   # Query
 grep -rq '/upload?q=a%20b' "$box" || { sleep 2; grep -rq '/upload?q=a%20b' "$box" || fail 'changing the query'; }
 
+click 90 28; click 700 66        # A pasted curl command, and the same one copied
+printf "curl 'localhost:8765/pasted' \\\\\n  -H 'X-A: it'\\\\''s' \\\\\n  -d '{\"a\":\n 1}'" | tee /dev/stderr | xclip -selection clipboard
+key ctrl+v; sleep .5; key ctrl+Return; sleep 2
+shot curl
+got=$(reply)
+echo "$got" | grep -q "it's" && echo "$got" | grep -qF '{\"a\":\n 1}' || fail 'pasting a curl command'
+click 885 26; sleep .5
+got=$(bash -c "$(timeout 5 xclip -o -selection clipboard) -s")
+echo "$got" | grep -q "it's" && echo "$got" | grep -qF '{\"a\":\n 1}' || fail 'copying a curl command'
+
 pick "$here/collection.json" import
 ls -1 "$box"
 [ -f "$box/Shop/Users/Add.http" ] && [ -f "$box/Shop/Teapot.http" ] || fail 'importing'

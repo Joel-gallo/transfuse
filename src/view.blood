@@ -206,8 +206,9 @@ priv fn top(s: App, mut v: ui.View<Msg>) {
                 let bad = v.style(ui.Style { color: .Some(rgb(0xf2707a)), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
                 v.text("trouble", s.trouble, bad)
             }
+            let look = ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }
+            if !s.url.trim().is_empty() { ui.kit.button(mut v, "curl", "Copy as curl", look, .Dark, .CopyCurl) }
             if s.open is .Some(_) {
-                let look = ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }
                 ui.kit.button(mut v, "delete", if s.sure { "Click again to delete" } else { "Delete" }, look, .Dark, .Delete)
             }
             v.col("pick", ui.Box { w: .Fixed(160.0), h: .Hug }) { mut v => picker(s, mut v, "env", .Env, 28.0) }
@@ -219,7 +220,7 @@ priv fn top(s: App, mut v: ui.View<Msg>) {
                 color: .Some(rgb(if s.url.is_empty() { FAINT } else { INK })), caret_ink: .Some(rgb(INK))
                 border: .Some(rgb(EDGE)), border_w: 1.0, radius: 6.0
             })
-            v.field("url", "api.example.com/users", s.url, ui.FieldSpec { style: field }, { move t => Msg.Url(move t) })
+            v.field("url", "api.example.com/users, or paste a curl command", s.url, ui.FieldSpec { style: field }, { move t => Msg.Url(move t) })
             v.on_key(.Enter, ui.Mods {}, .Send)
             v.col("go", ui.Box { w: .Fixed(84.0) }) { mut v =>
                 if s.sending {
