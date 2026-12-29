@@ -13,6 +13,10 @@ Transfuse 0.2.0 adds Bruno, and 0.3.0 adds MCP. Everything else under Added came
 - Postman collections can be imported, and the app lists anything that needs a look.
 - It runs on the Mac, and as a beta on Windows and Linux.
 
+### Changed
+
+- Transfuse is now open source under the MIT License, including the versions already released. Before, larger companies needed a paid license.
+
 ### Fixed
 
 - **0.2.0:** Importing a collection with empty variables no longer drops them without a word. `{{host}}/users` used to become `/users`. The name now stays in the request and is listed as something to fill in. Bruno's Postman export writes its environment variables this way.

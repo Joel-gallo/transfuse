@@ -14,7 +14,7 @@ Get it from [Releases](https://github.com/s-kris/transfuse/releases).
 - **Windows (beta):** Windows 10 or 11, x64. The app isn't signed. If Windows stops it, choose More info, then Run anyway.
 - **Linux (beta):** x64. See [what it needs](#windows-and-linux).
 
-Transfuse is free for personal use, non-profits and small companies. [Larger companies need a paid license](#license).
+Transfuse is free and open source, for personal and commercial use.
 
 ![The window, showing a reply from the GitHub API](docs/mac.png)
 
@@ -148,14 +148,9 @@ To build for Windows and Linux, run the Platforms workflow on GitHub and downloa
 
 ## License
 
-Transfuse is under the [Big Time Public License 2.0.2](LICENSE.md). In short:
+Transfuse is open source under the [MIT License](LICENSE.md). Anyone can use, change, share and sell it, including companies of any size. Keep the copyright and license text with any copy.
 
-- **Free:** personal and other noncommercial use, charities, schools, governments, and companies with fewer than 20 people, less than $1 million in yearly revenue and less than $1 million of investment. The license has the exact terms.
-- **Paid:** any larger company, for use in its work. To ask for a license, [open an issue](https://github.com/s-kris/transfuse/issues/new?title=Commercial%20license) with a way to reach you.
-
-You can read, change and share the code under the same terms. This isn't an open source license, because it limits use by larger companies.
-
-If you want to send a change, please open an issue first. By sending code, you agree that Sai Krishna may license it to others, also for money.
+If you want to send a change, please open an issue first.
 
 ## Notices
 
