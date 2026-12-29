@@ -1,0 +1,102 @@
+#!/bin/bash
+# Uses the app like a person would, beside tests/server.py.
+# It takes over the mouse, the keyboard and the clipboard, so run it on a spare Mac.
+# Usage: drive-mac.sh APP PICTURES
+set -eu
+app=$1 out=$2 here=$(cd "$(dirname "$0")" && pwd)
+home=$(mktemp -d)
+box=$home/Transfuse
+cat > "$home/hand.c" <<'C'
+#include <ApplicationServices/ApplicationServices.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+static void send(CGEventRef e, CGEventFlags f) { CGEventSetFlags(e, f); CGEventPost(kCGHIDEventTap, e); CFRelease(e); usleep(60000); }
+// hand window PID | hand click X Y | hand key CODE [cmd] [shift]
+int main(int n, char **v) {
+    if (!strcmp(v[1], "window")) {
+        CFArrayRef all = CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly, 0);
+        for (CFIndex i = 0; i < CFArrayGetCount(all); i++) {
+            CFDictionaryRef w = CFArrayGetValueAtIndex(all, i);
+            int pid = 0; CGRect r;
+            CFNumberGetValue(CFDictionaryGetValue(w, kCGWindowOwnerPID), kCFNumberIntType, &pid);
+            CGRectMakeWithDictionaryRepresentation(CFDictionaryGetValue(w, kCGWindowBounds), &r);
+            if (pid == atoi(v[2]) && r.size.height > 200) { printf("%.0f %.0f %.0f %.0f\n", r.origin.x, r.origin.y, r.size.width, r.size.height); return 0; }
+        }
+        return 1;
+    }
+    if (!strcmp(v[1], "click")) {
+        CGPoint p = CGPointMake(atof(v[2]), atof(v[3]));
+        CGEventType t[] = {kCGEventMouseMoved, kCGEventLeftMouseDown, kCGEventLeftMouseUp};
+        for (int i = 0; i < 3; i++) send(CGEventCreateMouseEvent(0, t[i], p, kCGMouseButtonLeft), 0);
+        return 0;
+    }
+    CGEventFlags f = 0;
+    for (int i = 3; i < n; i++) f |= strcmp(v[i], "cmd") ? kCGEventFlagMaskShift : kCGEventFlagMaskCommand;
+    send(CGEventCreateKeyboardEvent(0, atoi(v[2]), 1), f);
+    send(CGEventCreateKeyboardEvent(0, atoi(v[2]), 0), f);
+}
+C
+cc "$home/hand.c" -o "$home/hand" -framework ApplicationServices
+hand() { "$home/hand" "$@"; }
+export LC_ALL=en_US.UTF-8
+
+shot() { screencapture -x "$out-$1.png"; }
+fail() { shot failed; ls -1 "$box" || true; echo "FAILED: $1"; exit 1; }
+click() { hand click $((left + $1)) $((top + $2)); sleep .5; }
+key() { hand key "$@"; sleep .4; }
+A=0 C=8 G=5 Q=12 V=9 RETURN=36 END=119
+paste() { printf %s "$1" | pbcopy; key $V cmd; }
+# What the reply pane holds, by way of the clipboard.
+reply() { click 900 400; key $A cmd; key $C cmd; pbpaste; }
+# Imports a file through the system's dialog. $2 names the pictures.
+pick() {
+    click 187 56; sleep 3
+    shot "$2-dialog"
+    key $G cmd shift; sleep 1.5
+    key $A cmd; paste "$1"; sleep 1.5
+    key $RETURN; sleep 1.5
+    key $RETURN; sleep 2
+    shot "$2"
+}
+
+open -n --env HOME="$home" "$app"
+sleep 6
+pid=$(pgrep -f "$app/Contents/MacOS/transfuse") || fail 'opening'
+trap 'kill $pid 2>/dev/null || true' EXIT
+read -r left top width height <<< "$(hand window "$pid")" || fail 'finding the window'
+echo "window at $left,$top size $width,$height"
+shot open
+footprint "$pid" 2>/dev/null | grep -i 'footprint:' | head -1 | sed 's/^/RESULT memory idle: /' || true
+
+click 720 66; paste 'localhost:8765/users'; key $RETURN; sleep 2
+shot reply
+reply | grep -q 'Ada Lovelace' || fail 'copying a reply'
+
+click 79 56                      # New request
+click 720 66; paste 'localhost:8765/x'
+click 302 66; click 300 134      # POST, from the menu
+click 339 116                    # Body
+click 400 300; paste '{"pasted": "日本語 é", "n": 1}'
+key $RETURN cmd; sleep 2
+shot post
+got=$(reply)
+echo "$got" | grep -q '"method": "POST"' || fail 'picking POST'
+echo "$got" | grep -q '日本語 é' || fail 'pasting a body'
+
+pick "$here/collection.json" import
+[ -f "$box/Users - Add.http" ] && [ -f "$box/Teapot.http" ] || fail 'importing'
+pick "$here/bruno/opencollection.yml" bruno
+click 680 215; sleep 1           # The Local environment
+shot bruno-done
+[ -f "$box/Ping.http" ] || fail 'importing from Bruno'
+grep -q 'GET http://localhost:8765/ping' "$box/Ping.http" && grep -q 'Bearer abc' "$box/Ping.http" || fail 'filling in the environment'
+pick "$here/bru/bruno.json" bru
+[ -f "$box/Old ping.http" ] || fail 'importing .bru files'
+
+click 720 66; key $END; paste '?changed=1'
+key $Q cmd; sleep 2
+if kill -0 "$pid" 2>/dev/null; then fail 'closing'; fi
+grep -q 'changed=1' "$box"/*.http || fail 'saving on close'
+echo "RESULT everything worked"
