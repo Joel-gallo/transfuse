@@ -26,7 +26,7 @@ cat > "$app/Contents/Info.plist" <<'P'
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>CFBundleName</key><string>Transfuse</string>
-  <key>CFBundleIdentifier</key><string>uk.co.humanintellectlabs.transfuse</string>
+  <key>CFBundleIdentifier</key><string>com.transfuseapp.transfuse</string>
   <key>CFBundleExecutable</key><string>transfuse</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>0.9.0</string>
