@@ -1,0 +1,122 @@
+# Builds and tries the app on Linux and Windows. Run it by hand: Windows minutes count double.
+name: Platforms
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: Which system
+        type: choice
+        options: [both, linux, windows]
+        default: both
+permissions:
+  contents: read
+env:
+  BLOOD: https://github.com/anomalyco/blood/releases/download/v0.0.25
+
+jobs:
+  linux:
+    if: inputs.only != 'windows'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install what the build needs
+        run: |
+          # GitHub's package mirror sometimes hangs.
+          printf 'Acquire::Retries "5";\nAcquire::http::Timeout "15";\nAcquire::https::Timeout "15";\n' | sudo tee /etc/apt/apt.conf.d/99retry
+          for i in 1 2 3; do sudo timeout 60 apt-get update -q && break; done
+          sudo timeout 240 apt-get install -yq clang-19 lld-19 patchelf libwayland-dev wayland-protocols libxcb1-dev 'libxcb-*-dev' \
+            libxkbcommon-dev libxkbcommon-x11-dev libfreetype-dev libharfbuzz-dev libfontconfig-dev libdbus-1-dev \
+            mesa-vulkan-drivers xvfb xauth openbox xdotool xclip zenity imagemagick fonts-dejavu-core fonts-noto-cjk
+          cd "$RUNNER_TEMP"
+          curl -fsSLO "$BLOOD/blood-0.0.25-linux-x86_64.tar.gz"
+          echo "0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84  blood-0.0.25-linux-x86_64.tar.gz" | sha256sum -c
+          mkdir blood && tar xzf blood-0.0.25-linux-x86_64.tar.gz -C blood
+          find blood -maxdepth 3 -name 'blood*'
+          curl -fsSLO https://github.com/gfx-rs/wgpu-native/releases/download/v29.0.1.1/wgpu-linux-x86_64-release.zip
+          echo "95a4d90c071005a98d03eab348beaa6b07e16eb00d1dcdb9f8348f75eb97ec5a  wgpu-linux-x86_64-release.zip" | sha256sum -c
+          sudo unzip -q wgpu-linux-x86_64-release.zip -d /usr/local
+          sudo ldconfig
+          dirname "$(find "$PWD/blood" -name blood -type f | head -1)" >> "$GITHUB_PATH"
+          echo "BLOOD_CC=/usr/bin/clang-19" >> "$GITHUB_ENV"
+          echo "BLOOD_CPU=x86-64" >> "$GITHUB_ENV"
+      - run: blood pkg fetch
+      - name: Test, with a real server
+        run: |
+          nohup python3 tests/server.py >/dev/null 2>&1 &
+          sleep 2
+          TRANSFUSE_LIVE=1 blood test
+      - name: Build
+        run: |
+          mkdir -p build/transfuse
+          blood build transfuse.app.main --opt z -o build/transfuse/transfuse
+          strip build/transfuse/transfuse
+          cp /usr/local/lib/libwgpu_native.so build/transfuse/
+          strip build/transfuse/libwgpu_native.so
+          patchelf --set-rpath '$ORIGIN' build/transfuse/transfuse
+          tar czf build/transfuse-linux-x86_64.tar.gz -C build transfuse
+          ls -l build build/transfuse
+          sudo rm /usr/local/lib/libwgpu_native*
+          ldd build/transfuse/transfuse
+      - name: Use it
+        run: |
+          pgrep -f tests/server.py || (nohup python3 tests/server.py >/dev/null 2>&1 &)
+          xvfb-run -a -s '-screen 0 1280x800x24' bash tests/drive-linux.sh "$PWD/build/transfuse/transfuse" "$PWD/build/linux"
+      - name: Measure Postman here too
+        if: always()
+        run: xvfb-run -a -s '-screen 0 1280x800x24' bash tests/postman-linux.sh "$PWD/build/linux"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux
+          path: |
+            build/*.png
+            build/*.tar.gz
+
+  windows:
+    if: inputs.only != 'linux'
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - name: Install what the build needs
+        run: |
+          $ErrorActionPreference = 'Stop'
+          cd $env:RUNNER_TEMP
+          curl.exe -fsSLO "$env:BLOOD/blood-0.0.25-windows-x86_64.zip"
+          if ((Get-FileHash blood-0.0.25-windows-x86_64.zip).Hash -ne '5a1b0c39c73243f5371d05e60f9f9880255f1d8e3b5069a86c4c77f4bf81b914') { throw 'Wrong checksum' }
+          Expand-Archive blood-0.0.25-windows-x86_64.zip blood
+          Get-ChildItem blood
+          "$env:RUNNER_TEMP\blood\bin" >> $env:GITHUB_PATH
+          "C:\Program Files\LLVM\bin" >> $env:GITHUB_PATH
+          "BLOOD_CPU=x86-64" >> $env:GITHUB_ENV
+      - run: blood pkg fetch
+      - name: Test, with a real server
+        run: |
+          $s = Start-Process python tests/server.py -PassThru -WindowStyle Hidden
+          Start-Sleep 3
+          $env:TRANSFUSE_LIVE = '1'
+          blood test
+          if ($LASTEXITCODE) { exit 1 }
+          Stop-Process $s
+      - name: Build
+        run: |
+          mkdir build
+          blood build transfuse.app.main --opt z -o build/Transfuse.exe
+          Compress-Archive build/Transfuse.exe build/transfuse-windows-x86_64.zip
+          Get-ChildItem build
+      - name: Use it
+        run: |
+          $s = Start-Process python tests/server.py -PassThru -WindowStyle Hidden
+          ./tests/drive-windows.ps1 "$PWD\build\Transfuse.exe" "$PWD\build\windows"
+      - name: Measure Postman here too
+        if: always()
+        run: ./tests/postman-windows.ps1 "$PWD\build\windows"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows
+          path: |
+            build/*.png
+            build/*.zip

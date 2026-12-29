@@ -1,0 +1,82 @@
+namespace transfuse.app
+
+fn sample() -> transfuse.Reply {
+    transfuse.Reply { status: 200, micros: 1500, head: "HTTP/1.1 200\r\nA: b\r\n\r\n", body: std.bytes.of_str("{\"a\":1}") }
+}
+
+priv fn tell(mut s: App, move msg: Msg) needs { std.sys.Fs } {
+    let cmds = ui.Cmds.new<Msg>()
+    s.update(move msg, mut cmds)
+}
+
+test "a request is sent, shown, kept, renamed and deleted" {
+    provide { std.sys.MemFs } {
+        let s = App.start("/box")
+        assert s.saved.is_empty() && s.trouble == ""
+        tell(mut s, .Send)
+        assert !s.sending && s.saved.is_empty()
+        tell(mut s, .Url("a.test/x"))
+        tell(mut s, .Autosave)
+        assert s.saved.is_empty()
+        tell(mut s, .Send)
+        assert s.sending && s.saved.len() == 1 && s.saved[0].name == "a.test x"
+        s.arrived(sample())
+        assert !s.sending && s.reply.text == "{\n  \"a\": 1\n}" && s.reply_head.text == "HTTP/1.1 200\nA: b"
+        tell(mut s, .Name("Users/all"))
+        tell(mut s, .Autosave)
+        assert std.sys.Fs.read_text("/box/Users all.http")? == "GET a.test/x\n\n"
+        assert !std.sys.Fs.exists("/box/a.test x.http")?
+        let again = App.start("/box")
+        assert again.saved.len() == 1 && again.saved[0].request.url == "a.test/x"
+        tell(mut s, .Delete)
+        assert s.saved.len() == 1
+        tell(mut s, .Delete)
+        assert s.saved.is_empty() && s.url == "" && !std.sys.Fs.exists("/box/Users all.http")?
+    }
+}
+
+test "changes are kept when another request is opened" {
+    provide { std.sys.MemFs } {
+        transfuse.save("/box", "b", transfuse.Request { url: "b.test" })?
+        transfuse.save("/box", "a", transfuse.Request { url: "a.test" })?
+        let s = App.start("/box")
+        tell(mut s, .Open(0))
+        assert s.url == "a.test"
+        tell(mut s, .Act { which: .Body, act: .Insert { text: "hi" }, pane: transfuse.Pane {} })
+        // The name is taken, so this one gets a number.
+        tell(mut s, .Name("B"))
+        tell(mut s, .Open(1))
+        assert transfuse.Request.from_file(std.sys.Fs.read_text("/box/B 2.http")?).body == "hi"
+        assert s.saved.len() == 2
+        tell(mut s, .New)
+        assert s.url == "" && s.open is .None
+    }
+}
+
+test "cancelling takes back a request that wasn't sent yet" {
+    provide { std.sys.MemFs } {
+        let s = App.start("/box")
+        tell(mut s, .Url("a.test"))
+        tell(mut s, .Send)
+        assert s.outbox is .Some(_)
+        tell(mut s, .Cancel)
+        assert s.outbox is .None && !s.sending
+    }
+}
+
+test "an import saves everything, keeps what is open and reports" {
+    provide { std.sys.MemFs } {
+        transfuse.save("/box", "m", transfuse.Request { url: "m.test" })?
+        std.sys.Fs.write("/shop.json", std.bytes.of_str(r#"{"item": [{"name": "a", "request": "a.test"}, {"name": "M", "request": "{{x}}"}]}"#))?
+        let s = App.start("/box")
+        tell(mut s, .Open(0))
+        s.import_file("/shop.json")
+        assert s.saved.len() == 3 && s.saved[2].name == "m" && s.open == .Some(2) && s.url == "m.test"
+        assert transfuse.Request.from_file(std.sys.Fs.read_text("/box/M 2.http")?).url == "{{x}}"
+        assert s.reply.text == "Imported 2 requests.\n\nTo check:\n- M: {{x}} isn't in the file, so fill it in by hand\n"
+        s.import_file("/box/m.http")
+        assert s.saved.len() == 3 && s.reply.text.starts_with("This isn't a Postman collection.")
+        tell(mut s, .Open(0))
+        assert !s.imported
+    }
+}

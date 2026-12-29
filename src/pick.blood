@@ -1,0 +1,44 @@
+/// Asking for a file with the system's own dialog.
+/// Another program shows it, so this window goes on working in the meantime.
+namespace transfuse
+
+pub linear struct Picker { child: std.sys.IoChild, out: std.bytes.Bytes }
+
+priv const MAC_DIALOG: str = "POSIX path of (choose file with prompt \"Import a Postman collection\" of type {\"public.json\"})"
+priv const WINDOWS_DIALOG: str = r#"[Console]::OutputEncoding = [Text.Encoding]::UTF8; Add-Type -AssemblyName System.Windows.Forms; $d = New-Object Windows.Forms.OpenFileDialog -Property @{ Title = 'Import a Postman collection'; Filter = 'Postman collections|*.json' }; $top = New-Object Windows.Forms.Form -Property @{ TopMost = $true }; if ($d.ShowDialog($top) -eq 'OK') { $d.FileName }"#
+
+pub fn Picker.open() -> Picker needs { std.sys.Process } fails { std.sys.IoError } {
+    let words: Vec<str> = match std.os.target() {
+        .MacOs => ["/usr/bin/osascript", "-e", MAC_DIALOG]
+        .Windows => ["C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", "-NoProfile", "-STA", "-Command", WINDOWS_DIALOG]
+        // GNOME and most other desktops come with this one.
+        _ => ["zenity", "--file-selection", "--title=Import a Postman collection", "--file-filter=*.json"]
+    }
+    let child = std.sys.spawn_io(std.sys.argv_command(words), std.sys.SpawnOptions {
+        stdin: .Null, stdout: .Capture, stderr: .Null, own_group: true, reset_sigpipe: true
+    })?
+    Picker { child: move child, out: std.bytes.Bytes.new() }
+}
+
+/// Says whether the dialog is closed.
+pub fn Picker.pump(mut p: Picker) -> bool {
+    while true {
+        let n: Option<u64> = try p.child.read_stdout_within(mut p.out, 0)
+        let .Some(n) = n else { return false }
+        if n == 0 { return true }
+    }
+    true
+}
+
+pub fn Picker.drop(move p: Picker) needs { std.sys.Process } {
+    let Picker { child, .. } = move p
+    std.sys.IoChild.abort(move child)
+}
+
+/// The file's path, or nothing if the user changed their mind.
+pub fn Picker.finish(move p: Picker) -> Option<str> needs { std.sys.Process } {
+    let Picker { child, out } = move p
+    let _: Option<std.sys.Exit> = try std.sys.IoChild.close_exit(move child)
+    let path = std.text.from_utf8_lossy(out).trim().clone()
+    if path.is_empty() { .None } else { .Some(path) }
+}

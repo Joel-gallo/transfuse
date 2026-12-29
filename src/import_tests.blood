@@ -1,0 +1,52 @@
+namespace transfuse
+
+priv const SHOP: str = r#"{
+  "info": {"name": "Shop", "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},
+  "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{token}}", "type": "string"}]},
+  "variable": [{"key": "base", "value": "https://{{host}}/v1"}, {"key": "host", "value": "shop.test"}, {"key": "token", "value": "t1"}],
+  "event": [{"listen": "test", "script": {"exec": [""]}}],
+  "item": [
+    {"name": "Users", "item": [
+      {"name": "Get/one", "event": [{"listen": "test", "script": {"exec": ["pm.test()"]}}],
+       "request": {"method": "GET", "header": [{"key": "A", "value": "b"}, {"key": "Off", "value": "1", "disabled": true}],
+        "url": {"raw": "{{base}}/users/:id?x={{x}}", "variable": [{"key": "id", "value": "7"}]}}},
+      {"name": "Add", "request": {"method": "POST", "header": [], "auth": {"type": "noauth"},
+        "body": {"mode": "raw", "raw": "{\"a\": {\"b\": 1}}", "options": {"raw": {"language": "json"}}}, "url": {"raw": "{{base}}/users"}}}
+    ]},
+    {"name": "Form", "request": {"method": "POST", "auth": {"type": "basic", "basic": [{"key": "password", "value": "p"}, {"key": "username", "value": "u"}]},
+      "body": {"mode": "urlencoded", "urlencoded": [{"key": "a b", "value": "é&"}, {"key": "n", "value": "1", "disabled": true}, {"key": "c", "value": "2"}]}, "url": "a.test"}},
+    {"name": "Form", "request": {"method": "POST", "auth": {"type": "apikey", "apikey": [{"key": "in", "value": "query"}, {"key": "key", "value": "k"}, {"key": "value", "value": "v v"}]},
+      "body": {"mode": "formdata", "formdata": []}, "url": "a.test"}},
+    {"name": "Graph", "request": {"method": "POST", "auth": {"type": "oauth2"}, "body": {"mode": "graphql", "graphql": {"query": "{ a(b: \"c\") }", "variables": ""}}, "url": "a.test"}},
+    {"name": "Short", "request": "b.test"}
+  ]
+}"#
+
+test "a Postman collection becomes saved requests" {
+    let .Some(got) = import_postman(SHOP) else { assert false; return }
+    let r = got.list
+    assert r.len() == 6
+    assert r[0].name == "Users - Get one"
+    assert r[0].request.url == "https://shop.test/v1/users/7?x={{x}}"
+    assert r[0].request.headers == "A: b\n# Off: 1\nAuthorization: Bearer t1"
+    assert r[1].request == Request { method: "POST", url: "https://shop.test/v1/users", headers: "Content-Type: application/json", body: "{\"a\": {\"b\": 1}}" }
+    assert r[2].request.headers == "Authorization: Basic dTpw\nContent-Type: application/x-www-form-urlencoded"
+    assert r[2].request.body == "a%20b=%C3%A9%26&c=2"
+    assert r[3].name == "Form 2" && r[3].request.url == "a.test?k=v%20v"
+    assert r[4].request.body == "{\"query\": \"{ a(b: \\\"c\\\") }\", \"variables\": {}}"
+    assert r[5].request == Request { url: "b.test" }
+    assert std.text.join(got.notes, "\n") == "Users - Get/one: scripts were left out\nUsers - Get/one: {{x}} isn't in the file, so fill it in by hand\nForm: the form body was left out\nGraph: oauth2 sign-in isn't supported"
+}
+
+test "the older format and odd files" {
+    let old = r#"{"item": [{"name": "", "request": {"url": "a.test", "header": "A: b", "auth": {"type": "basic", "basic": {"username": "u", "password": "p"}}, "body": null}}]}"#
+    let .Some(got) = import_postman(old) else { assert false; return }
+    assert got.list[0].request.headers == "A: b\nAuthorization: Basic dTpw" && got.notes.is_empty()
+    assert import_postman("nope") is .None
+    assert import_postman("{\"item\": 3}") is .None
+    assert import_postman("[1]") is .None
+    assert import_postman(r#"{"item": [{}, 4, {"name": "x", "request": null}, {"request": {"url": {}, "header": [null]}}]}"#) is .Some(_)
+    // A variable that names itself must not go on for ever.
+    let loop_ = r#"{"variable": [{"key": "a", "value": "{{a}}{{a}}"}], "item": [{"name": "x", "request": "{{a}}"}]}"#
+    assert import_postman(loop_) is .Some(_)
+}

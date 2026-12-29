@@ -1,0 +1,339 @@
+/// Draws the window.
+namespace transfuse.app
+
+const SIDE_W: f32 = 232.0
+/// A Mac window's own buttons sit in the top left corner.
+const SIDE_TOP: f32 = if transfuse.MAC { 40.0 } else { 12.0 }
+const TOP_H: f32 = 96.0
+const BAR_H: f32 = 40.0
+
+priv fn rgb(c: u32) -> ui.Color { ui.Color.from_rgb(c, 1.0) }
+
+priv const INK: u32 = 0xe8e6e3
+priv const QUIET: u32 = 0x8a8784
+priv const FAINT: u32 = 0x55524f
+priv const BACK: u32 = 0x141312
+priv const PANEL: u32 = 0x1b1a19
+priv const EDGE: u32 = 0x2b2928
+priv const RED: u32 = 0xd92d3a
+
+fn url_id() -> ui.Id { ui.key("root").child("main").child("top").child("ask").child("url") }
+
+priv fn code_font(face: u8) -> ui.Font { ui.Font.sized(12.5, face) }
+
+priv fn method_ink(m: str) -> u32 {
+    match m {
+        "GET" => 0x6fcf97
+        "POST" => 0xf2b84b
+        "PUT" => 0x6ea8fe
+        "PATCH" => 0xc39bf5
+        "DELETE" => 0xf2707a
+        _ => 0x9a9794
+    }
+}
+
+priv fn tone_ink(t: syntax.Tone) -> u32 {
+    match t {
+        .Property => 0x8ec3f5
+        .StringLit => 0xa5d6a0
+        .Number => 0xf2b880
+        .Keyword | .Constant => 0xd7a6f2
+        .Comment => FAINT
+        .Punctuation | .Operator => 0x8a8784
+        _ => INK
+    }
+}
+
+fn draw(s: App, mut v: ui.View<Msg>) {
+    let size = v.vp()
+    let main_w = size.w - SIDE_W
+    let half = std.f32.round(main_w * 0.42)
+    let tall = size.h - TOP_H - BAR_H
+    let root = v.style(ui.Style { bg: .Some(rgb(BACK)) })
+    v.row("root", ui.Box { h: .Fill, style: root }) { mut v =>
+        side(s, mut v)
+        v.col("main", ui.Box { w: .Fixed(main_w), h: .Fill }) { mut v =>
+            top(s, mut v)
+            v.row("panes", ui.Box { h: .Fill }) { mut v =>
+                v.col("ask", ui.Box { w: .Fixed(half), h: .Fill }) { mut v =>
+                    v.row("bar", bar_box(mut v)) { mut v =>
+                        tab(mut v, "headers", "Headers", .Headers, s.ask)
+                        tab(mut v, "body", "Body", .Body, s.ask)
+                    }
+                    pane(mut v, "code", s.code(s.ask), s.ask, half, tall, s.code_face)
+                }
+                let line = v.style(ui.Style { bg: .Some(rgb(EDGE)) })
+                v.rect("edge", ui.Box { w: .Fixed(1.0), h: .Fill, style: line })
+                v.col("answer", ui.Box { w: .Fixed(main_w - half - 1.0), h: .Fill }) { mut v =>
+                    v.row("bar", bar_box(mut v)) { mut v =>
+                        tab(mut v, "reply", "Reply", .Reply, s.answer)
+                        tab(mut v, "head", "Headers", .ReplyHead, s.answer)
+                        v.space()
+                        outcome(s, mut v)
+                    }
+                    answer(s, mut v, main_w - half - 1.0, tall)
+                }
+            }
+        }
+    }
+    let cmd = ui.Mods { cmd: true }
+    v.key(.Enter, cmd, .Send)
+    v.key(.Char { ch: 'n' }, cmd, .New)
+    v.key(.Char { ch: 's' }, cmd, .Save)
+    v.key(.Escape, ui.Mods {}, .Cancel)
+}
+
+priv fn bar_box(mut v: ui.View<Msg>) -> ui.Box {
+    let st = v.style(ui.Style { bg: .Some(rgb(PANEL)), pad: ui.Insets.xy(10.0, 0.0) })
+    ui.Box { h: .Fixed(BAR_H), gap: 4.0, align: .Center, style: st }
+}
+
+priv fn side(s: App, mut v: ui.View<Msg>) {
+    let st = v.style(ui.Style { bg: .Some(rgb(PANEL)), pad: ui.Insets { left: 12.0, top: SIDE_TOP, right: 12.0, bottom: 12.0 } })
+    v.col("side", ui.Box { w: .Fixed(SIDE_W), h: .Fill, gap: 10.0, style: st }) { mut v =>
+        v.row("make", ui.Box { gap: 8.0 }) { mut v =>
+            ui.kit.button(mut v, "new", "New request", ui.kit.ButtonStyle { fill: true }, .Dark, .New)
+            ui.kit.button(mut v, "import", "Import", ui.kit.ButtonStyle {}, .Dark, .Import)
+        }
+        v.scroll("list", ui.Box { h: .Fill, gap: 1.0 }) { mut v =>
+            for i in 0..s.saved.len() { saved_row(s, mut v, i) }
+        }
+        if s.saved.is_empty() {
+            let hint = v.style(ui.Style { color: .Some(rgb(QUIET)), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
+            v.text("hint", "Requests you send are kept here, as files in ~/Transfuse.", hint)
+        }
+    }
+}
+
+priv fn saved_row(s: App, mut v: ui.View<Msg>, i: u64) {
+    let on = s.open is .Some(o) && o == i
+    let method = s.saved[i].request.method
+    let bg = if on { rgb(EDGE) } else { ui.Color.clear() }
+    let st = v.style(ui.Style { bg: .Some(bg), hover_bg: .Some(rgb(EDGE)), radius: 5.0, pad: ui.Insets.xy(8.0, 0.0) })
+    v.row_ix(i, ui.Box { h: .Fixed(28.0), gap: 8.0, align: .Center, style: st }) { mut v =>
+        v.on_click(.Open(i))
+        let tag = v.style(ui.Style { color: .Some(rgb(method_ink(method))), font: ui.Font.sized(10.0, ui.FACE_MONO) })
+        v.text_box("method", if method.len() > 5 { method[0..3].clone() } else { method.clone() }, .Fixed(34.0), .Hug, tag)
+        let ink = if on { INK } else { 0xbdbab7 }
+        let label = v.style(ui.Style { color: .Some(rgb(ink)), font: ui.Font.sized(12.5, ui.FACE_REGULAR) })
+        v.text_box("name", s.saved[i].name, .Fill, .Fixed(17.0), label)
+    }
+}
+
+priv fn top(s: App, mut v: ui.View<Msg>) {
+    let st = v.style(ui.Style { pad: ui.Insets.xy(14.0, 10.0) })
+    v.col("top", ui.Box { h: .Fixed(TOP_H), gap: 8.0, style: st }) { mut v =>
+        v.row("title", ui.Box { h: .Fixed(30.0), gap: 10.0, align: .Center }) { mut v =>
+            let plain = v.style(ui.Style { font: ui.Font.sized(14.0, ui.FACE_SEMIBOLD), color: .Some(rgb(if s.name.is_empty() { FAINT } else { INK })), caret_ink: .Some(rgb(INK)), bg: .Some(ui.Color.clear()) })
+            let spec = ui.FieldSpec { h: .Fixed(28.0), style: plain }
+            v.field("name", "Untitled request", s.name, spec, { move t => Msg.Name(move t) })
+            if !s.trouble.is_empty() {
+                let bad = v.style(ui.Style { color: .Some(rgb(0xf2707a)), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
+                v.text("trouble", s.trouble, bad)
+            }
+            if s.open is .Some(_) {
+                let look = ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }
+                ui.kit.button(mut v, "delete", if s.sure { "Click again to delete" } else { "Delete" }, look, .Dark, .Delete)
+            }
+        }
+        v.row("ask", ui.Box { h: .Fixed(36.0), gap: 8.0, align: .Center }) { mut v =>
+            v.col("pick", ui.Box { w: .Fixed(112.0) }) { mut v =>
+                ui.kit.select(mut v, "method", "", transfuse.METHODS, .Some(s.method), s.menu, .Dark, .Menu, { i => Msg.Method(i) })
+            }
+            let field = v.style(ui.Style {
+                font: ui.Font.sized(13.0, ui.FACE_MONO), bg: .Some(rgb(PANEL))
+                color: .Some(rgb(if s.url.is_empty() { FAINT } else { INK })), caret_ink: .Some(rgb(INK))
+                border: .Some(rgb(EDGE)), border_w: 1.0, radius: 6.0
+            })
+            v.field("url", "api.example.com/users", s.url, ui.FieldSpec { style: field }, { move t => Msg.Url(move t) })
+            v.on_key(.Enter, ui.Mods {}, .Send)
+            v.col("go", ui.Box { w: .Fixed(84.0) }) { mut v =>
+                if s.sending {
+                    ui.kit.button(mut v, "cancel", "Cancel", ui.kit.ButtonStyle { fill: true }, .Dark, .Cancel)
+                } else {
+                    ui.kit.button(mut v, "send", "Send", ui.kit.ButtonStyle { kind: .Primary, fill: true }, .Dark, .Send)
+                }
+            }
+        }
+    }
+}
+
+priv fn tab(mut v: ui.View<Msg>, key: str, label: str, which: Which, now: Which) {
+    let on = which == now
+    let st = v.style(ui.Style {
+        color: .Some(rgb(if on { INK } else { QUIET })), bg: .Some(rgb(if on { EDGE } else { PANEL }))
+        hover_bg: .Some(rgb(EDGE)), radius: 5.0, pad: ui.Insets.xy(10.0, 5.0), font: ui.Font.sized(12.0, ui.FACE_MEDIUM)
+    })
+    v.button_styled(key, label, st, .Tab(which))
+}
+
+priv fn outcome(s: App, mut v: ui.View<Msg>) {
+    if s.sending { return }
+    let .Some(r) = s.result else { return }
+    if r.status == 0 { return }
+    let ink = if r.status < 300 { 0x6fcf97 } else if r.status < 400 { 0x6ea8fe } else if r.status < 500 { 0xf2b84b } else { 0xf2707a }
+    let code = v.style(ui.Style { color: .Some(rgb(ink)), font: ui.Font.sized(12.5, ui.FACE_SEMIBOLD) })
+    let quiet = v.style(ui.Style { color: .Some(rgb(QUIET)), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
+    v.text("status", "${r.status} ${meaning(r.status)}", code)
+    v.text("facts", "${transfuse.time_text(r.micros)}   ${transfuse.size_text(r.bytes)}", quiet)
+    ui.kit.button(mut v, "copy", "Copy", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, .Dark, .CopyReply)
+}
+
+priv fn answer(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
+    let quiet = ui.Style { color: .Some(rgb(QUIET)), font: ui.Font.sized(13.0, ui.FACE_REGULAR), pad: ui.Insets.all(18.0) }
+    if s.sending {
+        v.text("wait", "Sending...", v.style(quiet))
+        return
+    }
+    if s.imported {
+        pane(mut v, "code", s.reply, .Reply, w, h, s.code_face)
+        return
+    }
+    let .Some(r) = s.result else {
+        v.text("none", "Press ${if transfuse.MAC { "Return in the address or Command-Return" } else { "Enter in the address or Ctrl-Enter" }} anywhere to send.", v.style(quiet))
+        return
+    }
+    if r.status == 0 {
+        v.text("error", r.error, v.style(ui.Style { color: .Some(rgb(0xf2707a)), ..quiet }))
+        return
+    }
+    pane(mut v, "code", s.code(s.answer), s.answer, w, h, s.code_face)
+}
+
+/// A pane of text. It draws only the rows and columns in view, so a long reply costs no more than a short one.
+priv fn pane(mut v: ui.View<Msg>, key: str, c: transfuse.Code, which: Which, w: f32, h: f32, face: u8) {
+    let mono = code_font(face)
+    let cw = v.measure_text("00000000000000000000", mono) / 20.0
+    if cw <= 0.0 { cw = 7.5 }
+    let size = transfuse.Pane { w, h, cw }
+    let count = c.starts.len()
+    let top = c.top - transfuse.PAD
+    let first = std.num.min(std.num.max(top / transfuse.LINE_H, 0.0).to_u64(), count - 1)
+    let end = std.num.min(first + (h / transfuse.LINE_H).to_u64() + 2, count)
+    let skip = (c.left / cw).to_u64()
+    let fit = ((w - transfuse.GUTTER) / cw).to_u64() + 1
+    let look = v.style(ui.Style { bg: .Some(rgb(BACK)), clip_children: true })
+    v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(h), style: look }) { mut v =>
+        let at = ui.ListAt {
+            first, end, anchor: first, top: first.to_f32() * transfuse.LINE_H - top, sticky: .None, count
+        }
+        v.list("rows", ui.Box.fill(), at) { mut v =>
+            let spans: Vec<syntax.Span> = []
+            for i in first..end { row(mut v, c, i, skip, fit, cw, mono, mut spans) }
+        }
+    }
+    v.on_input({ move e => input(move e, which, size, c.top, skip, c.pressed) })
+}
+
+/// Where a column starts in a pane that is scrolled by `skip` columns.
+priv fn x_of(col: u64, skip: u64, cw: f32) -> f32 {
+    transfuse.GUTTER + (std.num.max(col, skip) - skip).to_f32() * cw
+}
+
+priv fn row(mut v: ui.View<Msg>, c: transfuse.Code, i: u64, skip: u64, fit: u64, cw: f32, mono: ui.Font, mut spans: Vec<syntax.Span>) {
+    let (a, b) = c.line(i)
+    let (from_, to) = c.selection()
+    v.stack_ix(i, ui.Box { h: .Fixed(transfuse.LINE_H) }) { mut v =>
+        if from_ < to && from_ <= b && to > a {
+            let l = x_of(c.col_of(std.num.max(from_, a)), skip, cw)
+            // A selected line break shows as one more column.
+            let r = if to > b { x_of(c.col_of(b) + 1, skip, cw) } else { x_of(c.col_of(to), skip, cw) }
+            let st = v.style(ui.Style { bg: .Some(rgb(if c.focused { 0x4a2529 } else { 0x33302e })) })
+            v.row("marked", ui.Box { h: .Fill }) { mut v =>
+                v.spacer("s", .Fixed(l), .Fill)
+                v.rect("r", ui.Box { w: .Fixed(r - l), h: .Fill, style: st })
+            }
+        }
+        v.row("text", ui.Box { h: .Fill }) { mut v =>
+            let num = v.style(ui.Style { color: .Some(rgb(FAINT)), font: ui.Font { align: .Right, ..mono }, skip_text_measure: true })
+            v.text_box("n", "${i + 1}", .Fixed(transfuse.GUTTER - 14.0), .Fixed(transfuse.LINE_H), num)
+            v.spacer("s", .Fixed(14.0), .Fill)
+            c.color(i, mut spans)
+            let col: u64 = 0
+            for k in 0..spans.len() {
+                let sp = spans[k]
+                let (text, lead, wide) = c.piece(a + sp.start, a + sp.end, mut col, skip, fit)
+                if wide == 0 { continue }
+                if lead > 0 { v.spacer("lead", .Fixed(lead.to_f32() * cw), .Fill) }
+                let st = v.style(ui.Style { color: .Some(rgb(tone_ink(sp.tone))), font: mono, skip_text_measure: true })
+                v.text_box("$k", text, .Fixed(wide.to_f32() * cw), .Fixed(transfuse.LINE_H), st)
+            }
+        }
+        if c.focused && c.caret >= a && c.caret <= b {
+            let col = c.col_of(c.caret)
+            if col >= skip {
+                let st = v.style(ui.Style { bg: .Some(rgb(RED)) })
+                v.row("caret", ui.Box { h: .Fill }) { mut v =>
+                    v.spacer("s", .Fixed(x_of(col, skip, cw)), .Fill)
+                    v.rect("r", ui.Box { w: .Fixed(2.0), h: .Fill, style: st })
+                }
+            }
+        }
+    }
+}
+
+priv fn input(move e: ui.InputEvent, which: Which, p: transfuse.Pane, top: f32, skip: u64, pressed: bool) -> ui.Reply<Msg> {
+    let line = (e.y + top - transfuse.PAD) / transfuse.LINE_H
+    let col = std.num.max((e.x - transfuse.GUTTER) / p.cw, 0.0) + skip.to_f32()
+    let act: transfuse.Act = match e.kind {
+        .Down { button: .Left, clicks } => .Press { row: line, col, clicks, extend: e.mods.shift }
+        .Move => {
+            if !pressed { return .Pass }
+            .Drag { row: line, col }
+        }
+        .Up { button: .Left } | .Cancel => .Release
+        .Wheel { dx, dy, .. } => .Wheel { dx, dy }
+        .Text { text } => .Insert { text: text.clone() }
+        .Focus => .Focus { on: true }
+        .Blur => .Focus { on: false }
+        .Key { key, .. } => {
+            if !takes(key, e.mods, which) { return .Pass }
+            .Key { key, mods: e.mods }
+        }
+        _ => return .Pass
+    }
+    .Send(.Act { which, act: move act, pane: p })
+}
+
+/// Whether a pane wants this key, or leaves it to the window.
+priv fn takes(key: ui.KeyIn, mods: ui.Mods, which: Which) -> bool {
+    if mods.ctrl { return false }
+    let edits = which is .Headers || which is .Body
+    match key {
+        .Char { ch } => mods.cmd && (ch == 'a' || ch == 'c' || (edits && (ch == 'x' || ch == 'v' || ch == 'z' || ch == 'Z' || ch == 'y')))
+        .Enter => edits && !mods.cmd
+        .Tab => edits && !mods.shift
+        .Escape | .Insert | .F { .. } | .Hotkey { .. } => false
+        _ => true
+    }
+}
+
+priv fn meaning(status: i64) -> str {
+    match status {
+        200 => "OK"
+        201 => "Created"
+        202 => "Accepted"
+        204 => "No Content"
+        301 => "Moved Permanently"
+        302 => "Found"
+        303 => "See Other"
+        304 => "Not Modified"
+        307 => "Temporary Redirect"
+        308 => "Permanent Redirect"
+        400 => "Bad Request"
+        401 => "Unauthorized"
+        403 => "Forbidden"
+        404 => "Not Found"
+        405 => "Method Not Allowed"
+        409 => "Conflict"
+        415 => "Unsupported Media Type"
+        418 => "I'm a teapot"
+        422 => "Unprocessable Content"
+        429 => "Too Many Requests"
+        500 => "Internal Server Error"
+        502 => "Bad Gateway"
+        503 => "Service Unavailable"
+        504 => "Gateway Timeout"
+        _ => ""
+    }
+}

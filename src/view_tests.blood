@@ -1,0 +1,123 @@
+/// Drives the real window's drawing with pointer and key events, without a screen.
+namespace transfuse.app
+
+priv struct Rig { s: App, w: ui.Scene<Msg>, sh: ui.FakeShell }
+
+/// Holds the messages an event gives, to pass on once it is over.
+priv struct Said { app: App, msgs: Vec<Msg> = [] }
+
+priv fn rig() -> Rig needs { std.sys.Fs } {
+    let r = Rig { s: App.start("/box"), w: ui.Scene.open<Msg>(2048, 1180.0, 740.0), sh: ui.FakeShell {} }
+    r.w.prefer(.Instant)
+    r.frame()
+    r
+}
+
+priv fn Rig.frame(mut r: Rig) { let _ = r.w.step_with(r.s, mut r.sh, ui.OutlineText {}, draw) }
+
+priv fn Rig.does(mut r: Rig, ev: ui.Input) needs { std.sys.Fs } {
+    let said: Said = Said { app: std.mem.replace(mut r.s, App {}) }
+    r.w.input_with(mut said, ev, { a, mut v => draw(a.app, mut v) }, { mut a, move msg, move cmds =>
+        a.msgs.push(move msg)
+        move cmds
+    })
+    r.s = move said.app
+    for msg in move said.msgs { tell(mut r.s, move msg) }
+    r.w.invalidate()
+    r.frame()
+}
+
+priv fn Rig.click(mut r: Rig, x: f32, y: f32) needs { std.sys.Fs } {
+    r.does(.Move { x, y })
+    r.does(.Down { x, y })
+    r.does(.Up { x, y })
+}
+
+priv fn Rig.type_text(mut r: Rig, text: str) needs { std.sys.Fs } { r.does(.Commit { text: text.clone() }) }
+
+test "the mouse and the keyboard work every part of the window" {
+    provide { std.sys.MemFs } {
+        let r = rig()
+        r.click(600.0, 66.0)
+        r.type_text("a.test/x")
+        assert r.s.url == "a.test/x"
+
+        // Pick POST from the menu.
+        r.click(300.0, 66.0)
+        assert r.s.menu
+        r.does(.Activate { id: ui.key("root").child("main").child("top").child("ask").child("pick").child("method").child("menu").index(1).child("item") })
+        assert !r.s.menu && r.s.request().method == "POST"
+        r.click(300.0, 66.0)
+        assert r.s.menu
+        r.does(.Key { key: .Escape })
+        assert !r.s.menu
+
+        // Type two headers and a body.
+        r.click(400.0, 400.0)
+        r.type_text("X-Token: abc")
+        r.does(.Key { key: .Enter })
+        r.type_text("Accept: a/b")
+        assert r.s.headers.text == "X-Token: abc\nAccept: a/b"
+        r.click(340.0, 116.0)
+        assert r.s.ask is .Body
+        r.click(400.0, 400.0)
+        r.type_text("[1]")
+        assert r.s.body.text == "[1]" && r.s.headers.text.len() == 24
+
+        // Command-Return sends from inside an editor and adds nothing to it.
+        r.does(.Key { key: .Enter, mods: ui.Mods { cmd: true } })
+        assert r.s.sending && r.s.body.text == "[1]"
+        r.click(1123.0, 66.0)
+        assert !r.s.sending
+        r.click(1123.0, 66.0)
+        assert r.s.sending
+        r.s.arrived(sample())
+        r.w.invalidate()
+        r.frame()
+
+        // Drag over the reply's first two lines and copy them.
+        r.does(.Down { x: 680.0, y: 150.0 })
+        r.does(.Move { x: 1170.0, y: 168.0 })
+        r.does(.Up { x: 1170.0, y: 168.0 })
+        r.does(.Move { x: 700.0, y: 300.0 })
+        assert r.s.reply.selected() == "{\n  \"a\": 1"
+        r.does(.Key { key: .Char { ch: 'c' }, mods: ui.Mods { cmd: true } })
+        assert r.s.copied == .Some("{\n  \"a\": 1")
+
+        // Pasting goes to the pane that asked.
+        r.click(400.0, 400.0)
+        r.does(.Key { key: .Char { ch: 'v' }, mods: ui.Mods { cmd: true } })
+        let cmds = ui.Cmds.new<Msg>()
+        r.s.paste("\r\nok", mut cmds)
+        assert r.s.body.text == "[1]\nok"
+
+        // Open a saved request, then delete it with two clicks.
+        r.click(70.0, SIDE_TOP + 16.0)
+        assert r.s.url == "" && r.s.saved.len() == 1
+        r.click(116.0, SIDE_TOP + 56.0)
+        assert r.s.url == "a.test/x" && r.s.body.text == "[1]\nok"
+        r.click(1135.0, 26.0)
+        assert r.s.sure
+        r.click(1100.0, 26.0)
+        assert r.s.saved.is_empty()
+    }
+}
+
+test "a long reply draws only what is in view, and scrolls" {
+    provide { std.sys.MemFs } {
+        let r = rig()
+        let long = "["
+        for i in 0..20000u64 { long.push("{\"id\":$i,\"é\":\"日本\"},") }
+        long.push("0]")
+        r.s.arrived(transfuse.Reply { status: 200, body: std.bytes.of_str(long) })
+        r.w.invalidate()
+        r.frame()
+        assert r.s.reply.starts.len() == 80003
+        assert r.w.slab.v.decl.len() < 1000
+        r.does(.Wheel { x: 900.0, y: 400.0, dy: 500.0, precise: true })
+        assert r.s.reply.top == 500.0
+        r.does(.Wheel { x: 900.0, y: 400.0, dy: 99999999.0, precise: true })
+        r.does(.Down { x: 900.0, y: 730.0 })
+        assert r.s.reply.row_of(r.s.reply.caret) == 80002
+    }
+}

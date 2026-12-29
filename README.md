@@ -1,0 +1,123 @@
+# Transfuse
+
+A 1.7 MB API client for Mac, Windows and Linux. It imports your Postman collections and needs no account. Written in [Blood](https://blood-lang.org).
+
+[![Watch the 21-second film](docs/film.jpg)](docs/film.mp4)
+
+[Watch the 21-second film](docs/film.mp4)
+
+## Download
+
+Get it from [Releases](https://github.com/s-kris/transfuse/releases).
+
+- **Mac:** Apple silicon, macOS 15 or later. Apple hasn't checked this app, so your Mac blocks it the first time. Try to open it once, then go to System Settings, Privacy & Security, and choose Open Anyway.
+- **Windows (beta):** Windows 10 or 11, x64. The app isn't signed. If Windows stops it, choose More info, then Run anyway.
+- **Linux (beta):** x64. See [what it needs](#windows-and-linux).
+
+Transfuse is free for personal use, non-profits and small companies. [Larger companies need a paid license](#license).
+
+![The window, showing a reply from the GitHub API](docs/mac.png)
+
+## What it does
+
+1. Sends a request with a method, an address, headers and a body.
+2. Shows the reply with its status, time and size. JSON is laid out and coloured.
+3. Keeps every request you send as a `.http` file in `~/Transfuse`. There is no account.
+4. Imports Postman collections, in the v2.0 and v2.1 formats.
+
+On Windows and Linux, press Ctrl instead of Command.
+
+| Keys | Does |
+|---|---|
+| Return in the address, or Command-Return anywhere | Sends |
+| Command-N | Starts a new request |
+| Command-S | Saves now. Changes to a saved request are also saved by themselves. |
+| Escape | Cancels the request |
+
+## Size and memory
+
+Transfuse 0.1.0 and Postman 12.42.3, on the same machine for each system, on 29 December 2026.
+
+| | Transfuse | Postman |
+|---|---|---|
+| **Mac**, installed | 1.7 MB | 479 MB |
+| **Mac**, memory when idle | 59 MB | about 400 MB |
+| **Windows**, installed | 1.8 MB | 583 MB |
+| **Windows**, memory when idle | 82 MB | 361 MB |
+| **Linux**, installed | 9.3 MB | 580 MB |
+| **Linux**, memory when idle | 162 MB | 556 MB |
+
+- Postman was on its first screen, before any request. It also does far more than Transfuse, and that is part of the difference.
+- Most of Transfuse's memory is the window's own pixels, so a larger window uses more.
+- The Mac is a real one with a Retina screen. Windows and Linux ran on GitHub's machines, which have no graphics card and draw in software. Both apps use more memory that way.
+- On Linux, 7.7 MB of the app is `wgpu-native`, the graphics library that Blood's windows need there.
+- Memory is the "Footprint" on the Mac, the private working set on Windows and the proportional set size on Linux.
+
+## Windows and Linux
+
+![Transfuse on Windows](docs/windows.png)
+
+![Transfuse on Linux](docs/linux.png)
+
+- **Windows** needs Windows 10 or 11 on x64, which come with curl. The app isn't signed, so Windows warns about it.
+- **Linux** needs x64, `curl`, a Vulkan driver, FreeType, HarfBuzz and Fontconfig. Import also needs `zenity`. Chinese, Japanese and Korean text needs the Noto Sans Mono CJK font, and still shows as boxes in request names and addresses.
+- The Platforms workflow on GitHub uses the app on both like a person would. It sends requests, pastes a body, copies a reply, imports a collection through the system's file dialog and checks that closing the window saves. It has not been tried on other Windows or Linux computers.
+
+## Import from Postman
+
+1. In Postman, open the menu beside a collection, choose Export and save the JSON file.
+2. In Transfuse, click Import and pick that file.
+
+Each request becomes a saved request. Its folder becomes part of its name, such as `Users - Get one`. Variables from the collection are filled in, and bearer, basic and API key sign-ins become headers. Headers that were switched off are kept as lines that start with `#`, which aren't sent.
+
+Scripts, form uploads, other kinds of sign-in and Postman environments don't come across. The app lists the requests that need a look.
+
+## Good to know
+
+- Files in `~/Transfuse` are plain text. A token in a header is stored as you typed it.
+- An address without `http://` or `https://` uses `https`, or `http` for this Mac.
+- A body without a `Content-Type` header is sent as JSON if it starts with `{` or `[`, and as plain text otherwise.
+- Redirects are followed for GET, HEAD and POST. Other methods show the redirect.
+- A reply can be up to 256 MB. Replies that aren't text aren't shown.
+- A request body can be up to 9 MB.
+- It has no OAuth, file uploads, sharing, sync, test scripts or environments.
+
+## How it is made
+
+All of the app's own code is Blood. It relies on two things that are not:
+
+- The system's `curl` program sends the requests. Blood's own TLS is early and unaudited, so it isn't used. The address, headers and body go to curl through a pipe, so they don't show in the list of running programs.
+- Blood's `ui` package draws the window. Its lowest layer is Objective-C on the Mac and C on Windows and Linux.
+
+## Build and test
+
+You need Blood 0.0.25 and a Clang newer than Apple's version 16 ([anomalyco/blood#1926](https://github.com/anomalyco/blood/issues/1926)). Put it in `.toolchain/` or set `BLOOD_CC`.
+
+```sh
+tools/bundle.sh   # makes build/Transfuse.app
+blood test
+```
+
+The live tests send real requests to a small server:
+
+```sh
+python3 tests/server.py &
+TRANSFUSE_LIVE=1 blood test
+```
+
+To build for Windows and Linux, run the Platforms workflow on GitHub and download its files.
+
+## License
+
+Transfuse is under the [Big Time Public License 2.0.2](LICENSE.md). In short:
+
+- **Free:** personal and other noncommercial use, charities, schools, governments, and companies with fewer than 20 people, less than $1 million in yearly revenue and less than $1 million of investment. The license has the exact terms.
+- **Paid:** any larger company, for use in its work. To ask for a license, [open an issue](https://github.com/s-kris/transfuse/issues/new?title=Commercial%20license) with a way to reach you.
+
+You can read, change and share the code under the same terms. This isn't an open source license, because it limits use by larger companies.
+
+If you want to send a change, please open an issue first. By sending code, you agree that Sai Krishna may license it to others, also for money.
+
+## Notices
+
+The downloads contain other people's work, listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). Transfuse isn't connected to Postman or to the makers of Blood. Postman is a trademark of Postman, Inc.

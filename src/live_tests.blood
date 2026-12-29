@@ -1,0 +1,42 @@
+/// Sends real requests to `tests/server.py`. Start it and set `TRANSFUSE_LIVE=1` to run this.
+namespace transfuse
+
+priv const AT: str = "http://127.0.0.1:8765"
+
+priv fn send(r: Request) -> Reply needs { std.sys.Process } fails { std.sys.IoError } {
+    let w = Wire.start(r)?
+    while !w.pump() {}
+    Wire.finish(move w)
+}
+
+test "real requests and replies" {
+    provide { std.sys.SystemEnv, std.sys.SystemProcess } {
+        if std.sys.Env.var("TRANSFUSE_LIVE") is .None { return }
+        let r = send(Request { url: "$AT/a?x=[1]", headers: "X-A: é \"q\"" })?
+        assert r.error == "" && r.status == 200 && r.micros > 0
+        assert r.header("content-type") == "application/json"
+        let .Some((text, _)) = r.readable() else { assert false; return }
+        assert text.starts_with("{\n  \"method\": \"GET\",\n  \"path\": \"/a?x=[1]\",")
+
+        let body = "{\"a\": \"日本 \\\\ \\\"\",\n\t\"b\": 1}\r\n"
+        for method in ["POST", "PUT", "PATCH", "DELETE"] {
+            let r = send(Request { method: method.clone(), url: "$AT/x", body: body.clone() })?
+            let got = std.json.decode_value_bytes(r.body, 9)?
+            assert text_of(got, "method") == method && text_of(got, "body") == body
+        }
+        let head = send(Request { method: "HEAD", url: "$AT/x" })?
+        assert head.status == 200 && head.body.is_empty() && head.header("content-type") == "application/json"
+
+        let moved = send(Request { url: "$AT/moved" })?
+        assert moved.status == 200 && moved.head.contains(" 200 ") && !moved.head.contains(" 302 ")
+        assert send(Request { method: "PUT", url: "$AT/moved" })?.status == 302
+        assert send(Request { url: "$AT/teapot" })?.status == 418
+        assert send(Request { url: "$AT/gzip" })?.body[0] == 123
+        let bytes = send(Request { url: "$AT/binary" })?.body
+        assert bytes.len() == 256 && bytes[10] == 10 && bytes[13] == 13 && bytes[255] == 255
+        assert send(Request { url: "$AT/big" })?.body.len() == 3_900_003
+
+        let w = Wire.start(Request { url: "$AT/a" })?
+        Wire.drop(move w)
+    }
+}

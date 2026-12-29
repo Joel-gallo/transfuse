@@ -1,0 +1,406 @@
+/// What the window holds and what happens in it. `src/view.blood` draws it.
+namespace transfuse.app
+
+@derive(Copy, Eq)
+pub enum Which { Headers, Body, Reply, ReplyHead }
+
+pub enum Msg {
+    Start
+    New
+    Open(u64)
+    Delete
+    Name(str)
+    Menu
+    Method(u64)
+    Url(str)
+    Tab(Which)
+    Act { which: Which, act: transfuse.Act, pane: transfuse.Pane }
+    Send
+    Cancel
+    CopyReply
+    Save
+    Autosave
+    Import
+    Quit
+}
+
+/// What the reply's status line shows.
+pub struct Result { status: i64, micros: i64, bytes: u64, error: str }
+
+pub struct App {
+    /// The font of the headers, the body and the reply.
+    code_face: u8 = ui.FACE_MONO
+    folder: str = ""
+    saved: Vec<transfuse.Saved> = []
+    open: Option<u64> = .None
+    name: str = ""
+    method: u64 = 0
+    url: str = ""
+    headers: transfuse.Code = transfuse.Code { lang: "headers" }
+    body: transfuse.Code = transfuse.Code { lang: "json" }
+    ask: Which = .Headers
+    menu: bool = false
+    sending: bool = false
+    /// The request to send next. `main` takes it from here.
+    outbox: Option<transfuse.Request> = .None
+    result: Option<Result> = .None
+    reply: transfuse.Code = transfuse.Code { editable: false }
+    reply_head: transfuse.Code = transfuse.Code { lang: "headers", editable: false }
+    answer: Which = .Reply
+    /// Something was typed since the last save, and a save is on its way.
+    dirty: bool = false
+    saving: bool = false
+    sure: bool = false
+    trouble: str = ""
+    /// Text on its way to the clipboard, and the pane that wants what is on it.
+    copied: Option<str> = .None
+    pasting: Option<Which> = .None
+    /// The user wants to pick a file to import.
+    choosing: bool = false
+    /// The reply pane shows what an import did.
+    imported: bool = false
+}
+
+pub fn App.start(folder: str) -> App needs { std.sys.Fs } {
+    let s = App { folder: folder.clone() }
+    match try transfuse.load(folder) {
+        .Ok(list) => s.saved = move list
+        .Err(_) => s.trouble = "Could not read $folder"
+    }
+    s
+}
+
+pub fn App.request(s: App) -> transfuse.Request {
+    transfuse.Request {
+        method: transfuse.METHODS[s.method].clone()
+        url: s.url.clone()
+        headers: s.headers.text.clone()
+        body: s.body.text.clone()
+    }
+}
+
+pub fn App.code(s: App, which: Which) -> view transfuse.Code {
+    match which {
+        .Headers => s.headers
+        .Body => s.body
+        .Reply => s.reply
+        .ReplyHead => s.reply_head
+    }
+}
+
+priv fn App.clear_reply(mut s: App) {
+    s.result = .None
+    s.imported = false
+    s.reply = transfuse.Code { editable: false }
+    s.reply_head = transfuse.Code { lang: "headers", editable: false }
+}
+
+priv fn App.show(mut s: App, r: transfuse.Request) {
+    s.method = 0
+    for i in 0..transfuse.METHODS.len() { if transfuse.METHODS[i] == r.method { s.method = i } }
+    s.url = r.url.clone()
+    s.headers = transfuse.Code.of(r.headers, "headers", true)
+    s.body = transfuse.Code.of(r.body, "json", true)
+    s.ask = if r.body.is_empty() { .Headers } else { .Body }
+    s.clear_reply()
+    s.sure = false
+    s.dirty = false
+}
+
+/// Notes that something was typed. A saved request is written shortly after.
+priv fn App.edited(mut s: App, mut cmds: ui.Cmds<Msg>) {
+    s.dirty = true
+    if !s.saving { cmds.after(std.time.millis(1000), .Autosave) }
+    s.saving = true
+}
+
+/// Writes the open request. A new one gets its file here, once it has an address.
+priv fn App.store(mut s: App) needs { std.sys.Fs } {
+    if !s.dirty || s.url.trim().is_empty() { return }
+    let r = s.request()
+    let want = transfuse.file_name(s.name)
+    let old = if s.open is .Some(i) { s.saved[i].name.clone() } else { "" }
+    if want.is_empty() { want = if old.is_empty() { r.title() } else { old.clone() } }
+    if want.is_empty() { want = "Request" }
+    let name = transfuse.free_name(s.saved, want, s.open)
+    if (try transfuse.save(s.folder, name, r)) is .Err(_) {
+        s.trouble = "Could not save to ${s.folder}"
+        return
+    }
+    // Two names that differ only in case are one file.
+    if !old.is_empty() && !transfuse.same_name(old, name) { let _ = try std.sys.Fs.remove(transfuse.path_of(s.folder, old)) }
+    s.trouble = ""
+    s.dirty = false
+    if s.name.trim().is_empty() { s.name = name.clone() }
+    let item = transfuse.Saved { name: name.clone(), request: move r }
+    if s.open is .Some(i) { s.saved[i] = move item } else { s.saved.push(move item) }
+    transfuse.order(mut s.saved)
+    for i in 0..s.saved.len() { if s.saved[i].name == name { s.open = .Some(i) } }
+}
+
+priv fn App.stop(mut s: App) {
+    s.sending = false
+    s.outbox = .None
+}
+
+/// Saves what is open before something else takes its place. Says whether that worked.
+priv fn App.leave(mut s: App) -> bool needs { std.sys.Fs } {
+    s.store()
+    if s.dirty && !s.trouble.is_empty() { return false }
+    s.stop()
+    true
+}
+
+pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys.Fs } {
+    let listed = s.menu
+    // Doing anything else closes the menu.
+    if !(msg is .Autosave || msg is .Start) { s.menu = false }
+    match move msg {
+        .Start => cmds.focus(url_id())
+        .New => {
+            if !s.leave() { return }
+            s.show(transfuse.Request {})
+            s.open = .None
+            s.name = ""
+            cmds.focus(url_id())
+        }
+        .Open(i) => {
+            // Saving can change the order of the list, so find the request again by its name.
+            let name = s.saved[i].name.clone()
+            if !s.leave() { return }
+            for k in 0..s.saved.len() {
+                if s.saved[k].name != name { continue }
+                let r = s.saved[k].request.clone()
+                s.name = name
+                s.open = .Some(k)
+                s.show(r)
+                break
+            }
+        }
+        .Delete => {
+            if !s.sure { s.sure = true; return }
+            s.stop()
+            if s.open is .Some(i) {
+                if (try std.sys.Fs.remove(transfuse.path_of(s.folder, s.saved[i].name))) is .Err(_) {
+                    s.trouble = "Could not delete ${s.saved[i].name}"
+                    return
+                }
+                let _ = try s.saved.remove(i)
+            }
+            s.show(transfuse.Request {})
+            s.open = .None
+            s.name = ""
+        }
+        .Name(t) => { s.name = move t; s.edited(mut cmds) }
+        .Menu => s.menu = !listed
+        .Method(i) => { s.method = i; s.edited(mut cmds) }
+        .Url(t) => { s.url = move t; s.edited(mut cmds) }
+        .Tab(w) => if w is .Headers || w is .Body { s.ask = w } else { s.answer = w }
+        .Act { which, act, pane } => s.act(which, act, pane, mut cmds)
+        .Send => {
+            let r = s.request()
+            if r.address().is_empty() { return }
+            if s.open is .None { s.dirty = true }
+            s.store()
+            s.sending = true
+            s.outbox = .Some(move r)
+        }
+        .Cancel => if !listed { s.stop() }
+        .CopyReply => s.copied = .Some(s.code(s.answer).text.clone())
+        .Save => { s.dirty = true; s.store() }
+        .Autosave => {
+            s.saving = false
+            if s.open is .Some(_) { s.store() }
+        }
+        .Import => s.choosing = true
+        .Quit => { s.store(); cmds.quit() }
+    }
+}
+
+fn App.arrived(mut s: App, r: transfuse.Reply) {
+    s.sending = false
+    s.imported = false
+    s.result = .Some(Result { status: r.status, micros: r.micros, bytes: r.body.len(), error: r.error.clone() })
+    let shown = r.readable()
+    s.reply = if shown is .Some((text, lang)) { transfuse.Code.of(text, lang, false) }
+        else { transfuse.Code.of("This reply isn't text.", "", false) }
+    s.reply_head = transfuse.Code.of(r.head.replace("\r\n", "\n").trim(), "headers", false)
+}
+
+priv fn App.act(mut s: App, which: Which, act: transfuse.Act, pane: transfuse.Pane, mut cmds: ui.Cmds<Msg>) {
+    if act is .Key { key: .Char { ch }, mods } && mods.cmd {
+        if ch == 'c' || ch == 'x' {
+            let text = s.code(which).selected()
+            if text.is_empty() { return }
+            s.copied = .Some(move text)
+        }
+        if ch == 'v' { s.pasting = .Some(which) }
+    }
+    let changed = match which {
+        .Headers => change(mut s.headers, act, pane)
+        .Body => change(mut s.body, act, pane)
+        .Reply => change(mut s.reply, act, pane)
+        .ReplyHead => change(mut s.reply_head, act, pane)
+    }
+    if changed { s.edited(mut cmds) }
+}
+
+priv fn change(mut c: transfuse.Code, act: transfuse.Act, pane: transfuse.Pane) -> bool {
+    let before = c.revision
+    if act is .Key { key: .Char { ch: 'x' }, mods } && mods.cmd { c.cut() } else { c.act(act, pane) }
+    c.revision != before
+}
+
+/// Saves every request in a Postman collection, and shows what came across.
+pub fn App.import_file(mut s: App, path: str) needs { std.sys.Fs } {
+    let text: Option<str> = try std.sys.Fs.read_text(path)
+    let got = if text is .Some(text) { transfuse.import_postman(text) } else { Option<transfuse.Imported>.None }
+    s.stop()
+    s.clear_reply()
+    s.imported = true
+    s.answer = .Reply
+    let .Some(got) = got else {
+        s.reply = transfuse.Code.of("This isn't a Postman collection.\n\nIn Postman, open the menu beside a collection, choose Export\nand pick the JSON file it saves.", "", false)
+        return
+    }
+    let open = if s.open is .Some(i) { s.saved[i].name.clone() } else { "" }
+    let count: u64 = 0
+    for item in got.list {
+        let name = transfuse.free_name(s.saved, item.name, .None)
+        if (try transfuse.save(s.folder, name, item.request)) is .Err(_) {
+            s.trouble = "Could not save to ${s.folder}"
+            break
+        }
+        s.saved.push(transfuse.Saved { name, request: item.request.clone() })
+        count += 1
+    }
+    transfuse.order(mut s.saved)
+    for i in 0..s.saved.len() { if s.saved[i].name == open { s.open = .Some(i) } }
+    let report = "Imported $count ${if count == 1 { "request" } else { "requests" }}.\n"
+    if !got.notes.is_empty() { report.push("\nTo check:\n") }
+    for line in got.notes { report.push("- $line\n") }
+    s.reply = transfuse.Code.of(report, "", false)
+}
+
+pub fn App.paste(mut s: App, text: str, mut cmds: ui.Cmds<Msg>) {
+    if s.pasting is .Some(which) {
+        s.act(which, .Paste { text: text.clone() }, transfuse.Pane {}, mut cmds)
+        s.pasting = .None
+    }
+}
+
+/// `~/Transfuse`, which holds the saved requests.
+priv fn folder() -> str needs { std.sys.Env } {
+    std.path.join(std.sys.home_dir() ?? "/tmp", "Transfuse")
+}
+
+/// Opens the file dialog when asked, and imports what was picked. Says whether there is something new to show.
+fn choose(mut s: App, mut picker: Option<transfuse.Picker>) -> bool needs { std.sys.Fs, std.sys.Process } {
+    let asked = s.choosing
+    s.choosing = false
+    match std.mem.replace(mut picker, .None) {
+        .Some(p) => {
+            if p.pump() {
+                if transfuse.Picker.finish(move p) is .Some(path) { s.import_file(path); return true }
+                return false
+            }
+            if std.mem.replace(mut picker, .Some(move p)) is .Some(old) { transfuse.Picker.drop(move old) }
+            false
+        }
+        .None => {
+            if !asked { return false }
+            match try transfuse.Picker.open() {
+                .Ok(p) => {
+                    if std.mem.replace(mut picker, .Some(move p)) is .Some(old) { transfuse.Picker.drop(move old) }
+                    false
+                }
+                .Err(_) => {
+                    s.trouble = "Could not open a file dialog${if std.os.target() is .Linux { ". Install zenity to import." } else { "" }}"
+                    true
+                }
+            }
+        }
+    }
+}
+
+/// How often to look for more of a reply. It only looks while one is on its way.
+priv const LOOK_MS: u64 = 4
+
+priv fn keep(mut wire: Option<transfuse.Wire>, move w: transfuse.Wire) needs { std.sys.Process } {
+    if std.mem.replace(mut wire, .Some(move w)) is .Some(old) { transfuse.Wire.drop(move old) }
+}
+
+/// Sends what is waiting and takes in what came back. Says whether there is something new to show.
+fn exchange(mut s: App, mut wire: Option<transfuse.Wire>) -> bool needs { std.sys.Process } {
+    let next = std.mem.replace(mut s.outbox, .None)
+    let now = std.mem.replace(mut wire, .None)
+    if s.sending && next is .None {
+        let .Some(w) = move now else { return false }
+        if w.pump() { s.arrived(transfuse.Wire.finish(move w)); return true }
+        keep(mut wire, move w)
+        return false
+    }
+    if move now is .Some(old) { transfuse.Wire.drop(move old) }
+    let .Some(r) = next else { return false }
+    // Curl reads settings of up to 10 MB.
+    if r.body.len() > 9_000_000 {
+        s.arrived(transfuse.Reply { error: "The body is too large. It can be up to 9 MB." })
+        return true
+    }
+    match try transfuse.Wire.start(r) {
+        .Ok(w) => { keep(mut wire, move w); false }
+        .Err(_) => { s.arrived(transfuse.Reply { error: "Could not start curl" }); true }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, ui.WindowHost } {
+        let s = App.start(folder())
+        let r = ui.app.Runner.open<ui.app.Main, Msg>()
+        defer r.close()
+        let spec = ui.app.WindowSpec {
+            kind: .Standard {
+                initial_size: ui.app.Size { w: 1180.0, h: 740.0 }
+                min: .Some(ui.app.Size { w: 820.0, h: 460.0 })
+            }
+            capacity: 256
+        }
+        let wire: Option<transfuse.Wire> = .None
+        defer if move wire is .Some(w) { transfuse.Wire.drop(move w) }
+        let picker: Option<transfuse.Picker> = .None
+        defer if move picker is .Some(p) { transfuse.Picker.drop(move p) }
+        let first = true
+        let running = true
+        while running {
+            let host = r.window_handle(ui.app.MAIN)
+            r.set_idle_wait_ms(if wire is .Some(_) { LOOK_MS } else if picker is .Some(_) { 50 } else { ui.app.DEFAULT_IDLE_WAIT_MS })
+            running = r.next(
+                mut s,
+                { _s, mut sh =>
+                    sh.window_with(ui.app.MAIN, "Transfuse", spec)
+                    sh.on_quit(.Quit)
+                    sh.at("start", 0, .Start)
+                },
+                { _w, s, mut v => draw(s, mut v) },
+                { mut s, move msg, mut cmds =>
+                    s.update(move msg, mut cmds)
+                    if s.copied is .Some(text) {
+                        let _ = ui.engine.host_clipboard_write(host, text)
+                        s.copied = .None
+                    }
+                    if s.pasting is .Some(_) { s.paste(ui.engine.host_clipboard_read(host) ?? "", mut cmds) }
+                },
+            )
+            if first && std.os.target() is .Linux {
+                // The usual fixed-width font there has no Chinese, Japanese or Korean.
+                let found = false
+                let _ = r.with_window(ui.app.MAIN, { mut w => found = w.font(ui.FACE_USER, "Noto Sans Mono CJK SC", 0) })
+                if found { s.code_face = ui.FACE_USER; r.invalidate(ui.app.MAIN) }
+            }
+            first = false
+            if choose(mut s, mut picker) { r.invalidate(ui.app.MAIN) }
+            if exchange(mut s, mut wire) { r.invalidate(ui.app.MAIN) }
+        }
+    }
+    0
+}

@@ -1,0 +1,31 @@
+#!/bin/sh
+# Builds build/Transfuse.app for this Mac.
+# Blood 0.0.25 can't link with Apple clang 16 (anomalyco/blood#1926). If yours is that old,
+# put a newer clang in .toolchain/ or set BLOOD_CC.
+set -eu
+cd "$(dirname "$0")/.."
+if [ -z "${BLOOD_CC:-}" ] && [ -x .toolchain/bin/clang ]; then
+  export BLOOD_CC="$PWD/.toolchain/bin/clang"
+fi
+SDKROOT=$(xcrun --show-sdk-path)
+export SDKROOT
+app="build/Transfuse.app"
+rm -rf "$app"
+mkdir -p "$app/Contents/MacOS"
+blood build transfuse.app.main --opt z -o "$app/Contents/MacOS/transfuse"
+strip -x "$app/Contents/MacOS/transfuse"
+cat > "$app/Contents/Info.plist" <<'P'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleName</key><string>Transfuse</string>
+  <key>CFBundleIdentifier</key><string>uk.co.humanintellectlabs.transfuse</string>
+  <key>CFBundleExecutable</key><string>transfuse</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>0.1.0</string>
+  <key>LSMinimumSystemVersion</key><string>15.0</string>
+  <key>NSHighResolutionCapable</key><true/>
+</dict></plist>
+P
+codesign --force --sign - "$app"
+du -sk "$app"
