@@ -8,3 +8,7 @@
 - Requests are kept as `.http` files in `~/Transfuse`, without an account.
 - Postman collections can be imported, and the app lists anything that needs a look.
 - It runs on the Mac, and as a beta on Windows and Linux.
+
+### Fixed
+
+- Importing a collection with empty variables no longer drops them without a word. `{{host}}/users` used to become `/users`. The name now stays in the request and is listed as something to fill in. Bruno's Postman export writes its environment variables this way.

@@ -50,3 +50,9 @@ test "the older format and odd files" {
     let loop_ = r#"{"variable": [{"key": "a", "value": "{{a}}{{a}}"}], "item": [{"name": "x", "request": "{{a}}"}]}"#
     assert import_postman(loop_) is .Some(_)
 }
+
+test "a variable without a value stays in the request and is noted" {
+    let .Some(got) = import_postman(r#"{"variable": [{"key": "host", "value": ""}], "item": [{"name": "x", "request": "{{host}}/a"}]}"#) else { assert false; return }
+    assert got.list[0].request.url == "{{host}}/a"
+    assert std.text.join(got.notes, "\n") == "x: {{host}} isn't in the file, so fill it in by hand"
+}

@@ -17,7 +17,9 @@ pub fn import_postman(text: str) -> Option<Imported> {
     for v in list_of(root, "variable") {
         let key = text_of(v, "key")
         if key.is_empty() { key = text_of(v, "id") }
-        if !off(v) { vars.insert(key, text_of(v, "value")) }
+        let value = text_of(v, "value")
+        // Bruno and Postman leave the value empty when it is kept outside the file.
+        if !off(v) && !value.is_empty() { vars.insert(key, value) }
     }
     let out = Imported { list: [], notes: [] }
     walk(root, Around { path: "", auth: member(root, "auth") }, vars, mut out)
