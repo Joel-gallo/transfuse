@@ -28,6 +28,8 @@ fn pick_id(pick: Pick) -> ui.Id {
     match pick {
         .Method => main.child("top").child("ask").child("pick").child("method")
         .Env => main.child("top").child("title").child("pick").child("env")
+        .Auth => main.child("panes").child("ask").child("auth").child("kind").child("pick").child("which")
+        .Grant => main.child("panes").child("ask").child("auth").child("grant").child("which")
         .Scope => main.child("panes").child("ask").child("vars").child("scope").child("pick").child("which")
     }
 }
@@ -77,9 +79,10 @@ fn draw(s: App, mut v: ui.View<Msg>) {
                     v.row("bar", bar_box(mut v)) { mut v =>
                         tab(mut v, "headers", "Headers", .Headers, s.ask)
                         tab(mut v, "body", "Body", .Body, s.ask)
+                        tab(mut v, "auth", "Auth", .Auth, s.ask)
                         tab(mut v, "vars", "Variables", .Vars, s.ask)
                     }
-                    if s.ask is .Vars { values(s, mut v, half, tall) } else { pane(mut v, "code", s.code(s.ask), s.ask, half, tall, s.code_face) }
+                    if s.ask is .Vars { values(s, mut v, half, tall) } else if s.ask is .Auth { auth(s, mut v, half, tall) } else { pane(mut v, "code", s.code(s.ask), s.ask, half, tall, s.code_face) }
                 }
                 let line = v.style(ui.Style { bg: .Some(rgb(EDGE)) })
                 v.rect("edge", ui.Box { w: .Fixed(1.0), h: .Fill, style: line })
@@ -293,7 +296,7 @@ priv fn outcome(s: App, mut v: ui.View<Msg>) {
 priv fn answer(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
     let quiet = ui.Style { color: .Some(rgb(QUIET)), font: ui.Font.sized(13.0, ui.FACE_REGULAR), pad: ui.Insets.all(18.0) }
     if s.sending {
-        v.text("wait", "Sending...", v.style(quiet))
+        v.text("wait", if s.browsing { "Sign in in your browser. The request is sent after that." } else { "Sending..." }, v.style(quiet))
         return
     }
     if s.imported {
@@ -311,17 +314,41 @@ priv fn answer(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
     pane(mut v, "code", s.code(s.answer), s.answer, w, h, s.code_face)
 }
 
+priv fn small_field(mut v: ui.View<Msg>, empty: bool) -> ui.FieldSpec {
+    ui.FieldSpec { h: .Fixed(28.0), style: v.style(ui.Style {
+        font: ui.Font.sized(12.5, ui.FACE_REGULAR), bg: .Some(rgb(PANEL)), color: .Some(rgb(if empty { FAINT } else { INK })), caret_ink: .Some(rgb(INK))
+        border: .Some(rgb(EDGE)), border_w: 1.0, radius: 6.0
+    }) }
+}
+
+/// The Auth tab: the kind of sign-in, and what it needs. All of it is kept in the headers.
+priv fn auth(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
+    let (kind, pairs) = transfuse.sign_in_of(s.headers.text)
+    let quiet = v.style(ui.Style { color: .Some(rgb(QUIET)), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
+    v.col("auth", ui.Box { w: .Fixed(w), h: .Fixed(h), gap: 8.0, style: v.style(ui.Style { pad: ui.Insets.xy(10.0, 6.0) }) }) { mut v =>
+        v.row("kind", ui.Box { h: .Fixed(28.0), gap: 8.0, align: .Center }) { mut v =>
+            v.col("pick", ui.Box { w: .Fill, h: .Hug }) { mut v => picker(s, mut v, "which", .Auth, 28.0) }
+            if kind == .OAuth { ui.kit.button(mut v, "out", "Sign out", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, .Dark, .SignOut) }
+        }
+        if kind == .OAuth { v.col("grant", ui.Box { w: .Fill, h: .Hug }) { mut v => picker(s, mut v, "which", .Grant, 28.0) } }
+        for (name, label) in transfuse.sign_fields(kind, pairs) {
+            v.row(name, ui.Box { h: .Fixed(28.0), gap: 8.0, align: .Center }) { mut v =>
+                v.text_box("label", label, .Fixed(100.0), .Fixed(17.0), quiet)
+                let value = transfuse.value_in(pairs, name)
+                let hint = if name == "callback" { transfuse.CALLBACK } else { "" }
+                v.field("value", hint, value, small_field(mut v, value.is_empty()), { move t => Msg.Sign { name: name.clone(), value: move t } })
+            }
+        }
+    }
+}
+
 /// The Variables tab: whose values it shows, and the values.
 priv fn values(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
     v.col("vars", ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
         v.row("scope", ui.Box { h: .Fixed(BAR_H), gap: 8.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(10.0, 0.0) }) }) { mut v =>
             v.col("pick", ui.Box { w: if s.on_env() { .Fixed(w * 0.42) } else { .Fill }, h: .Hug }) { mut v => picker(s, mut v, "which", .Scope, 28.0) }
             if s.on_env() {
-                let look = v.style(ui.Style {
-                    font: ui.Font.sized(12.5, ui.FACE_REGULAR), bg: .Some(rgb(PANEL)), color: .Some(rgb(if s.env_name.is_empty() { FAINT } else { INK })), caret_ink: .Some(rgb(INK))
-                    border: .Some(rgb(EDGE)), border_w: 1.0, radius: 6.0
-                })
-                v.field("name", "Name", s.env_name, ui.FieldSpec { h: .Fixed(28.0), style: look }, { move t => Msg.EnvName(move t) })
+                v.field("name", "Name", s.env_name, small_field(mut v, s.env_name.is_empty()), { move t => Msg.EnvName(move t) })
                 ui.kit.button(mut v, "delete", if s.sure_env { "Sure?" } else { "Delete" }, ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, .Dark, .DeleteEnv)
             }
         }

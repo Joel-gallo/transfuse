@@ -107,3 +107,20 @@ test "a Bruno collection in YAML becomes requests, from a folder or one file" {
         assert read_bruno("/y/docker.yml", "services: {}\n") is .None
     }
 }
+
+test "OAuth 2.0 from Bruno, in both of its formats" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/b")?
+        put("/b/bruno.json", "{\"name\": \"B\"}")?
+        put("/b/a.bru", "meta {\n  name: A\n}\n\nget {\n  url: a.test\n  auth: oauth2\n}\n\nauth:oauth2 {\n  grant_type: authorization_code\n  callback_url: http://localhost:9000/cb\n  authorization_url: https://o.test/auth\n  access_token_url: https://o.test/token\n  refresh_token_url: \n  client_id: me\n  client_secret: s\n  scope: r w\n  pkce: true\n  credentials_placement: body\n  token_placement: url\n  token_header_prefix: Bearer\n}\n\nauth:oauth2:additional_params:access_token_req:body {\n  audience: x\n}\n")?
+        put("/b/d.bru", "meta {\n  name: D\n}\n\nget {\n  url: a.test\n  auth: awsv4\n}\n\nauth:awsv4 {\n  accessKeyId: AK\n  secretAccessKey: SK\n  service: s3\n  region: r\n}\n")?
+        let .Some(b) = read_bruno("/b/bruno.json", "{\"name\": \"B\"}") else { assert false; return }
+        let got = import_bruno(b, [])
+        assert got.list[0].request.headers == "Authorization: OAuth2 grant=authorization_code token_url=https://o.test/token auth_url=https://o.test/auth client_id=me client_secret=s scope=\"r w\" callback=http://localhost:9000/cb client_auth=body add_to=query audience=x"
+        assert got.list[1].request.headers == "Authorization: AWS key=AK secret=SK region=r service=s3" && got.notes.is_empty()
+
+        let one = "opencollection: 1.0.0\nitems:\n  - info:\n      name: G\n      type: http\n    http:\n      method: GET\n      url: a.test\n      auth:\n        type: oauth2\n        flow: resource_owner_password_credentials\n        accessTokenUrl: https://o.test/token\n        credentials:\n          clientId: me\n          clientSecret: s\n          placement: basic_auth_header\n        resourceOwner:\n          username: ann\n          password: pw\n        tokenConfig:\n          placement:\n            header: Bearer\n"
+        let .Some(b) = read_bruno("/one.yml", one) else { assert false; return }
+        assert import_bruno(b, []).list[0].request.headers == "Authorization: OAuth2 grant=password token_url=https://o.test/token client_id=me client_secret=s username=ann password=pw"
+    }
+}

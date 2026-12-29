@@ -2,11 +2,11 @@
 namespace transfuse.app
 
 @derive(Copy, Eq)
-pub enum Which { Headers, Body, Vars, Reply, ReplyHead }
+pub enum Which { Headers, Body, Auth, Vars, Reply, ReplyHead }
 
 /// The lists that open under a button.
 @derive(Copy, Eq)
-pub enum Pick { Method, Env, Scope }
+pub enum Pick { Method, Env, Scope, Auth, Grant }
 
 pub enum Msg {
     Start
@@ -28,6 +28,9 @@ pub enum Msg {
     Choose(Pick, u64)
     EnvName(str)
     DeleteEnv
+    /// A setting of the sign-in.
+    Sign { name: str, value: str }
+    SignOut
     Url(str)
     Tab(Which)
     Act { which: Which, act: transfuse.Act, pane: transfuse.Pane }
@@ -73,6 +76,9 @@ pub struct App {
     sending: bool = false
     /// The request to send next. `main` takes it from here.
     outbox: Option<transfuse.Request> = .None
+    /// The request as it was before it got a token, and whether the browser is open for it.
+    held: Option<transfuse.Request> = .None
+    browsing: bool = false
     result: Option<Result> = .None
     reply: transfuse.Code = transfuse.Code { editable: false }
     reply_head: transfuse.Code = transfuse.Code { lang: "headers", editable: false }
@@ -115,7 +121,7 @@ pub fn App.request(s: App) -> transfuse.Request {
 pub fn App.code(s: App, which: Which) -> view transfuse.Code {
     match which {
         .Headers => s.headers
-        .Body => s.body
+        .Body | .Auth => s.body
         .Vars => s.vars
         .Reply => s.reply
         .ReplyHead => s.reply_head
@@ -265,6 +271,14 @@ pub fn App.options(s: App, pick: Pick) -> (Vec<str>, u64) {
             for e in s.envs { if e == s.env { now = out.len() }; out.push(e.clone()) }
             out.push("New environment")
         }
+        .Auth => {
+            for k in transfuse.KINDS { out.push(k.clone()) }
+            let kind = transfuse.sign_in_of(s.headers.text).0
+            for i in 0..out.len() { if transfuse.kind_at(i) == kind { now = i } }
+            // One that this app doesn't know is only in the headers.
+            if kind is .Other { now = out.len(); out.push("Set in Headers") }
+        }
+        .Grant => { for g in transfuse.GRANTS { out.push(g.clone()) }; now = transfuse.grant_of(transfuse.sign_in_of(s.headers.text).1) }
         .Scope => for (path, label) in s.scopes() { if path == s.vars_at { now = out.len() }; out.push(label.clone()) }
     }
     (out, now)
@@ -273,6 +287,13 @@ pub fn App.options(s: App, pick: Pick) -> (Vec<str>, u64) {
 priv fn App.stop(mut s: App) {
     s.sending = false
     s.outbox = .None
+    s.browsing = false
+}
+
+/// Writes the sign-in into the headers.
+priv fn App.sign(mut s: App, kind: transfuse.Kind, pairs: Vec<transfuse.Pair>, mut cmds: ui.Cmds<Msg>) {
+    s.headers = transfuse.Code.of(transfuse.with_sign_in(s.headers.text, kind, pairs), "headers", true)
+    s.edited(mut cmds)
 }
 
 /// Saves what is open before something else takes its place. Says whether that worked.
@@ -341,6 +362,15 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
         .Shut => {}
         .Choose(pick, i) => match pick {
             .Method => { s.method = i; s.edited(mut cmds) }
+            .Auth => {
+                let (old, pairs) = transfuse.sign_in_of(s.headers.text)
+                let kind = transfuse.kind_at(i)
+                if i >= transfuse.KINDS.len() || kind == old { return }
+                // Only the ones with a name and a password have something in common.
+                if kind == .OAuth { pairs = [transfuse.Pair { name: "grant", value: transfuse.grant_name(0) }, transfuse.Pair { name: "token_url", value: "" }] } else if kind == .Aws { pairs = [] }
+                s.sign(kind, pairs, mut cmds)
+            }
+            .Grant => s.sign(.OAuth, transfuse.with_value(transfuse.sign_in_of(s.headers.text).1, "grant", transfuse.grant_name(i)), mut cmds)
             .Scope => {
                 if !s.store_vars() { return }
                 let all = s.scopes()
@@ -366,6 +396,11 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
             s.vars_dirty = false
             s.use_env("")
         }
+        .Sign { name, value } => {
+            let (kind, pairs) = transfuse.sign_in_of(s.headers.text)
+            s.sign(kind, transfuse.with_value(pairs, name, value), mut cmds)
+        }
+        .SignOut => transfuse.sign_out(s.folder, transfuse.filled(s.folder, s.name, s.env, s.request()).0)
         .Url(t) => { s.url = move t; s.edited(mut cmds) }
         .Tab(w) => if w is .Reply || w is .ReplyHead { s.answer = w } else { s.ask = w }
         .Act { which, act, pane } => s.act(which, act, pane, mut cmds)
@@ -381,7 +416,9 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
                 s.arrived(transfuse.Reply { error: "{{$name}} has no value$where_ under Variables." })
                 return
             }
+            s.stop()
             s.sending = true
+            s.held = .Some(full.clone())
             s.outbox = .Some(move full)
         }
         .Cancel => if listed is .None { s.stop() }
@@ -407,6 +444,7 @@ priv fn App.fresh(mut s: App, name: str, mut cmds: ui.Cmds<Msg>) needs { std.sys
 
 fn App.arrived(mut s: App, r: transfuse.Reply) {
     s.sending = false
+    s.browsing = false
     s.imported = false
     s.result = .Some(Result { status: r.status, micros: r.micros, bytes: r.body.len(), error: r.error.clone() })
     let shown = r.readable()
@@ -426,7 +464,7 @@ priv fn App.act(mut s: App, which: Which, act: transfuse.Act, pane: transfuse.Pa
     }
     let changed = match which {
         .Headers => change(mut s.headers, act, pane)
-        .Body => change(mut s.body, act, pane)
+        .Body | .Auth => change(mut s.body, act, pane)
         .Vars => change(mut s.vars, act, pane)
         .Reply => change(mut s.reply, act, pane)
         .ReplyHead => change(mut s.reply_head, act, pane)
@@ -539,17 +577,44 @@ priv fn keep(mut wire: Option<transfuse.Wire>, move w: transfuse.Wire) needs { s
 }
 
 /// Sends what is waiting and takes in what came back. Says whether there is something new to show.
-fn exchange(mut s: App, mut wire: Option<transfuse.Wire>) -> bool needs { std.sys.Process } {
+fn exchange(mut s: App, mut wire: Option<transfuse.Wire>, mut sign: Option<transfuse.SignIn>) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Random, std.sys.Clock } {
     let next = std.mem.replace(mut s.outbox, .None)
     let now = std.mem.replace(mut wire, .None)
+    if std.mem.replace(mut sign, .None) is .Some(i) {
+        if s.sending && next is .None {
+            if move now is .Some(old) { transfuse.Wire.drop(move old) }
+            let .Some(done) = i.pump(s.folder, true) else {
+                // Signing in from the start can need the browser after all.
+                let fresh = !i.page.is_empty()
+                if fresh { s.browsing = true; let _ = transfuse.open_page(i.page); i.page = "" }
+                if std.mem.replace(mut sign, .Some(move i)) is .Some(old) { transfuse.SignIn.drop(move old) }
+                return fresh
+            }
+            transfuse.SignIn.drop(move i)
+            s.browsing = false
+            if done is .Err(why) { s.arrived(transfuse.Reply { error: why }) } else { s.outbox = s.held.clone() }
+            return true
+        }
+        transfuse.SignIn.drop(move i)
+    }
     if s.sending && next is .None {
         let .Some(w) = move now else { return false }
-        if w.pump() { s.arrived(transfuse.Wire.finish(move w)); return true }
+        if w.pump() {
+            let got = transfuse.Wire.finish(move w)
+            if got.status == 401 && s.held is .Some(r) { transfuse.expire_token(s.folder, r) }
+            s.arrived(got)
+            return true
+        }
         keep(mut wire, move w)
         return false
     }
     if move now is .Some(old) { transfuse.Wire.drop(move old) }
     let .Some(r) = next else { return false }
+    let (r, want) = transfuse.signed(s.folder, r, transfuse.now_s())
+    if want is .Some(want) {
+        if std.mem.replace(mut sign, .Some(transfuse.SignIn.open(want, true))) is .Some(old) { transfuse.SignIn.drop(move old) }
+        return false
+    }
     // Curl reads settings of up to 10 MB.
     if r.body.len() > 9_000_000 {
         s.arrived(transfuse.Reply { error: "The body is too large. It can be up to 9 MB." })
@@ -579,13 +644,15 @@ pub fn main() -> u8 {
         }
         let wire: Option<transfuse.Wire> = .None
         defer if move wire is .Some(w) { transfuse.Wire.drop(move w) }
+        let sign: Option<transfuse.SignIn> = .None
+        defer if move sign is .Some(i) { transfuse.SignIn.drop(move i) }
         let picker: Option<transfuse.Picker> = .None
         defer if move picker is .Some(p) { transfuse.Picker.drop(move p) }
         let first = true
         let running = true
         while running {
             let host = r.window_handle(ui.app.MAIN)
-            r.set_idle_wait_ms(if wire is .Some(_) { LOOK_MS } else if picker is .Some(_) { 50 } else { ui.app.DEFAULT_IDLE_WAIT_MS })
+            r.set_idle_wait_ms(if wire is .Some(_) { LOOK_MS } else if sign is .Some(_) { 20 } else if picker is .Some(_) { 50 } else { ui.app.DEFAULT_IDLE_WAIT_MS })
             running = r.next(
                 mut s,
                 { _s, mut sh =>
@@ -611,7 +678,7 @@ pub fn main() -> u8 {
             }
             first = false
             if choose(mut s, mut picker) { r.invalidate(ui.app.MAIN) }
-            if exchange(mut s, mut wire) { r.invalidate(ui.app.MAIN) }
+            if exchange(mut s, mut wire, mut sign) { r.invalidate(ui.app.MAIN) }
         }
     }
     0

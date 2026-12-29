@@ -90,8 +90,9 @@ pub fn Request.curl_config(r: Request) -> str {
     // Windows has no name for the second stream, so the headers go in front of the body there.
     out.push(if WINDOWS { "dump-header = \"-\"\n" } else { "dump-header = \"/dev/stderr\"\n" })
     out.push("write-out = \"%{stderr}\\n%{http_code} %{time_total} %{size_header}\"\n")
-    setting(mut out, "user-agent", "Transfuse/0.5")
+    setting(mut out, "user-agent", "Transfuse/0.6")
     setting(mut out, "url", r.address())
+    out.push(sign_config(r))
     for line in r.header_lines().lines() { setting(mut out, "header", line) }
     // `data-raw`, because `data` would read a file for a body that starts with `@`.
     // Curl writes the headers of a HEAD reply as its body too.
@@ -152,6 +153,7 @@ pub fn Reply.of(ok: bool, notes: str, move body: Vec<u8>) -> Reply {
         r.error = "curl could not send the request"
         for line in lines {
             if line.starts_with("curl: (") { r.error = line[(line.find(") ") ?? 0) + 2..line.len()].clone(); break }
+            if line.starts_with("curl: option") { r.error = "This computer's curl can't do this, perhaps because of the kind of sign-in"; break }
         }
         return r
     }

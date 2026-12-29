@@ -2,10 +2,12 @@
 
 ## 2026-12-29
 
-Transfuse 0.2.0 adds Bruno, 0.3.0 adds MCP, 0.4.0 adds Postman backups, and 0.5.0 adds environments and folders. Everything else under Added came with 0.1.0.
+Transfuse 0.2.0 adds Bruno, 0.3.0 adds MCP, 0.4.0 adds Postman backups, 0.5.0 adds environments and folders, and 0.6.0 adds more sign-ins. Everything else under Added came with 0.1.0.
 
 ### Added
 
+- **0.6.0:** An Auth tab with Bearer, Basic, Digest, NTLM, AWS signature and OAuth 2.0 sign-ins. OAuth 2.0 can open your browser to sign in, and it gets and renews tokens by itself. Before, only sign-ins that fit in a header worked.
+- **0.6.0:** Digest, NTLM, AWS and OAuth 2.0 sign-ins come across from Postman and Bruno. Before, the app only listed them as skipped.
 - **0.5.0:** Environments. Write `{{host}}` in a request and switch its value from a menu, for example between local and production. Folders can have values of their own. A request that uses a name without a value isn't sent, and the app says which name it is.
 - **0.5.0:** Folders and search. A request named `Shop/Users/List` is in the Users folder of the Shop folder. The list opens and closes folders, and a search looks at names and addresses.
 - **0.5.0:** An environment exported from Postman by itself can be imported.
@@ -19,6 +21,7 @@ Transfuse 0.2.0 adds Bruno, 0.3.0 adds MCP, 0.4.0 adds Postman backups, and 0.5.
 
 ### Changed
 
+- **0.6.0:** The app is smaller, although it does more. If it crashes, the report no longer names the line of code.
 - **0.5.0:** An import keeps its folders, variables and environments. Before, folders became part of the name, such as `Shop - Users - List`, and values were written into every request, so you couldn't switch later. Requests imported before stay as they are.
 - Transfuse is now open source under the MIT License, including the versions already released. Before, larger companies needed a paid license.
 

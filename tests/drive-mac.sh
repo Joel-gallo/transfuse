@@ -95,7 +95,7 @@ got=$(reply)
 echo "$got" | grep -q '/ping' && echo "$got" | grep -q 'Bearer abc' || fail 'filling in the environment'
 click 1090 26; shot envs; click 1090 121; sleep .5   # The Prod environment
 [ "$(cat "$box/.environment")" = Prod ] || fail 'switching the environment'
-click 425 116; shot variables
+click 455 116; shot variables
 click 1090 26; click 1090 91; sleep .5               # and Local again
 pick "$here/bru/bruno.json" bru
 [ -f "$box/Old/Old ping.http" ] || fail 'importing .bru files'

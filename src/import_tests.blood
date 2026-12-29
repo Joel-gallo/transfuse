@@ -40,7 +40,7 @@ test "a Postman collection becomes saved requests" {
     assert r[3].name == "Shop/Form 2" && r[3].request.url == "a.test?k=v%20v"
     assert r[4].request.body == "{\"query\": \"{ a(b: \\\"c\\\") }\", \"variables\": {}}"
     assert r[5].request == Request { url: "b.test" }
-    assert std.text.join(got.notes, "\n") == "Shop/Users/Get one: scripts were left out\n{{x}} has no value. Add it under Variables.\nShop/Form 2: the form body was left out\nShop/Graph: oauth2 sign-in isn't supported"
+    assert std.text.join(got.notes, "\n") == "Shop/Users/Get one: scripts were left out\n{{x}} has no value. Add it under Variables.\nShop/Form 2: the form body was left out\nShop/Graph: the OAuth 2.0 sign-in has no token address"
     assert got.vars.len() == 1 && got.vars[0].0 == "Shop" && pairs_text(got.vars[0].1) == "base=https://{{host}}/v1\nhost=shop.test\ntoken=t1\n"
 }
 
@@ -61,6 +61,24 @@ test "a sign-in with names is encoded when it is sent" {
     let .Some(got) = postman(r#"{"info": {"name": "a/b."}, "item": [{"name": "x", "request": {"url": "a.test", "auth": {"type": "basic", "basic": {"username": "{{u}}", "password": "p:1"}}}}]}"#) else { assert false; return }
     assert got.list[0].name == "a b/x" && got.list[0].request.headers == "Authorization: Basic {{u}}:p:1"
     assert Request { url: "a.test", headers: "authorization: basic u:p:1" }.header_lines().starts_with("authorization: Basic dTpwOjE=\n")
+}
+
+priv fn signed_as(auth: str) -> (str, str) {
+    let .Some(got) = postman("{\"item\": [{\"name\": \"x\", \"request\": {\"url\": \"a.test\", \"auth\": $auth}}]}") else { return ("", "") }
+    (got.list[0].request.headers.clone(), std.text.join(got.notes, "\n"))
+}
+
+test "every kind of sign-in from Postman" {
+    assert signed_as(r#"{"type": "digest", "digest": [{"key": "username", "value": "u"}, {"key": "password", "value": "p q"}, {"key": "algorithm", "value": "MD5"}]}"#) == ("Authorization: Digest u:p q", "")
+    assert signed_as(r#"{"type": "ntlm", "ntlm": [{"key": "username", "value": "u"}, {"key": "password", "value": "p"}, {"key": "domain", "value": "D"}]}"#) == ("Authorization: NTLM D\\u:p", "")
+    assert signed_as(r#"{"type": "awsv4", "awsv4": {"accessKey": "AK", "secretKey": "S/+", "region": "eu-west-1", "service": "s3"}}"#) == ("Authorization: AWS key=AK secret=S/+ region=eu-west-1 service=s3", "")
+    let (line, notes) = signed_as(r#"{"type": "oauth2", "oauth2": [{"key": "grant_type", "value": "client_credentials"}, {"key": "accessTokenUrl", "value": "t.test"}, {"key": "clientId", "value": "me"}, {"key": "clientSecret", "value": "{{s}}"}, {"key": "scope", "value": "a b"}, {"key": "client_authentication", "value": "body"}, {"key": "headerPrefix", "value": "token"}, {"key": "tokenRequestParams", "value": [{"key": "audience", "value": "x", "enabled": true}, {"key": "no", "value": "x", "enabled": false}]}]}"#)
+    assert line == "Authorization: OAuth2 grant=client_credentials token_url=t.test client_id=me client_secret={{s}} scope=\"a b\" client_auth=body prefix=token audience=x"
+    assert notes == "{{s}} has no value. Add it under Variables."
+    let (line, notes) = signed_as(r#"{"type": "oauth2", "oauth2": {"accessTokenUrl": "t.test", "authUrl": "https://a.test", "redirect_uri": "https://oauth.pstmn.io/v1/callback"}}"#)
+    assert line == "Authorization: OAuth2 grant=authorization_code token_url=t.test auth_url=https://a.test" && notes.starts_with("Collection/x: to sign in, allow http://localhost:8425/callback")
+    assert signed_as(r#"{"type": "oauth2", "oauth2": {"grant_type": "implicit"}}"#).1 == "Collection/x: the implicit kind of OAuth 2.0 isn't supported"
+    assert signed_as(r#"{"type": "oauth2", "oauth2": {"accessToken": "t1"}}"#) == ("Authorization: Bearer t1", "")
 }
 
 test "a variable without a value stays in the request and is noted" {

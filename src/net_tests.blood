@@ -17,6 +17,7 @@ test "what curl says becomes a reply" {
     let bad = Reply.of(false, "curl: (60) SSL certificate problem: (x) expired\nMore details here\n\n000 0.1 0", [])
     assert bad.status == 0 && bad.error == "SSL certificate problem: (x) expired"
     assert !Reply.of(false, "", []).error.is_empty()
+    assert Reply.of(false, "curl: option --ntlm: the installed libcurl version does not support this\n", []).error.contains("kind of sign-in")
 }
 
 test "headers in front of a body are moved" {

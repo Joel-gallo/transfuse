@@ -40,3 +40,65 @@ test "real requests and replies" {
         Wire.drop(move w)
     }
 }
+
+priv fn sign_config_for(grant: str, more: str) -> Request {
+    Request { url: "$AT/x", headers: "Authorization: OAuth2 grant=$grant token_url=$AT/oauth/token client_id=me $more" }
+}
+
+/// Does what a person does in the browser: opens the page and goes where it leads.
+priv fn browse(page: str) -> Wire needs { std.sys.Process } fails { std.sys.IoError } { Wire.start(Request { url: page.clone() })? }
+
+test "real sign-ins" {
+    provide { std.sys.SystemEnv, std.sys.SystemProcess, std.sys.MemFs, std.sys.Clock.Live, std.sys.Net.Live, std.sys.Random.Live } {
+        if std.sys.Env.var("TRANSFUSE_LIVE") is .None { return }
+        assert send(Request { url: "$AT/digest", headers: "Authorization: Digest ann:p w" })?.status == 200
+        let post = send(Request { method: "POST", url: "$AT/digest", headers: "Authorization: Digest ann:p w", body: "hello" })?
+        assert post.status == 200 && std.text.from_utf8_lossy(post.body).contains("\"body\": \"hello\"") && post.header("www-authenticate") == ""
+        assert send(Request { url: "$AT/digest", headers: "Authorization: Digest ann:no" })?.status == 401
+        assert std.text.from_utf8_lossy(send(Request { url: "$AT/x", headers: "Authorization: NTLM D\\u:p" })?.body).contains(if std.os.target() == .Windows { "\"Negotiate TlRM" } else { "\"NTLM TlRM" })
+        assert std.text.from_utf8_lossy(send(Request { url: "$AT/x", headers: "Authorization: AWS key=AK secret=SK region=r1 service=s3" })?.body).contains("AWS4-HMAC-SHA256 Credential=AK/")
+
+        // With the client's own name and secret, in the header and in the body.
+        for more in ["client_secret=s", "client_secret=s client_auth=body"] {
+            let r = sign_config_for("client_credentials", more)
+            let .Some(want) = signed("/box", r, now_s()).1 else { assert false; return }
+            assert sign_in_now("/box", want) is .None
+            assert std.text.from_utf8_lossy(send(signed("/box", r, now_s()).0)?.body).contains("\"Bearer client_credentials-1\"")
+        }
+        let .Some(want) = signed("/box", sign_config_for("client_credentials", "client_secret=no"), now_s()).1 else { assert false; return }
+        assert sign_in_now("/box", want) == .Some("The sign-in didn't work. Wrong secret")
+        let .Some(want) = signed("/box", sign_config_for("password", "client_secret=s username=ann password=\"p w\""), now_s()).1 else { assert false; return }
+        assert sign_in_now("/box", want) is .None
+
+        // With the browser. A stranger's visit to the callback changes nothing.
+        let r = sign_config_for("authorization_code", "auth_url=$AT/oauth/authorize audience=\"a&b\"")
+        let .Some(want) = signed("/box", r, now_s()).1 else { assert false; return }
+        assert sign_in_now("/box", want) is .Some(why) && why.starts_with("The user has to sign in")
+        let i = SignIn.open(want, true)
+        assert i.trouble == "" && i.page.contains("audience=a%26b") && i.page.contains("code_challenge_method=S256")
+        defer SignIn.drop(move i)
+        let bad = browse("http://localhost:8425/callback?code=evil&state=1")?
+        let bad_done = false
+        let end = now_ms() + 10_000
+        while !bad_done && now_ms() < end { assert i.pump("/box", true) is .None; bad_done = bad.pump() }
+        assert Wire.finish(move bad).status == 404
+        let page = browse(i.page)?
+        let page_done = false
+        let done: Option<Result<(), str>> = .None
+        while !(page_done && done is .Some(_)) && now_ms() < end {
+            if !page_done { page_done = page.pump() }
+            if done is .None { done = i.pump("/box", true) }
+        }
+        assert std.text.from_utf8_lossy(Wire.finish(move page).body).contains("You can close this tab")
+        assert done is .Some(.Ok(_))
+        assert std.text.from_utf8_lossy(send(signed("/box", r, now_s()).0)?.body).contains("\"Bearer authorization_code-1\"")
+
+        // Later it is renewed without the browser, and with it if the service no longer agrees.
+        expire_token("/box", r)
+        let .Some(want) = signed("/box", r, now_s()).1 else { assert false; return }
+        assert want.refresh == "again" && sign_in_now("/box", want) is .None
+        assert signed("/box", r, now_s()).0.headers == "Authorization: Bearer refresh_token-1"
+        want.refresh = "old"
+        assert sign_in_now("/box", want) is .Some(why) && why.starts_with("The user has to sign in")
+    }
+}

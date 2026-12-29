@@ -59,6 +59,22 @@ $got = Reply
 if ($got -notmatch '"method": "POST"') { Fail 'picking POST' }
 if (!$got.Contains($word)) { Fail 'pasting a body' }
 
+Click 80 28                      # A request that signs in through the browser
+Click 600 66; Keys 'localhost:8765/mine'
+Click 270 116                    # Headers
+Set-Clipboard 'Authorization: OAuth2 grant=authorization_code token_url=http://localhost:8765/oauth/token auth_url=http://localhost:8765/oauth/authorize client_id=me'
+Click 400 300; Keys '^v'
+Click 395 116; Shot auth         # Auth
+Click 600 66; Keys '{ENTER}'
+foreach ($i in 1..30) { if (Test-Path "$box\.tokens") { break }; Start-Sleep 1 }
+Start-Sleep 2
+Shot browser
+Get-Process msedge, chrome, firefox -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+Start-Sleep 1
+[void][Win]::SetForegroundWindow($p.MainWindowHandle)
+Shot signed-in
+if (!(Reply).Contains('Bearer authorization_code-1')) { Fail 'signing in through the browser' }
+
 Click 190 28; Start-Sleep 8      # Import
 Shot dialog
 Keys "$PSScriptRoot\collection.json"; Keys '{ENTER}'; Start-Sleep 4
@@ -79,7 +95,7 @@ $got = Reply
 if (!$got.Contains('/ping') -or !$got.Contains('Bearer abc')) { Fail 'filling in the environment' }
 Click 930 26; Shot envs; Click 930 121   # The Prod environment
 if ((Get-Content "$box\.environment") -ne 'Prod') { Fail 'switching the environment' }
-Click 425 116; Shot variables
+Click 455 116; Shot variables
 Click 930 26; Click 930 91               # and Local again
 
 Click 190 28; Start-Sleep 5

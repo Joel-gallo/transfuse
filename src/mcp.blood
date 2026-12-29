@@ -4,7 +4,7 @@ namespace transfuse
 
 /// The first one has no opening handshake. The others start with `initialize`.
 priv const VERSIONS: [str; 5] = ["2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
-priv const SERVER: str = r#"{"name":"transfuse","title":"Transfuse","version":"0.5.0"}"#
+priv const SERVER: str = r#"{"name":"transfuse","title":"Transfuse","version":"0.6.0"}"#
 priv const ABOUT: str = "Transfuse keeps the user's HTTP requests. Prefer send_saved_request when a saved request fits, because it signs in with the user's own headers. Their values are hidden from you. {{name}} stands for a value from the environment the user chose."
 priv const HIDDEN: str = "(hidden)"
 priv const SHOWN_MAX: u64 = 100_000
@@ -19,7 +19,7 @@ priv const TOOLS: str = r#"[
 ]"#
 
 /// Answers messages, one a line, until the other side closes the input.
-pub fn serve(folder: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { std.sys.IoError } {
+pub fn serve(folder: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Net, std.sys.Random } fails { std.sys.IoError } {
     let held = std.bytes.Bytes.new()
     while true {
         let from_ = held.len()
@@ -41,7 +41,7 @@ pub fn serve(folder: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, st
 }
 
 /// The answer to one message, or nothing if it doesn't ask for one.
-fn reply_to(line: str, folder: str) -> Option<str> needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+fn reply_to(line: str, folder: str) -> Option<str> needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Random } {
     let read: Option<std.json.Value> = try std.json.decode_value_bytes(std.bytes.of_str(line), 200)
     let .Some(m) = read else { return .Some(refusal("null", -32700, "This isn't JSON")) }
     if !m.is_object() || member(m, "method").as_str() is .None {
@@ -90,7 +90,7 @@ priv fn refusal(id: str, code: i64, why: str) -> str {
 }
 
 /// Whether it worked and what to say, or nothing if there is no such tool.
-priv fn use_tool(name: str, args: std.json.Value, folder: str) -> Option<(bool, str)> needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+priv fn use_tool(name: str, args: std.json.Value, folder: str) -> Option<(bool, str)> needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Random } {
     let own = match name {
         "list_requests" | "get_request" | "send_saved_request" => true
         "send_request" | "save_request" => false
@@ -112,6 +112,7 @@ priv fn use_tool(name: str, args: std.json.Value, folder: str) -> Option<(bool, 
     }
     let r = Request {}
     let title = text_of(args, "name")
+    let held = Request {}
     if own {
         let found = false
         for s in list { if !found && s.name == title { r = s.request.clone(); found = true } }
@@ -134,6 +135,8 @@ priv fn use_tool(name: str, args: std.json.Value, folder: str) -> Option<(bool, 
             }
         }
     }
+    // The token of a sign-in that the user did could otherwise go to any server.
+    if !own && sign_in_of(r.headers).0 == .OAuth { return .Some((false, "Only the user can set up an OAuth 2.0 sign-in. Leave it out, and they can add it in Transfuse.")) }
     if name == "save_request" {
         // A line break in an address would become a header in the file.
         r.url = r.url.replace("\r", "").replace("\n", "")
@@ -152,7 +155,15 @@ priv fn use_tool(name: str, args: std.json.Value, folder: str) -> Option<(bool, 
         let (full, missing) = filled(folder, title, env, r)
         if missing is .Some(name) { return .Some((false, "Not sent. {{$name}} has no value${if env.is_empty() { "" } else { " in the $env environment" }}. The user has to add it in Transfuse, under Variables.")) }
         r = full
+        held = r.clone()
+        let (ready, want) = signed(folder, r, now_s())
+        r = ready
+        if want is .Some(want) {
+            if sign_in_now(folder, want) is .Some(why) { return .Some((false, "Not sent. $why")) }
+            r = signed(folder, r, now_s()).0
+        }
     }
+    if sign_in_of(r.headers).0 == .OAuth { return .Some((false, "Not sent. The sign-in gave no token that can be used.")) }
     let started: Option<Wire> = try Wire.start(r)
     let .Some(w) = move started else { return .Some((false, "Could not start curl")) }
     let waited: u64 = 0
@@ -162,6 +173,7 @@ priv fn use_tool(name: str, args: std.json.Value, folder: str) -> Option<(bool, 
         waited += 5
     }
     let got = Wire.finish(move w)
+    if got.status == 401 { expire_token(folder, held) }
     if got.status == 0 { return .Some((false, got.error.clone())) }
     .Some((true, told(got)))
 }

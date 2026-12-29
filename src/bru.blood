@@ -4,7 +4,7 @@ namespace transfuse
 /// `name { ... }`, with the lines in between. `name: value` has the value as its only line.
 priv struct Block { name: str, lines: Vec<str> }
 
-priv struct Pair { name: str, value: str, off: bool = false }
+pub struct Pair { name: str, value: str, off: bool = false }
 
 priv fn blocks_of(text: str) -> Option<Vec<Block>> {
     let out: Vec<Block> = []
@@ -106,7 +106,7 @@ priv fn is_note(t: str) -> bool {
 
 priv fn outdent(line: str, most: u64) -> str { line[std.num.min(indent_of(line), most)..line.len()].clone() }
 
-priv fn value_in(pairs: Vec<Pair>, name: str) -> str {
+pub fn value_in(pairs: Vec<Pair>, name: str) -> str {
     for p in pairs { if p.name == name { return p.value.clone() } }
     ""
 }
@@ -142,6 +142,11 @@ priv fn bru_auth(all: Vec<Block>, mode: str) -> str {
         let value = if p.value == "queryparams" { "query" } else { p.value.clone() }
         out.push(",${json_text(p.name)}:${json_text(value)}")
     }
+    let extra: Vec<Pair> = []
+    for step in ["auth_req:queryparams", "access_token_req:queryparams", "access_token_req:body"] {
+        for p in pairs_of(all, "auth:$mode:additional_params:$step") { extra.push(p.clone()) }
+    }
+    if !extra.is_empty() { out.push(",\"additionalParameters\":{\"accessTokenRequest\":${pairs_json(extra, "")}}") }
     out.push("}")
     out
 }

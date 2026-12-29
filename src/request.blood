@@ -75,6 +75,8 @@ pub fn Request.header_lines(r: Request) -> str {
         let name = line[0..colon].trim()
         let value = line[colon + 1..line.len()].trim()
         if same_name(name, "content-type") { typed = true }
+        // Curl does these by itself, from other settings.
+        if sign_line(line) is .Some((kind, _)) && (kind == .Digest || kind == .Ntlm || kind == .Aws || kind == .OAuth) { continue }
         // `Basic name:password` is easier to read, and names can be filled in.
         if same_name(name, "authorization") && value.len() > 6 && same_name(value[0..6], "basic ") && value.contains(":") {
             out.push("$name: Basic ${basic(value[6..value.len()].trim())}\n")

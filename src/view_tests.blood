@@ -154,7 +154,7 @@ test "an import brings its environments, and one of them is used" {
         assert r.s.name == "Shop/People/Get"
 
         // Edit the environment, its name and then the folder's values.
-        r.click(425.0, 116.0)
+        r.click(455.0, 116.0)
         assert r.s.ask is .Vars && r.s.on_env()
         r.click(400.0, 400.0)
         r.does(.Key { key: .End, mods: ui.Mods { cmd: true } })
@@ -203,5 +203,42 @@ test "a menu with many options stays short" {
         r.does(.Key { key: .End })
         r.does(.Key { key: .Enter })
         assert r.s.env == "Environment"
+    }
+}
+
+test "the Auth tab writes the sign-in into the headers" {
+    provide { std.sys.MemFs } {
+        let r = rig()
+        r.s.headers = transfuse.Code.of("A: b", "headers", true)
+        r.click(395.0, 116.0)
+        assert r.s.ask is .Auth
+        r.click(400.0, 156.0)
+        assert r.s.menu == .Some(.Auth)
+        r.does(.Activate { id: pick_id(.Auth).child("menu").index(2).child("item") })
+        assert r.s.headers.text == "Authorization: Basic :\nA: b"
+        r.click(500.0, 192.0)
+        r.type_text("ann ")
+        r.click(500.0, 228.0)
+        r.type_text("p w")
+        assert r.s.headers.text == "Authorization: Basic ann :p w\nA: b"
+        // Another kind with a name and a password keeps them.
+        tell(mut r.s, .Choose(.Auth, 3))
+        assert r.s.headers.text == "Authorization: Digest ann :p w\nA: b"
+        tell(mut r.s, .Choose(.Auth, 6))
+        r.w.invalidate()
+        r.frame()
+        r.click(400.0, 192.0)
+        assert r.s.menu == .Some(.Grant)
+        r.does(.Key { key: .Down })
+        r.does(.Key { key: .Enter })
+        r.click(500.0, 228.0)
+        r.type_text("t.test/a b")
+        assert r.s.headers.text == "Authorization: OAuth2 grant=authorization_code token_url=\"t.test/a b\"\nA: b"
+        tell(mut r.s, .Choose(.Auth, 0))
+        assert r.s.headers.text == "A: b"
+        r.s.headers = transfuse.Code.of("Authorization: Token x", "headers", true)
+        r.w.invalidate()
+        r.frame()
+        assert r.s.options(.Auth) == (["No sign-in", "Bearer token", "Basic", "Digest", "NTLM", "AWS signature", "OAuth 2.0", "Set in Headers"], 7)
     }
 }

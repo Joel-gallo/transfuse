@@ -1,6 +1,6 @@
 # Transfuse
 
-A 1.9 MB API client for Mac, Windows and Linux. It imports your Postman and Bruno collections and needs no account. Written in [Blood](https://blood-lang.org).
+A 1.8 MB API client for Mac, Windows and Linux. It imports your Postman and Bruno collections and needs no account. Written in [Blood](https://blood-lang.org).
 
 [![Watch the 21-second film](docs/film.jpg)](docs/film.mp4)
 
@@ -25,8 +25,9 @@ Transfuse is free and open source, for personal and commercial use.
 3. Keeps every request you send as a `.http` file in `~/Transfuse`. There is no account.
 4. Sorts requests into [folders](#folders), and searches them.
 5. Switches between [environments](#environments-and-variables), such as local and production.
-6. Imports Postman collections, in the v2.0 and v2.1 formats, and Bruno collections, in the YAML and `.bru` formats.
-7. Lets AI tools send your saved requests, [through MCP](#use-it-from-ai-tools).
+6. [Signs in](#sign-ins) with a token, a password, Digest, NTLM, an AWS signature or OAuth 2.0.
+7. Imports Postman collections, in the v2.0 and v2.1 formats, and Bruno collections, in the YAML and `.bru` formats.
+8. Lets AI tools send your saved requests, [through MCP](#use-it-from-ai-tools).
 
 On Windows and Linux, press Ctrl instead of Command.
 
@@ -64,6 +65,26 @@ A folder can have values of its own, and so can all requests together. Choose wh
 In a header, `Authorization: Basic name:password` is encoded for you, so `Basic {{name}}:{{password}}` works too.
 
 Environments are `.env` files in `~/Transfuse`, and the values of a folder are in its `variables.env`. A line that starts with `#` is off.
+
+## Sign-ins
+
+1. Open the Auth tab of a request and choose the kind: Bearer token, Basic, Digest, NTLM, AWS signature or OAuth 2.0.
+2. Fill in the fields. Each one can use a value such as `{{password}}`.
+3. Send the request.
+
+The sign-in is kept as an `Authorization` line in the headers. You can also write it there yourself.
+
+OAuth 2.0 gets its token in one of three ways: with the app's own ID and secret, with a name and password, or in your browser. For the browser:
+
+1. In your app's settings at the sign-in service, allow the callback `http://localhost:8425/callback`. To use another port, change Callback in the Auth tab. It has to be an address on this computer.
+2. Send the request. Your browser opens the sign-in page.
+3. Sign in. The request is then sent by itself.
+
+The token is used until it runs out, and is then renewed. To get a new one sooner, click Sign out in the Auth tab. Tokens are kept in `~/Transfuse/.tokens`, as plain text that only your user account can read on Mac and Linux.
+
+On Windows, NTLM is sent as Negotiate, because the curl of newer Windows has no NTLM of its own. A server that accepts only NTLM, and not Negotiate, refuses it.
+
+If a service needs more settings, add them to the line in Headers, such as `audience=https://api.example.com`.
 
 ## Size and memory
 
@@ -105,7 +126,7 @@ To bring all your collections at once:
 2. Postman emails you a link to a zip file. The link works for two days.
 3. In Transfuse, click Import and pick the zip. You don't need to unpack it.
 
-Each collection becomes a folder, and its own folders stay as they are. Its variables are kept with the folder, and global variables apply to all requests. Environments come across from a backup, or from an environment you export by itself. Bearer, basic and API key sign-ins become headers. Headers that were switched off are kept as lines that start with `#`, which aren't sent.
+Each collection becomes a folder, and its own folders stay as they are. Its variables are kept with the folder, and global variables apply to all requests. Environments come across from a backup, or from an environment you export by itself. Bearer, Basic, API key, Digest, NTLM, AWS and OAuth 2.0 sign-ins come across. Tokens don't always, so OAuth 2.0 may ask you to sign in again. Headers that were switched off are kept as lines that start with `#`, which aren't sent.
 
 Scripts, form uploads, other kinds of sign-in and Postman's history don't come across. The app lists the requests that need a look.
 
@@ -114,7 +135,7 @@ Scripts, form uploads, other kinds of sign-in and Postman's history don't come a
 1. In Transfuse, click Import and open your collection's folder.
 2. Pick `opencollection.yml`. In an older collection, pick `bruno.json`. A single YAML file exported from Bruno works too.
 
-Folders, inherited headers and sign-ins, variables and environments come across. Secrets don't, because Bruno keeps them outside the collection.
+Folders, inherited headers and sign-ins, variables and environments come across. That includes Digest, NTLM, AWS and OAuth 2.0. Secrets don't, because Bruno keeps them outside the collection.
 
 Scripts, tests, file and multipart forms, gRPC, WebSocket and other kinds of sign-in are left out. The app lists what it skipped. It doesn't change your Bruno files.
 
@@ -145,6 +166,7 @@ For other tools, add this to their MCP settings. On Windows and Linux, use the p
 - **Your sign-ins:** the AI tool can send a saved request with its sign-in, but Transfuse hides the values of headers and address parts that look like tokens or passwords. It doesn't hide secrets in a body, or ones the server repeats in its reply. The AI tool can't save a request that uses a variable whose name looks like a token or password.
 - **Requests can change data.** A saved `DELETE` really deletes. Let your AI tool ask you before it sends.
 - **Files:** the AI tool could still open `~/Transfuse` itself if you let it read your files.
+- **OAuth 2.0:** the AI tool can send a saved request that you have signed in to. If it needs your browser, it is told to ask you. It can't add an OAuth 2.0 sign-in itself.
 - Requests that an AI tool saves show up in the window the next time you open the app. It never replaces a saved request.
 
 ## Good to know
@@ -155,7 +177,7 @@ For other tools, add this to their MCP settings. On Windows and Linux, use the p
 - Redirects are followed for GET, HEAD and POST. Other methods show the redirect.
 - A reply can be up to 256 MB. Replies that aren't text aren't shown.
 - A request body can be up to 9 MB.
-- It has no OAuth, file uploads, sharing, sync or test scripts.
+- It has no file uploads, sharing, sync or test scripts.
 
 ## How it is made
 
@@ -179,6 +201,8 @@ The live tests send real requests to a small server:
 python3 tests/server.py &
 TRANSFUSE_LIVE=1 blood test
 ```
+
+The app is built without the source lines that a crash would name, because they take 0.2 MB. For a build that names them, take `--strip-blame` out of `tools/bundle.sh`.
 
 To build for Windows and Linux, run the Platforms workflow on GitHub and download its files.
 

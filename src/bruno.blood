@@ -215,7 +215,28 @@ priv fn as_postman(ask: std.json.Value, own: Level) -> str {
     let sign = "{\"type\":\"noauth\"}"
     if !kind.is_empty() {
         let set = "{\"in\":${json_text(text_of(auth, "placement"))}"
-        for key in ["token", "username", "password", "key", "value"] { set.push(",\"$key\":${json_text(text_of(auth, key))}") }
+        for key in ["token", "username", "password", "domain", "key", "value", "scope", "region", "service", "sessionToken"] {
+            let value = text_of(auth, key)
+            if value.is_empty() { value = text_of(member(auth, "resourceOwner"), key) }
+            set.push(",\"$key\":${json_text(value)}")
+        }
+        let client = member(auth, "credentials")
+        let token = member(member(auth, "tokenConfig"), "placement")
+        // The name in Postman, in a .bru file and in YAML.
+        for (name, old, new) in [
+            ("accessKey", "accessKeyId", ""), ("secretKey", "secretAccessKey", ""), ("accessTokenUrl", "access_token_url", text_of(auth, "accessTokenUrl"))
+            ("authUrl", "authorization_url", text_of(auth, "authorizationUrl")), ("redirect_uri", "callback_url", text_of(auth, "callbackUrl"))
+            ("clientId", "client_id", text_of(client, "clientId")), ("clientSecret", "client_secret", text_of(client, "clientSecret"))
+            ("client_authentication", "credentials_placement", text_of(client, "placement")), ("headerPrefix", "token_header_prefix", text_of(token, "header"))
+            ("addTokenTo", "", if text_of(auth, "token_placement") == "url" || token.get_view("query") is .Some(_) { "queryParams" } else { "" })
+            ("grant_type", "grant_type", text_of(auth, "flow").replace("resource_owner_password_credentials", "password"))
+        ] {
+            let value = text_of(auth, old)
+            set.push(",${json_text(name)}:${json_text(if value.is_empty() { new } else { value })}")
+        }
+        let extra: Vec<Pair> = []
+        for list in ["authorizationRequest", "accessTokenRequest"] { for p in pairs_from(member(auth, "additionalParameters"), list) { extra.push(p.clone()) } }
+        set.push(",\"tokenRequestParams\":${postman_pairs(extra)}")
         sign = "{\"type\":${json_text(kind)},${json_text(kind)}:$set}}"
     }
     let headers = own.headers.clone()

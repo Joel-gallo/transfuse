@@ -214,6 +214,57 @@ priv fn sign(mut r: Request, auth: std.json.Value, path: str, vars: Map<str, str
                 add_header(mut r, fill(setting_of(auth, kind, "key"), vars, false), fill(setting_of(auth, kind, "value"), vars, false), false)
             }
         }
+        "digest" | "ntlm" => {
+            let name = setting_of(auth, kind, "username")
+            let domain = setting_of(auth, kind, "domain")
+            if !domain.is_empty() { name = "$domain\\$name" }
+            r.headers = with_sign_in(r.headers, if kind == "ntlm" { .Ntlm } else { .Digest }, [
+                Pair { name: "username", value: fill(name, vars, false) }, Pair { name: "password", value: fill(setting_of(auth, kind, "password"), vars, false) }])
+        }
+        "awsv4" => {
+            let all: Vec<Pair> = []
+            for (ours, theirs) in [("key", "accessKey"), ("secret", "secretKey"), ("region", "region"), ("service", "service"), ("token", "sessionToken")] {
+                all.push(Pair { name: ours.clone(), value: fill(setting_of(auth, kind, theirs), vars, false) })
+            }
+            r.headers = with_sign_in(r.headers, .Aws, all)
+        }
+        "oauth2" => {
+            let all: Vec<Pair> = []
+            let grant = setting_of(auth, kind, "grant_type")
+            all.push(Pair { name: "grant", value: match grant {
+                "client_credentials" => "client_credentials"
+                "password_credentials" | "password" => "password"
+                // Postman leaves its default out.
+                "" | "authorization_code" | "authorization_code_with_pkce" => "authorization_code"
+                _ => { note(mut out, path, "the $grant kind of OAuth 2.0 isn't supported"); return }
+            } })
+            if setting_of(auth, kind, "accessTokenUrl").is_empty() {
+                let token = setting_of(auth, kind, "accessToken")
+                if token.is_empty() { note(mut out, path, "the OAuth 2.0 sign-in has no token address") } else { add_header(mut r, "Authorization", "Bearer ${fill(token, vars, false)}", false) }
+                return
+            }
+            for (ours, theirs) in [("token_url", "accessTokenUrl"), ("auth_url", "authUrl"), ("client_id", "clientId"), ("client_secret", "clientSecret"), ("scope", "scope"), ("username", "username"), ("password", "password")] {
+                if (ours == "auth_url" && all[0].value != "authorization_code") || ((ours == "username" || ours == "password") && all[0].value != "password") { continue }
+                all.push(Pair { name: ours.clone(), value: fill(setting_of(auth, kind, theirs), vars, false) })
+            }
+            let back = setting_of(auth, kind, "redirect_uri")
+            if all[0].value == "authorization_code" {
+                // A page on the web can't hand the code to this app.
+                if port_of(back) is .Some(_) { all.push(Pair { name: "callback", value: back }) } else { note(mut out, path, "to sign in, allow $CALLBACK as a callback at the sign-in service") }
+            }
+            if setting_of(auth, kind, "client_authentication") == "body" { all.push(Pair { name: "client_auth", value: "body" }) }
+            if setting_of(auth, kind, "addTokenTo") == "queryParams" { all.push(Pair { name: "add_to", value: "query" }) }
+            let prefix = setting_of(auth, kind, "headerPrefix").trim().clone()
+            if !prefix.is_empty() && prefix != "Bearer" { all.push(Pair { name: "prefix", value: prefix }) }
+            for list in ["authRequestParams", "tokenRequestParams"] {
+                for p in setting_list(auth, kind, list) {
+                    let name = text_of(p, "key")
+                    if name.is_empty() || !(member(p, "enabled").as_bool() ?? true) || !value_in(all, name).is_empty() { continue }
+                    all.push(Pair { name, value: fill(text_of(p, "value"), vars, false) })
+                }
+            }
+            r.headers = with_sign_in(r.headers, .OAuth, all)
+        }
         _ => note(mut out, path, "$kind sign-in isn't supported")
     }
 }
@@ -224,6 +275,12 @@ priv fn setting_of(auth: std.json.Value, kind: str, name: str) -> str {
     if !all.is_array() { return text_of(all, name) }
     for v in list_of(auth, kind) { if text_of(v, "key") == name { return text_of(v, "value") } }
     ""
+}
+
+/// A setting that is a list by itself.
+priv fn setting_list(auth: std.json.Value, kind: str, name: str) -> Vec<std.json.Value> {
+    for v in list_of(auth, kind) { if text_of(v, "key") == name { return list_of(v, "value") } }
+    list_of(member(auth, kind), name)
 }
 
 /// Sets the body and returns the content type it needs, or nothing.

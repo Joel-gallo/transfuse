@@ -95,7 +95,7 @@ pub fn filled(folder: str, name: str, env: str, r: Request) -> (Request, Option<
     for line in r.headers.lines() {
         // A header that is off can name what it likes.
         let live = !line.trim().starts_with("#")
-        let full = if live { fill(line, vars, false) } else { line.clone() }
+        let full = if live { fill_line(line, vars) } else { line.clone() }
         if live { sent.push("\n"); sent.push(full) }
         if !out.headers.is_empty() { out.headers.push("\n") }
         out.headers.push(full)

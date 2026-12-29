@@ -49,7 +49,7 @@ jobs:
       - name: Build
         run: |
           mkdir -p build/transfuse
-          blood build transfuse.app.main --opt z -o build/transfuse/transfuse
+          blood build transfuse.app.main --opt z --strip-blame -o build/transfuse/transfuse
           strip build/transfuse/transfuse
           cp /usr/local/lib/libwgpu_native.so build/transfuse/
           strip build/transfuse/libwgpu_native.so
@@ -104,7 +104,7 @@ jobs:
       - name: Build
         run: |
           mkdir build
-          blood build transfuse.app.main --opt z -o build/Transfuse.exe
+          blood build transfuse.app.main --opt z --strip-blame -o build/Transfuse.exe
           Compress-Archive build/Transfuse.exe build/transfuse-windows-x86_64.zip
           Get-ChildItem build
       - name: Use it

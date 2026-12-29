@@ -17,8 +17,9 @@ if [ "${1:-}" = intel ]; then
   export BLOOD_CPU=x86-64
 fi
 rm -rf "$app"
+# --strip-blame leaves out the source lines that a crash would name, 0.2 MB. Every check stays.
 mkdir -p "$app/Contents/MacOS"
-blood build transfuse.app.main --opt z --target "$target" -o "$app/Contents/MacOS/transfuse"
+blood build transfuse.app.main --opt z --strip-blame --target "$target" -o "$app/Contents/MacOS/transfuse"
 strip -x "$app/Contents/MacOS/transfuse"
 cat > "$app/Contents/Info.plist" <<'P'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -28,7 +29,7 @@ cat > "$app/Contents/Info.plist" <<'P'
   <key>CFBundleIdentifier</key><string>uk.co.humanintellectlabs.transfuse</string>
   <key>CFBundleExecutable</key><string>transfuse</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.5.0</string>
+  <key>CFBundleShortVersionString</key><string>0.6.0</string>
   <key>LSMinimumSystemVersion</key><string>15.0</string>
   <key>NSHighResolutionCapable</key><true/>
 </dict></plist>

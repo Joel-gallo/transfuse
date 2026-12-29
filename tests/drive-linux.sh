@@ -7,6 +7,9 @@ export HOME; HOME=$(mktemp -d)
 box=$HOME/Transfuse
 openbox & wm=$!
 sleep 2
+# Stands in for the browser. The app looks for `xdg-open` by name.
+mkdir "$HOME/bin"; printf '#!/bin/sh\nexec curl -sL -o "$HOME/page.html" "$1"\n' > "$HOME/bin/xdg-open"; chmod +x "$HOME/bin/xdg-open"
+export PATH="$HOME/bin:$PATH"
 "$app" & pid=$!
 trap 'kill $wm $pid 2>/dev/null || true' EXIT
 sleep 5
@@ -67,6 +70,18 @@ got=$(reply)
 echo "$got" | grep -q '"method": "POST"' || fail 'picking POST'
 echo "$got" | grep -q '日本語 é' || fail 'pasting a body'
 
+click 90 28                      # A request that signs in through the browser
+click 700 66; say 'localhost:8765/mine'
+click 270 116                    # Headers
+printf 'Authorization: OAuth2 grant=authorization_code token_url=http://localhost:8765/oauth/token auth_url=http://localhost:8765/oauth/authorize client_id=me' | xclip -selection clipboard
+click 400 300; key ctrl+v
+click 395 116; shot auth         # Auth
+click 700 66; key Return; sleep 4
+shot signed-in
+reply | grep -q 'Bearer authorization_code-1' || fail 'signing in through the browser'
+grep -q 'You can close this tab' "$HOME/page.html" || fail 'answering the browser'
+[ "$(stat -c %a "$box/.tokens")" = 600 ] || fail 'keeping the token private'
+
 pick "$here/collection.json" import
 ls -1 "$box"
 [ -f "$box/Shop/Users/Add.http" ] && [ -f "$box/Shop/Teapot.http" ] || fail 'importing'
@@ -79,7 +94,7 @@ got=$(reply)
 echo "$got" | grep -q '/ping' && echo "$got" | grep -q 'Bearer abc' || fail 'filling in the environment'
 click 1090 26; shot envs; click 1090 121; sleep .5   # The Prod environment
 [ "$(cat "$box/.environment")" = Prod ] || fail 'switching the environment'
-click 425 116; shot variables
+click 455 116; shot variables
 click 1090 26; click 1090 91; sleep .5               # and Local again
 pick "$here/bru/bruno.json" bru
 [ -f "$box/Old/Old ping.http" ] || fail 'importing .bru files'
