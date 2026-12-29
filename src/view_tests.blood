@@ -55,6 +55,20 @@ test "the mouse and the keyboard work every part of the window" {
         r.click(100.0, 600.0)
         assert !r.s.menu
 
+        // The arrow keys and Return pick too, and stop at the ends.
+        r.click(300.0, 66.0)
+        r.does(.Key { key: .Down })
+        r.does(.Key { key: .Down })
+        assert r.s.menu && r.s.mark == 3 && r.s.request().method == "POST"
+        r.does(.Key { key: .Enter })
+        assert !r.s.menu && !r.s.sending && r.s.request().method == "PATCH"
+        r.click(300.0, 66.0)
+        for _ in 0..9 { r.does(.Key { key: .Up }) }
+        assert r.s.mark == 0
+        r.does(.Key { key: .Down })
+        r.does(.Key { key: .Enter })
+        assert r.s.request().method == "POST" && r.s.url == "a.test/x"
+
         // Type two headers and a body.
         r.click(400.0, 400.0)
         r.type_text("X-Token: abc")
