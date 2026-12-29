@@ -15,6 +15,7 @@ priv const FAINT: u32 = 0x55524f
 priv const BACK: u32 = 0x141312
 priv const PANEL: u32 = 0x1b1a19
 priv const EDGE: u32 = 0x2b2928
+priv const LIT: u32 = 0x3d3a37
 priv const RED: u32 = 0xd92d3a
 
 fn url_id() -> ui.Id { ui.key("root").child("main").child("top").child("ask").child("url") }
@@ -51,6 +52,7 @@ fn draw(s: App, mut v: ui.View<Msg>) {
     let tall = size.h - TOP_H - BAR_H
     let root = v.style(ui.Style { bg: .Some(rgb(BACK)) })
     v.row("root", ui.Box { h: .Fill, style: root }) { mut v =>
+        if s.menu { v.on_click(.Shut) }
         side(s, mut v)
         v.col("main", ui.Box { w: .Fixed(main_w), h: .Fill }) { mut v =>
             top(s, mut v)
@@ -137,8 +139,9 @@ priv fn top(s: App, mut v: ui.View<Msg>) {
             }
         }
         v.row("ask", ui.Box { h: .Fixed(36.0), gap: 8.0, align: .Center }) { mut v =>
-            v.col("pick", ui.Box { w: .Fixed(112.0) }) { mut v =>
-                ui.kit.select(mut v, "method", "", transfuse.METHODS, .Some(s.method), s.menu, .Dark, .Menu, { i => Msg.Method(i) })
+            v.col("pick", ui.Box { w: .Fixed(112.0), h: .Hug, gap: 4.0 }) { mut v =>
+                ui.kit.select(mut v, "method", "", transfuse.METHODS, .Some(s.method), false, .Dark, .Menu, { i => Msg.Method(i) })
+                if s.menu { methods(s, mut v) }
             }
             let field = v.style(ui.Style {
                 font: ui.Font.sized(13.0, ui.FACE_MONO), bg: .Some(rgb(PANEL))
@@ -153,6 +156,27 @@ priv fn top(s: App, mut v: ui.View<Msg>) {
                 } else {
                     ui.kit.button(mut v, "send", "Send", ui.kit.ButtonStyle { kind: .Primary, fill: true }, .Dark, .Send)
                 }
+            }
+        }
+    }
+}
+
+/// The kit's own menu doesn't show which option the mouse is over.
+priv fn methods(s: App, mut v: ui.View<Msg>) {
+    let st = v.style(ui.Style {
+        pad: ui.Insets.all(4.0), radius: 6.0, bg: .Some(rgb(PANEL)), border: .Some(rgb(EDGE)), border_w: 1.0
+        shadow_blur: 10.0, shadow_dy: 4.0, shadow_alpha: 0.22, overlay: true, blocks_input: false
+    })
+    v.col("menu", ui.Box { h: .Hug, gap: 2.0, style: st }) { mut v =>
+        for i in 0..transfuse.METHODS.len() {
+            let on = i == s.method
+            v.row_ix(i, ui.Box { h: .Fixed(28.0) }) { mut v =>
+                let look = v.style(ui.Style {
+                    font: ui.Font.sized(13.0, if on { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR }), color: .Some(rgb(if on { INK } else { 0xbdbab7 }))
+                    bg: .Some(ui.Color.clear()), hover_bg: .Some(rgb(LIT)), pressed_bg: .Some(rgb(EDGE)), radius: 4.0, pad: ui.Insets.xy(8.0, 5.0)
+                })
+                v.button_box("item", transfuse.METHODS[i], .Fill, .Fill, look, .Method(i))
+                v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
             }
         }
     }

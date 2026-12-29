@@ -45,11 +45,14 @@ test "the mouse and the keyboard work every part of the window" {
         // Pick POST from the menu.
         r.click(300.0, 66.0)
         assert r.s.menu
-        r.does(.Activate { id: ui.key("root").child("main").child("top").child("ask").child("pick").child("method").child("menu").index(1).child("item") })
+        r.does(.Activate { id: ui.key("root").child("main").child("top").child("ask").child("pick").child("menu").index(1).child("item") })
         assert !r.s.menu && r.s.request().method == "POST"
         r.click(300.0, 66.0)
         assert r.s.menu
         r.does(.Key { key: .Escape })
+        assert !r.s.menu
+        r.click(300.0, 66.0)
+        r.click(100.0, 600.0)
         assert !r.s.menu
 
         // Type two headers and a body.
