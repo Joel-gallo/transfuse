@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds build/Transfuse.app for this Mac.
+# Builds build/Transfuse.app for Apple silicon, or build/intel/Transfuse.app with "intel".
 # Blood 0.0.25 can't link with Apple clang 16 (anomalyco/blood#1926). If yours is that old,
 # put a newer clang in .toolchain/ or set BLOOD_CC.
 set -eu
@@ -10,9 +10,15 @@ fi
 SDKROOT=$(xcrun --show-sdk-path)
 export SDKROOT
 app="build/Transfuse.app"
+target="arm64-apple-macosx15.0"
+if [ "${1:-}" = intel ]; then
+  app="build/intel/Transfuse.app"
+  target="x86_64-apple-macosx15.0"
+  export BLOOD_CPU=x86-64
+fi
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS"
-blood build transfuse.app.main --opt z -o "$app/Contents/MacOS/transfuse"
+blood build transfuse.app.main --opt z --target "$target" -o "$app/Contents/MacOS/transfuse"
 strip -x "$app/Contents/MacOS/transfuse"
 cat > "$app/Contents/Info.plist" <<'P'
 <?xml version="1.0" encoding="UTF-8"?>
