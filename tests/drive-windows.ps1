@@ -107,6 +107,12 @@ Get-ChildItem $box | ForEach-Object Name
 if (!(Test-Path "$box\Shop\Users\Add.http") -or !(Test-Path "$box\Shop\Teapot.http")) { Fail 'importing' }
 
 [void][Win]::SetForegroundWindow($p.MainWindowHandle)
+Click 178 106; Shot run-ask; Click 916 159; Start-Sleep 4   # Runs the Shop folder
+Shot run
+if (!(curl.exe -s localhost:8765/seen).Contains('"GET /teapot", "POST /users", "GET /users", "GET /seen"')) { Fail 'running a folder' }
+Click 800 220; Click 600 66; Keys '{ENTER}'; Start-Sleep 2
+
+[void][Win]::SetForegroundWindow($p.MainWindowHandle)
 Click 190 28; Start-Sleep 5
 Keys "$PSScriptRoot\bruno\opencollection.yml"; Keys '{ENTER}'; Start-Sleep 4
 Shot bruno

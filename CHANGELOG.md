@@ -2,10 +2,12 @@
 
 ## 2026-12-29
 
-Transfuse 0.2.0 adds Bruno, 0.3.0 adds MCP, 0.4.0 adds Postman backups, 0.5.0 adds environments and folders, 0.6.0 adds more sign-ins, 0.7.0 adds tables for queries and forms, with file upload, and 0.8.0 adds curl commands. Everything else under Added came with 0.1.0.
+Transfuse 0.2.0 adds Bruno, 0.3.0 adds MCP, 0.4.0 adds Postman backups, 0.5.0 adds environments and folders, 0.6.0 adds more sign-ins, 0.7.0 adds tables for queries and forms, with file upload, 0.8.0 adds curl commands, and 0.9.0 runs whole folders. Everything else under Added came with 0.1.0.
 
 ### Added
 
+- **0.9.0:** Run a folder. The play button beside a folder sends every request in it, one after another, and lists how each one went. Click one to open it.
+- **0.9.0:** AI tools can run a folder too, with `run_folder`. They get each status and the start of each reply, so they can tell you what a change to your API broke.
 - **0.8.0:** Paste a curl command into the address, and it becomes a new request. It reads commands from docs and from the "Copy as cURL" of browsers, for Bash and for the Windows command line. If something can't be taken over, such as a file or a proxy, the app says so.
 - **0.8.0:** Copy as curl. It copies the open request as a command, with the values of the environment filled in.
 - **0.7.0:** File upload. A body can be a form with files, or a whole file. Pick the file from the Body tab. Only its path is saved with the request.

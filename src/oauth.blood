@@ -114,7 +114,7 @@ pub linear struct SignIn {
     trouble: str
 }
 
-priv fn now_ms() -> u64 needs { std.sys.Clock } { std.sys.Clock.now() / 1_000_000 }
+fn now_ms() -> u64 needs { std.sys.Clock } { std.sys.Clock.now() / 1_000_000 }
 
 priv fn random_text() -> str needs { std.sys.Random } {
     let got: Option<Vec<u8>> = try std.sys.Random.bytes(32)

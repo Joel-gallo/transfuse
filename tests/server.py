@@ -8,6 +8,7 @@ import re
 import urllib.parse
 
 challenges = {}
+seen = []
 
 
 def md5(text):
@@ -43,7 +44,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         body = self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode()
         out = json.dumps({"method": self.command, "path": self.path, "headers": dict(self.headers), "body": body}, ensure_ascii=False).encode()
         status, extra = 200, {"Content-Type": "application/json"}
-        if self.path == "/users":
+        seen.append(self.command + " " + self.path)
+        if self.path == "/seen":
+            out = json.dumps(seen[-20:]).encode()
+        elif self.path == "/users":
             out = b'{"users":[{"id":1,"name":"Ada Lovelace","langs":["\xe6\x97\xa5\xe6\x9c\xac\xe8\xaa\x9e","\xc3\xa9"],"admin":true},{"id":2,"name":"Alan Turing","admin":false}],"page":1,"next":null}'
         elif self.path == "/moved":
             status, out, extra["Location"] = 302, b"", "/after"

@@ -178,7 +178,7 @@ priv fn line_row(s: App, mut v: ui.View<Msg>, i: u64, l: Line) {
     let left = 8.0 + std.num.min(l.deep, 6).to_f32() * 12.0
     let st = v.style(ui.Style { bg: .Some(bg), hover_bg: .Some(rgb(EDGE)), radius: 5.0, pad: ui.Insets { left, top: 0.0, right: 4.0, bottom: 0.0 } })
     let label = v.style(ui.Style { color: .Some(rgb(if on { INK } else { 0xbdbab7 })), font: ui.Font.sized(12.5, if l.at is .None { ui.FACE_MEDIUM } else { ui.FACE_REGULAR }) })
-    v.row_ix(i, ui.Box { h: .Fixed(28.0), gap: 8.0, align: .Center, style: st }) { mut v =>
+    v.row_ix(i, ui.Box { h: .Fixed(28.0), gap: if l.at is .None { 4.0 } else { 8.0 }, align: .Center, style: st }) { mut v =>
         if l.at is .Some(at) {
             v.on_click(.Open(at))
             let method = s.saved[at].request.method
@@ -189,6 +189,11 @@ priv fn line_row(s: App, mut v: ui.View<Msg>, i: u64, l: Line) {
             v.on_click(.Fold(l.dir.clone()))
             v.system_symbol("chev", if l.open { "chevron.down" } else { "chevron.right" }, 12.0, 10.0, 1u8, .Color { color: rgb(QUIET) })
             v.text_box("name", l.name, .Fill, .Fixed(17.0), label)
+            v.stack("run", ui.Box { w: .Fixed(22.0), h: .Fixed(22.0) }) { mut v =>
+                v.button_box("action", "", .Fill, .Fill, v.style(ui.Style { hover_bg: .Some(rgb(LIT)), radius: 4.0 }), .Run(l.dir.clone()))
+                v.describe(0u8, "Run")
+                v.row("mark", ui.Box { h: .Fill, align: .Center }) { mut v => v.decorative(); v.system_symbol("play", "play.fill", 22.0, 9.0, 1u8, .Color { color: rgb(QUIET) }) }
+            }
             let add = v.style(ui.Style { color: .Some(rgb(QUIET)), hover_bg: .Some(rgb(LIT)), radius: 4.0, font: ui.Font.aligned(14.0, ui.FACE_REGULAR, .Center), pad: ui.Insets.xy(0.0, 2.0) })
             v.button_box("add", "+", .Fixed(22.0), .Fixed(22.0), add, .NewIn(l.dir.clone()))
         }
@@ -288,7 +293,7 @@ priv fn tab(mut v: ui.View<Msg>, key: str, label: str, which: Which, now: Which)
 }
 
 priv fn outcome(s: App, mut v: ui.View<Msg>) {
-    if s.sending { return }
+    if s.sending || !s.run.dir.is_empty() { return }
     let .Some(r) = s.result else { return }
     if r.status == 0 { return }
     let ink = if r.status < 300 { 0x6fcf97 } else if r.status < 400 { 0x6ea8fe } else if r.status < 500 { 0xf2b84b } else { 0xf2707a }
@@ -301,6 +306,7 @@ priv fn outcome(s: App, mut v: ui.View<Msg>) {
 
 priv fn answer(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
     let quiet = ui.Style { color: .Some(rgb(QUIET)), font: ui.Font.sized(13.0, ui.FACE_REGULAR), pad: ui.Insets.all(18.0) }
+    if !s.run.dir.is_empty() { run(s, s.run, mut v, w, h); return }
     if s.sending {
         v.text("wait", if s.browsing { "Sign in in your browser. The request is sent after that." } else { "Sending..." }, v.style(quiet))
         return
@@ -318,6 +324,46 @@ priv fn answer(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
         return
     }
     pane(mut v, "code", s.code(s.answer), s.answer, w, h, s.code_face)
+}
+
+/// A run of a folder: what it will send, and then how each request went. A click opens a request.
+priv fn run(s: App, r: Run, mut v: ui.View<Msg>, w: f32, h: f32) {
+    let quiet = v.style(ui.Style { color: .Some(rgb(QUIET)), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
+    let bad: u64 = 0
+    for i in 0..r.at { if !transfuse.went_well(r.steps[i].status) { bad += 1 } }
+    let total = r.steps.len()
+    v.col("run", ui.Box { w: .Fixed(w), h: .Fixed(h), gap: 8.0, style: v.style(ui.Style { pad: ui.Insets.xy(12.0, 8.0) }) }) { mut v =>
+        v.row("head", ui.Box { h: .Fixed(30.0), gap: 8.0, align: .Center }) { mut v =>
+            let line = if s.browsing { "Sign in in your browser. The run goes on after that." }
+                else if r.at == 0 && !r.on { "Sends ${if total == 1 { "1 request" } else { "$total requests" }} in ${r.dir}, one after another" }
+                else { "${r.dir}: ${r.at} of $total sent, $bad failed" }
+            v.text_box("line", line, .Fill, .Fixed(18.0), v.style(ui.Style { color: .Some(rgb(INK)), font: ui.Font.sized(13.0, ui.FACE_MEDIUM) }))
+            if r.on { ui.kit.button(mut v, "stop", "Stop", ui.kit.ButtonStyle { size: .Sm }, .Dark, .Cancel) } else {
+                ui.kit.button(mut v, "start", if r.at == 0 { "Run" } else { "Run again" }, ui.kit.ButtonStyle { kind: .Primary, size: .Sm }, .Dark, .StartRun)
+                ui.kit.button(mut v, "close", "Close", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, .Dark, .CloseRun)
+            }
+        }
+        if r.at == 0 && !r.on {
+            v.text_box("env", if s.env.is_empty() { "No environment is in use." } else { "With the ${s.env} environment." }, .Fill, .Fixed(17.0), quiet)
+        }
+        v.scroll("steps", ui.Box { h: .Fill, gap: 1.0 }) { mut v =>
+            for i in 0..total { step_row(s, mut v, i, r.steps[i], i < r.at, r.on && i == r.at) }
+        }
+    }
+}
+
+priv fn step_row(s: App, mut v: ui.View<Msg>, i: u64, p: Step, done: bool, now: bool) {
+    let well = transfuse.went_well(p.status)
+    let mono = ui.Font.sized(11.0, ui.FACE_MONO)
+    v.row_ix(i, ui.Box { h: .Fixed(26.0), gap: 8.0, align: .Center, style: v.style(ui.Style { hover_bg: .Some(rgb(EDGE)), radius: 5.0, pad: ui.Insets.xy(8.0, 0.0) }) }) { mut v =>
+        for k in 0..s.saved.len() { if s.saved[k].name == p.name { v.on_click(.Open(k)) } }
+        let mark = if now { "..." } else if !done { "" } else if p.status == 0 { "Error" } else { "${p.status}" }
+        v.text_box("mark", mark, .Fixed(38.0), .Fixed(15.0), v.style(ui.Style { color: .Some(rgb(if well || !done { 0x6fcf97 } else { 0xf2707a })), font: mono }))
+        v.text_box("method", p.method, .Fixed(50.0), .Fixed(15.0), v.style(ui.Style { color: .Some(rgb(method_ink(p.method))), font: mono }))
+        v.text_box("name", p.name, .Fill, .Fixed(17.0), v.style(ui.Style { color: .Some(rgb(INK)), font: ui.Font.sized(12.5, ui.FACE_REGULAR) }))
+        let quiet = v.style(ui.Style { color: .Some(rgb(QUIET)), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
+        if done { v.text_box("facts", if p.status == 0 { p.error.clone() } else { transfuse.time_text(p.micros) }, if p.status == 0 { .Fill } else { .Fixed(60.0) }, .Fixed(17.0), quiet) }
+    }
 }
 
 priv fn small_field(mut v: ui.View<Msg>, empty: bool) -> ui.FieldSpec {

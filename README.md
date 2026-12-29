@@ -23,13 +23,14 @@ Transfuse is free and open source, for personal and commercial use.
 1. Sends a request with a method, an address, headers and a body.
 2. Edits the query and forms as tables, and [uploads files](#queries-forms-and-files).
 3. Makes a request from a pasted [curl command](#curl-commands), and copies one as curl.
-4. Shows the reply with its status, time and size. JSON is laid out and coloured.
-5. Keeps every request you send as a `.http` file in `~/Transfuse`. There is no account.
-6. Sorts requests into [folders](#folders), and searches them.
-7. Switches between [environments](#environments-and-variables), such as local and production.
-8. [Signs in](#sign-ins) with a token, a password, Digest, NTLM, an AWS signature or OAuth 2.0.
-9. Imports Postman collections, in the v2.0 and v2.1 formats, and Bruno collections, in the YAML and `.bru` formats.
-10. Lets AI tools send your saved requests, [through MCP](#use-it-from-ai-tools).
+4. [Runs a whole folder](#run-a-folder) of requests.
+5. Shows the reply with its status, time and size. JSON is laid out and coloured.
+6. Keeps every request you send as a `.http` file in `~/Transfuse`. There is no account.
+7. Sorts requests into [folders](#folders), and searches them.
+8. Switches between [environments](#environments-and-variables), such as local and production.
+9. [Signs in](#sign-ins) with a token, a password, Digest, NTLM, an AWS signature or OAuth 2.0.
+10. Imports Postman collections, in the v2.0 and v2.1 formats, and Bruno collections, in the YAML and `.bru` formats.
+11. Lets AI tools send your saved requests, [through MCP](#use-it-from-ai-tools).
 
 On Windows and Linux, press Ctrl instead of Command.
 
@@ -47,6 +48,16 @@ On Windows and Linux, press Ctrl instead of Command.
 3. To find a request, type part of its name, folder or address in Search.
 
 Folders are real folders in `~/Transfuse`. To rename, move or delete a whole folder, do it in Finder or your file manager, then open Transfuse again.
+
+## Run a folder
+
+1. Click the play button beside a folder. Transfuse shows what it will send.
+2. Click Run. Every request in the folder and its subfolders is sent, one after another, with the environment in use.
+3. Look at the list. A request failed if it got no reply, or a status of 400 or higher. Click one to open it.
+
+Requests are sent in the order of their names, folder by folder. To change the order, put numbers in front, such as `1 Sign in` and `2 List`. A run really sends everything, so a `DELETE` in the folder deletes. Values from one reply can't be used in the next request.
+
+To also check what is in the replies, let an [AI tool](#use-it-from-ai-tools) run the folder.
 
 ## Queries, forms and files
 
@@ -166,7 +177,7 @@ Scripts, tests, gRPC, WebSocket and other kinds of sign-in are left out. The app
 
 ## Use it from AI tools
 
-Transfuse is also an MCP server. Claude Code, Cursor and other AI tools can list, read, send and save requests with it. Open the app once first, so your system lets it run.
+Transfuse is also an MCP server. Claude Code, Cursor and other AI tools can list, read, send and save requests with it, and run whole folders. Open the app once first, so your system lets it run.
 
 For Claude Code on a Mac, with the app in Applications:
 
@@ -187,9 +198,10 @@ For other tools, add this to their MCP settings. On Windows and Linux, use the p
 }
 ```
 
+- **Checking an API:** ask for it in your own words, such as "I changed the users API. Run the Shop folder in Transfuse and tell me what broke." The AI tool sends the whole folder, reads the start of each reply and judges it. A long run is split into parts.
 - **Environments:** requests are sent with the environment you chose in the window. The AI tool sees its name and can't switch it.
 - **Your sign-ins:** the AI tool can send a saved request with its sign-in, but Transfuse hides the values of headers and address parts that look like tokens or passwords. It doesn't hide secrets in a body, or ones the server repeats in its reply. The AI tool can't save a request that uses a variable whose name looks like a token or password.
-- **Requests can change data.** A saved `DELETE` really deletes. Let your AI tool ask you before it sends.
+- **Requests can change data.** A saved `DELETE` really deletes, also in a run of a folder. Let your AI tool ask you before it sends.
 - **Uploads:** the AI tool can send a saved request that has a file you chose. It can't add a file itself.
 - **Files:** the AI tool could still open `~/Transfuse` itself if you let it read your files.
 - **OAuth 2.0:** the AI tool can send a saved request that you have signed in to. If it needs your browser, it is told to ask you. It can't add an OAuth 2.0 sign-in itself.

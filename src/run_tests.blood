@@ -1,0 +1,23 @@
+/// Runs of a folder. This needs `tests/server.py` and `TRANSFUSE_LIVE=1`.
+namespace transfuse.app
+
+test "a real run sends every request in its folder in order" {
+    provide { std.sys.Host } {
+        if std.sys.Env.var("TRANSFUSE_LIVE") is .None { return }
+        let dir = std.path.join(std.sys.Env.var("RUNNER_TEMP") ?? std.sys.Env.var("TMPDIR") ?? "/tmp", "transfuse-run")
+        for (name, path) in [("R/1", "/users"), ("R/2", "/teapot"), ("R/S/3", "/x"), ("4", "/no")] { transfuse.save(dir, name, transfuse.Request { url: "127.0.0.1:8765$path" })? }
+        let s = App.start(dir)
+        tell(mut s, .Run("R"))
+        tell(mut s, .StartRun)
+        let wire: Option<transfuse.Wire> = .None
+        defer if move wire is .Some(w) { transfuse.Wire.drop(move w) }
+        let sign: Option<transfuse.SignIn> = .None
+        defer if move sign is .Some(i) { transfuse.SignIn.drop(move i) }
+        let end = transfuse.now_ms() + 20_000
+        while s.run.on && transfuse.now_ms() < end { let _ = exchange(mut s, mut wire, mut sign); std.sys.Clock.sleep(std.time.millis(1)) }
+        let got: Vec<i64> = []
+        for p in s.run.steps { got.push(p.status) }
+        assert got == [200, 418, 200] && s.run.steps[2].name == "R/S/3"
+        for name in ["R/1", "R/2", "R/S/3", "4"] { std.sys.Fs.remove(transfuse.path_of(dir, name))? }
+    }
+}

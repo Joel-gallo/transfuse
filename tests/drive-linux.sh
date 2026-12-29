@@ -111,6 +111,11 @@ pick "$here/collection.json" import
 ls -1 "$box"
 [ -f "$box/Shop/Users/Add.http" ] && [ -f "$box/Shop/Teapot.http" ] || fail 'importing'
 
+click 178 106; shot run-ask; click 1088 159; sleep 2   # Runs the Shop folder
+shot run
+curl -s localhost:8765/seen | grep -q '"GET /teapot", "POST /users", "GET /users", "GET /seen"' || fail 'running a folder'
+click 900 220; shot run-open; click 700 66; key Return; sleep 1   # Opens one from the list and sends it
+
 pick "$here/bruno/opencollection.yml" bruno
 grep -q 'GET {{host}}/ping' "$box/Ward/Ping.http" && grep -q 'token=abc' "$box/Local.env" || fail 'importing from Bruno'
 click 100 222; click 700 66; key Return; sleep 2   # Ping, in the Ward folder

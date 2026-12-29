@@ -4,16 +4,20 @@ namespace transfuse
 
 /// The first one has no opening handshake. The others start with `initialize`.
 priv const VERSIONS: [str; 5] = ["2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
-priv const SERVER: str = r#"{"name":"transfuse","title":"Transfuse","version":"0.8.0"}"#
+priv const SERVER: str = r#"{"name":"transfuse","title":"Transfuse","version":"0.9.0"}"#
 priv const ABOUT: str = "Transfuse keeps the user's HTTP requests. Prefer send_saved_request when a saved request fits, because it signs in with the user's own headers. Their values are hidden from you. {{name}} stands for a value from the environment the user chose."
 priv const HIDDEN: str = "(hidden)"
 priv const SHOWN_MAX: u64 = 100_000
 priv const WAIT_MS: u64 = 60_000
+/// Many AI tools give up on an answer after a minute. A run starts nothing new after the first of these.
+priv const RUN_MS: u64 = 25_000
+priv const RUN_WAIT_MS: u64 = 30_000
 
 priv const TOOLS: str = r#"[
 {"name":"list_requests","title":"List saved requests","description":"Lists the requests saved in Transfuse, with their names, methods and addresses. A name such as Shop/Users/List is in folders. Also says which environment is in use.","inputSchema":{"type":"object","properties":{},"additionalProperties":false},"annotations":{"readOnlyHint":true,"openWorldHint":false}},
 {"name":"get_request","title":"Read a saved request","description":"Shows a saved request with its headers and body. Values of sign-in headers are hidden.","inputSchema":{"type":"object","properties":{"name":{"type":"string","description":"A name from list_requests"}},"required":["name"],"additionalProperties":false},"annotations":{"readOnlyHint":true,"openWorldHint":false}},
 {"name":"send_saved_request","title":"Send a saved request","description":"Sends a saved request with its sign-in and the values of the environment in use, and returns the status, headers and body. It can change or delete data on the server.","inputSchema":{"type":"object","properties":{"name":{"type":"string","description":"A name from list_requests"}},"required":["name"],"additionalProperties":false},"annotations":{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":true}},
+{"name":"run_folder","title":"Send every request in a folder","description":"Sends the saved requests in a folder and its subfolders, one after another in the order of their names, and returns each status and the start of each body. Use it to find out whether an API still works after a change: read the replies and judge them yourself, because a status of 200 can still have wrong data. It can change or delete data on the server, so look at the requests first.","inputSchema":{"type":"object","properties":{"folder":{"type":"string","description":"A folder, such as Shop or Shop/Users"},"start_at":{"type":"string","description":"The name of the request to start at, to go on after a run that stopped"}},"required":["folder"],"additionalProperties":false},"annotations":{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":true}},
 {"name":"send_request","title":"Send a new request","description":"Sends an HTTP request without saving it, and returns the status, headers and body. It can change or delete data on the server.","inputSchema":{"type":"object","properties":{"method":{"type":"string","enum":["GET","POST","PUT","PATCH","DELETE","HEAD","OPTIONS"],"default":"GET"},"url":{"type":"string"},"headers":{"type":"object","additionalProperties":{"type":"string"}},"body":{"type":"string"}},"required":["url"],"additionalProperties":false},"annotations":{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":true}},
 {"name":"save_request","title":"Save a request","description":"Saves a new request in Transfuse without sending it. Put it in folders with a name such as Shop/Users/List. {{name}} is filled in from the user's environment when it is sent, but not for tokens or passwords. It never replaces one: if the name is taken, the new one gets a number.","inputSchema":{"type":"object","properties":{"name":{"type":"string"},"method":{"type":"string","enum":["GET","POST","PUT","PATCH","DELETE","HEAD","OPTIONS"],"default":"GET"},"url":{"type":"string"},"headers":{"type":"object","additionalProperties":{"type":"string"}},"body":{"type":"string"}},"required":["name","url"],"additionalProperties":false},"annotations":{"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}}
 ]"#
@@ -92,7 +96,7 @@ priv fn refusal(id: str, code: i64, why: str) -> str {
 /// Whether it worked and what to say, or nothing if there is no such tool.
 priv fn use_tool(name: str, args: std.json.Value, folder: str) -> Option<(bool, str)> needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Random } {
     let own = match name {
-        "list_requests" | "get_request" | "send_saved_request" => true
+        "list_requests" | "get_request" | "send_saved_request" | "run_folder" => true
         "send_request" | "save_request" => false
         _ => return .None
     }
@@ -110,9 +114,9 @@ priv fn use_tool(name: str, args: std.json.Value, folder: str) -> Option<(bool, 
         for r in list { out.push("${r.name}: ${r.request.method} ${hide_address(r.request.url)}\n") }
         return .Some((true, out))
     }
+    if name == "run_folder" { return .Some(run_folder(list, folder, args)) }
     let r = Request {}
     let title = text_of(args, "name")
-    let held = Request {}
     if own {
         let found = false
         for s in list { if !found && s.name == title { r = s.request.clone(); found = true } }
@@ -151,39 +155,95 @@ priv fn use_tool(name: str, args: std.json.Value, folder: str) -> Option<(bool, 
         if (try save(folder, free, r)) is .Err(_) { return .Some((false, "Could not save to $folder")) }
         return .Some((true, "Saved as \"$free\"."))
     }
-    if r.body.len() > 9_000_000 { return .Some((false, "The body is too large. It can be up to 9 MB.")) }
-    if own {
-        let env = chosen_env(folder)
-        let (full, missing) = filled(folder, title, env, r)
-        if missing is .Some(name) { return .Some((false, "Not sent. {{$name}} has no value${if env.is_empty() { "" } else { " in the $env environment" }}. The user has to add it in Transfuse, under Variables.")) }
-        r = full
-        if r.lost_file() is .Some(why) { return .Some((false, "Not sent. $why")) }
-        held = r.clone()
-        let (ready, want) = signed(folder, r, now_s())
-        r = ready
-        if want is .Some(want) {
-            if sign_in_now(folder, want) is .Some(why) { return .Some((false, "Not sent. $why")) }
-            r = signed(folder, r, now_s()).0
-        }
-    }
-    if !own {
+    let got = if own { send_own(folder, title, r, WAIT_MS) } else {
         let plain = r.clone()
         pack(mut r, plain, Map.new<str, str>(), false)
         if !r.parts.is_empty() { r.body = "" }
+        deliver(r, WAIT_MS)
     }
-    if sign_in_of(r.headers).0 == .OAuth { return .Some((false, "Not sent. The sign-in gave no token that can be used.")) }
+    match got { .Ok(reply) => .Some((true, told(reply))), .Err(why) => .Some((false, why)) }
+}
+
+/// Sends a saved request with its sign-in and the values of the environment in use.
+priv fn send_own(folder: str, title: str, r: Request, most: u64) -> Result<Reply, str> needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Random } {
+    let env = chosen_env(folder)
+    let (full, missing) = filled(folder, title, env, r)
+    if missing is .Some(name) { return .Err("Not sent. {{$name}} has no value${if env.is_empty() { "" } else { " in the $env environment" }}. The user has to add it in Transfuse, under Variables.") }
+    if full.lost_file() is .Some(why) { return .Err("Not sent. $why") }
+    let (ready, want) = signed(folder, full, now_s())
+    if want is .Some(want) {
+        if sign_in_now(folder, want) is .Some(why) { return .Err("Not sent. $why") }
+        ready = signed(folder, full, now_s()).0
+    }
+    if sign_in_of(ready.headers).0 == .OAuth { return .Err("Not sent. The sign-in gave no token that can be used.") }
+    let got = deliver(ready, most)
+    if got is .Ok(reply) && reply.status == 401 { expire_token(folder, full) }
+    got
+}
+
+/// Sends a request and waits for the reply, but not longer than `most` milliseconds.
+priv fn deliver(r: Request, most: u64) -> Result<Reply, str> needs { std.sys.Process, std.sys.Clock } {
+    if r.body.len() > 9_000_000 { return .Err("The body is too large. It can be up to 9 MB.") }
     let started: Option<Wire> = try Wire.start(r)
-    let .Some(w) = move started else { return .Some((false, "Could not start curl")) }
-    let waited: u64 = 0
+    let .Some(w) = move started else { return .Err("Could not start curl") }
+    let end = now_ms() + most
     while !w.pump() {
-        if waited >= WAIT_MS { Wire.drop(move w); return .Some((false, "There was no complete reply within a minute.")) }
+        if now_ms() > end { Wire.drop(move w); return .Err("There was no complete reply within ${most / 1000} seconds.") }
         std.sys.Clock.sleep(std.time.millis(5))
-        waited += 5
     }
     let got = Wire.finish(move w)
-    if got.status == 401 { expire_token(folder, held) }
-    if got.status == 0 { return .Some((false, got.error.clone())) }
-    .Some((true, told(got)))
+    if got.status == 0 { .Err(got.error.clone()) } else { .Ok(got) }
+}
+
+/// The saved requests in a folder and in the folders inside it. They are in the order of the list.
+pub fn in_folder(list: Vec<Saved>, dir: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for s in list { for d in folders_of(s.name) { if same_name(d, dir) { out.push(s.name.clone()) } } }
+    out
+}
+
+/// Whether a request went well enough that nobody has to look.
+pub fn went_well(status: i64) -> bool { status > 0 && status < 400 }
+
+/// Sends every request in a folder, one after another, and tells the AI tool enough to judge the replies.
+priv fn run_folder(list: Vec<Saved>, folder: str, args: std.json.Value) -> (bool, str) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Random } {
+    let dir = text_of(args, "folder").trim().clone()
+    while dir.ends_with("/") { dir = dir[0..dir.len() - 1].clone() }
+    let names = in_folder(list, dir)
+    if names.is_empty() { return (false, "There are no requests in a folder named \"$dir\". Use list_requests to see the names.") }
+    let from_ = text_of(args, "start_at")
+    let first: u64 = 0
+    if !from_.is_empty() {
+        first = names.len()
+        for i in 0..names.len() { if same_name(names[i], from_) { first = i } }
+        if first == names.len() { return (false, "There is no request named \"$from_\" in $dir.") }
+    }
+    let out = ""
+    let sent: u64 = 0
+    let bad: u64 = 0
+    let end = now_ms() + RUN_MS
+    let next = first
+    while next < names.len() && (sent == 0 || now_ms() < end) {
+        let r = Request {}
+        for s in list { if s.name == names[next] { r = s.request.clone() } }
+        out.push("\n## ${names[next]}: ${r.method} ${hide_address(r.url)}\n")
+        match send_own(folder, names[next], r, RUN_WAIT_MS) {
+            .Ok(reply) => {
+                if !went_well(reply.status) { bad += 1 }
+                out.push("Status ${reply.status}, ${time_text(reply.micros)}, ${size_text(reply.body.len())}\n")
+                let text = if reply.readable() is .Some((text, _)) { text } else { "The body isn't text." }
+                let most = std.num.min(if went_well(reply.status) { 1500 } else { 4000 }, std.num.max(out.len(), SHOWN_MAX) - out.len())
+                if text.len() > most { text = "${text[0..std.text.floor_char_boundary(text, most)]}\n(cut off, send_saved_request shows all of it)" }
+                out.push("$text\n")
+            }
+            .Err(why) => { bad += 1; out.push("$why\n") }
+        }
+        sent += 1
+        next += 1
+    }
+    let head = "Sent $sent of ${names.len()} requests in $dir. $bad had an error or a status of 400 or higher.\n"
+    if next < names.len() { head.push("Stopped because it took long. Call run_folder again with start_at \"${names[next]}\" for the rest.\n") }
+    (true, "$head$out")
 }
 
 /// A reply as text: the status line, the headers, an empty line and the body.

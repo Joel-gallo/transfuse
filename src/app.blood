@@ -41,6 +41,10 @@ pub enum Msg {
     Flip { live: bool, i: u64 }
     PickFile(Want)
     CopyCurl
+    /// Shows what a run of a folder would send, and then starts it.
+    Run(str)
+    StartRun
+    CloseRun
     Url(str)
     Tab(Which)
     Act { which: Which, act: transfuse.Act, pane: transfuse.Pane }
@@ -55,6 +59,12 @@ pub enum Msg {
 
 /// What the reply's status line shows.
 pub struct Result { status: i64, micros: i64, bytes: u64, error: str }
+
+/// One request of a run, and how it went. `status` is 0 if there was no reply.
+pub struct Step { name: str, method: str, status: i64 = 0, micros: i64 = 0, error: str = "" }
+
+/// Every request in a folder, sent one after another. `at` is the next one. Without a folder there is no run.
+pub struct Run { dir: str = "", steps: Vec<Step> = [], at: u64 = 0, on: bool = false }
 
 pub struct App {
     /// The font of the headers, the body and the reply.
@@ -84,6 +94,9 @@ pub struct App {
     /// The option in the menu that the arrow keys are on.
     mark: u64 = 0
     sending: bool = false
+    run: Run = Run {}
+    /// When the request that is on its way was sent.
+    sent_ms: u64 = 0
     /// The request to send next. `main` takes it from here.
     outbox: Option<transfuse.Request> = .None
     /// The request as it was before it got a token, and whether the browser is open for it.
@@ -308,6 +321,7 @@ pub fn App.options(s: App, pick: Pick) -> (Vec<str>, u64) {
 }
 
 priv fn App.stop(mut s: App) {
+    s.run.on = false
     s.sending = false
     s.outbox = .None
     s.browsing = false
@@ -353,7 +367,8 @@ pub fn App.picked(mut s: App, path: str) needs { std.sys.Fs } {
 /// Saves what is open before something else takes its place. Says whether that worked.
 priv fn App.leave(mut s: App) -> bool needs { std.sys.Fs } {
     if !s.store() { return false }
-    s.stop()
+    // A run goes on while the user looks at a request.
+    if !s.run.on { s.stop() }
     true
 }
 
@@ -471,6 +486,21 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
         .Row { live, i, row } => { if s.table() is .Some(t) { s.put(s.request().with_row(t, live, i, row)); s.edited(mut cmds) } }
         .Flip { live, i } => { if s.table() is .Some(t) { s.put(s.request().flipped(t, live, i)); s.edited(mut cmds) } }
         .PickFile(want) => s.choosing = .Some(want)
+        .Run(dir) => {
+            let _ = s.store()
+            s.stop()
+            let steps: Vec<Step> = []
+            for name in transfuse.in_folder(s.saved, dir) { for item in s.saved { if item.name == name { steps.push(Step { name: name.clone(), method: item.request.method.clone() }) } } }
+            s.run = Run { dir, steps }
+        }
+        .StartRun => {
+            let _ = s.store()
+            s.stop()
+            for i in 0..s.run.steps.len() { s.run.steps[i] = Step { name: s.run.steps[i].name.clone(), method: s.run.steps[i].method.clone() } }
+            s.run.at = 0
+            s.run.on = !s.run.steps.is_empty()
+        }
+        .CloseRun => { s.stop(); s.run = Run {} }
         .CopyCurl => {
             let full = transfuse.filled(s.folder, s.name, s.env, s.request()).0
             // A token that has run out still shows what the command looks like.
@@ -484,6 +514,8 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
         .Send => {
             let r = s.request()
             if r.address().is_empty() { return }
+            s.stop()
+            s.run = Run {}
             if s.open is .None { s.dirty = true }
             let _ = s.store()
             let (full, missing) = transfuse.filled(s.folder, if s.open is .Some(i) { s.saved[i].name } else { s.name }, s.env, r)
@@ -544,6 +576,15 @@ priv fn App.fresh(mut s: App, name: str, mut cmds: ui.Cmds<Msg>) needs { std.sys
 fn App.arrived(mut s: App, r: transfuse.Reply) {
     s.sending = false
     s.browsing = false
+    if s.run.on {
+        let i = s.run.at
+        s.run.steps[i].status = r.status
+        s.run.steps[i].micros = r.micros
+        s.run.steps[i].error = r.error.clone()
+        s.run.at += 1
+        s.run.on = s.run.at < s.run.steps.len()
+        return
+    }
     s.imported = false
     s.result = .Some(Result { status: r.status, micros: r.micros, bytes: r.body.len(), error: r.error.clone() })
     let shown = r.readable()
@@ -583,6 +624,8 @@ pub fn App.import_file(mut s: App, path: str) needs { std.sys.Fs } {
     let bytes: Option<Vec<u8>> = try std.sys.Fs.read(path)
     let text: Option<str> = try std.sys.Fs.read_text(path)
     if !s.leave() { return }
+    s.stop()
+    s.run = Run {}
     s.clear_reply()
     s.answer = .Reply
     // The folders that are there keep what is in them.
@@ -672,8 +715,25 @@ fn choose(mut s: App, mut picker: Option<transfuse.Picker>) -> bool needs { std.
     }
 }
 
+/// Gets the next request of a run ready to go. One that can't be sent only counts as failed.
+fn App.step(mut s: App) needs { std.sys.Fs } {
+    if s.sending || !s.run.on { return }
+    let name = s.run.steps[s.run.at].name.clone()
+    let found: Option<transfuse.Request> = .None
+    for item in s.saved { if item.name == name { found = .Some(item.request.clone()) } }
+    let .Some(r) = found else { s.arrived(transfuse.Reply { error: "It was renamed or deleted" }); return }
+    let (full, missing) = transfuse.filled(s.folder, name, s.env, r)
+    if missing is .Some(what) { s.arrived(transfuse.Reply { error: "{{$what}} has no value" }); return }
+    if full.lost_file() is .Some(why) { s.arrived(transfuse.Reply { error: why }); return }
+    if full.address().is_empty() { s.arrived(transfuse.Reply { error: "It has no address" }); return }
+    s.sending = true
+    s.held = .Some(full.clone())
+    s.outbox = .Some(move full)
+}
+
 /// How often to look for more of a reply. It only looks while one is on its way.
 priv const LOOK_MS: u64 = 4
+priv const RUN_WAIT_MS: u64 = 60_000
 
 priv fn keep(mut wire: Option<transfuse.Wire>, move w: transfuse.Wire) needs { std.sys.Process } {
     if std.mem.replace(mut wire, .Some(move w)) is .Some(old) { transfuse.Wire.drop(move old) }
@@ -681,6 +741,10 @@ priv fn keep(mut wire: Option<transfuse.Wire>, move w: transfuse.Wire) needs { s
 
 /// Sends what is waiting and takes in what came back. Says whether there is something new to show.
 fn exchange(mut s: App, mut wire: Option<transfuse.Wire>, mut sign: Option<transfuse.SignIn>) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Random, std.sys.Clock } {
+    // Only what a run did since the last look is new.
+    let before = s.run.at
+    s.step()
+    if s.run.at != before { return true }
     let next = std.mem.replace(mut s.outbox, .None)
     let now = std.mem.replace(mut wire, .None)
     if std.mem.replace(mut sign, .None) is .Some(i) {
@@ -708,6 +772,12 @@ fn exchange(mut s: App, mut wire: Option<transfuse.Wire>, mut sign: Option<trans
             s.arrived(got)
             return true
         }
+        // One request that never ends would hold up the others.
+        if s.run.on && transfuse.now_ms() > s.sent_ms + RUN_WAIT_MS {
+            transfuse.Wire.drop(move w)
+            s.arrived(transfuse.Reply { error: "There was no complete reply within a minute" })
+            return true
+        }
         keep(mut wire, move w)
         return false
     }
@@ -724,7 +794,7 @@ fn exchange(mut s: App, mut wire: Option<transfuse.Wire>, mut sign: Option<trans
         return true
     }
     match try transfuse.Wire.start(r) {
-        .Ok(w) => { keep(mut wire, move w); false }
+        .Ok(w) => { keep(mut wire, move w); s.sent_ms = transfuse.now_ms(); false }
         .Err(_) => { s.arrived(transfuse.Reply { error: "Could not start curl" }); true }
     }
 }
@@ -755,7 +825,7 @@ pub fn main() -> u8 {
         let running = true
         while running {
             let host = r.window_handle(ui.app.MAIN)
-            r.set_idle_wait_ms(if wire is .Some(_) { LOOK_MS } else if sign is .Some(_) { 20 } else if picker is .Some(_) { 50 } else { ui.app.DEFAULT_IDLE_WAIT_MS })
+            r.set_idle_wait_ms(if wire is .Some(_) || s.run.on { LOOK_MS } else if sign is .Some(_) { 20 } else if picker is .Some(_) { 50 } else { ui.app.DEFAULT_IDLE_WAIT_MS })
             running = r.next(
                 mut s,
                 { _s, mut sh =>

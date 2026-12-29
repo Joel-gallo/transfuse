@@ -36,7 +36,7 @@ def use(tool, **args):
 assert ask("initialize", protocolVersion="2025-11-25", capabilities={})["serverInfo"]["name"] == "transfuse"
 app.stdin.write(b'{"jsonrpc":"2.0","method":"notifications/initialized"}\r\n')
 assert "2026-07-28" in ask("server/discover")["supportedVersions"]
-assert len(ask("tools/list")["tools"]) == 5
+assert len(ask("tools/list")["tools"]) == 6
 assert use("list_requests") == (False, "Users: GET localhost:8765/echo?api_key=(hidden)\n")
 assert "s3cret" not in use("get_request", name="Users")[1]
 bad, text = use("send_saved_request", name="users")
@@ -55,6 +55,15 @@ for name, text in {"Local.env": "host=localhost:8765\napi_token=s3cret\n", ".env
 bad, text = use("send_saved_request", name="Shop/List")
 assert not bad and "/list" in text and "s3cret" in text, text
 assert use("save_request", name="Shop/Look", url="{{host}}/{{api_token}}")[0]
+for name, path in {"1 ok": "users", "2 bad": "teapot", "Sub/3 big": "big"}.items():
+    os.makedirs(os.path.dirname(os.path.join(box, "Run", name)), exist_ok=True)
+    with open(os.path.join(box, "Run", name + ".http"), "w", newline="") as f:
+        f.write("GET {{host}}/" + path + "\n\n")
+bad, text = use("run_folder", folder="run/")
+assert not bad and text.startswith("Sent 3 of 3 requests in run. 1 had an error"), text
+assert text.index("Ada Lovelace") < text.index("Status 418") < text.index("cut off") and len(text) < 5000, text
+assert use("run_folder", folder="Run", start_at="Run/2 bad")[1].startswith("Sent 2 of 3")
+assert use("run_folder", folder="Nope")[0]
 # Only the user can send a file.
 own = os.path.join(box, "Users.http")
 for body, head in [("a=@" + own, {"Content-Type": "multipart/form-data"}), ("# a=@" + own, {"content-type": "Multipart/Form-Data"}), ("< " + own, {})]:

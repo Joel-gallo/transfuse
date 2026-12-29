@@ -321,3 +321,36 @@ test "a pasted curl command becomes a new request" {
         assert r.s.curled is .None && r.s.url == "curl a"
     }
 }
+
+test "a folder is run with two clicks, and a click opens a request" {
+    provide { std.sys.MemFs } {
+        for name in ["A/one", "A/B/two", "Other", "AB/no"] { transfuse.save("/box", name, transfuse.Request { url: "{{x}}/${transfuse.split_name(name).1}" })? }
+        let r = rig()
+        r.click(178.0, SIDE_TOP + 94.0)
+        assert r.s.run.dir == "A" && r.s.run.steps.len() == 2 && !r.s.run.on && !r.s.sending
+        r.click(1088.0, 159.0)
+        assert r.s.run.on
+        r.s.step()
+        assert r.s.run.at == 1 && r.s.run.steps[0].name == "A/B/two" && r.s.run.steps[0].error == "{{x}} has no value"
+        // Looking at a request doesn't stop the run.
+        r.w.invalidate()
+        r.frame()
+        r.click(900.0, 200.0)
+        assert r.s.open is .Some(i) && r.s.saved[i].name == "A/B/two" && r.s.run.on
+        let _ = try std.sys.Fs.write("/box/variables.env", std.bytes.of_str("x=a.test\n"))
+        r.s.step()
+        assert r.s.sending && r.s.outbox is .Some(q) && q.url == "a.test/one"
+        r.s.arrived(transfuse.Reply { status: 200, micros: 5 })
+        assert !r.s.run.on && !r.s.sending && r.s.run.at == 2 && r.s.run.steps[1].status == 200 && r.s.result is .None
+        // Sending one request shows its reply again.
+        tell(mut r.s, .Send)
+        assert r.s.run.dir == "" && r.s.sending
+        tell(mut r.s, .Run("A"))
+        tell(mut r.s, .StartRun)
+        r.s.step()
+        tell(mut r.s, .Cancel)
+        assert !r.s.run.on && !r.s.sending && r.s.outbox is .None
+        r.w.invalidate()
+        r.frame()
+    }
+}
