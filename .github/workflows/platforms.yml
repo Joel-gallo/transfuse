@@ -15,7 +15,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Use it
         run: |
-          bash tests/diag.sh
+          clang -O1 -fobjc-arc tests/blit.m -o blit -framework Foundation -framework Metal && ./blit; system_profiler SPDisplaysDataType | grep -E 'Chipset|Type|Metal' ; mkdir -p build; date > build/x-mac.png
       - uses: actions/upload-artifact@v4
         if: always()
         with:
