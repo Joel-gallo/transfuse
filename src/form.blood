@@ -238,6 +238,26 @@ pub fn Request.reads_files(r: Request) -> bool {
     false
 }
 
+/// Takes out the files that a request from someone else names, so it can't send one of this computer. Says which they were.
+priv fn disarm(mut r: Request) -> Vec<str> {
+    let was: Vec<str> = []
+    // A line break in the address would become a header or a body in the file.
+    r.url = r.url.replace("\r", "").replace("\n", "")
+    r = Request.from_file(r.to_file())
+    if r.shape() is .File && !r.upload_path().is_empty() { was.push(r.upload_path()); r.body = "< " }
+    if r.shape() is .Parts {
+        let (on, off) = r.rows(.Parts)
+        for (rows, live) in [(on, true), (off, false)] {
+            for i in 0..rows.len() {
+                if !rows[i].file || rows[i].value.is_empty() { continue }
+                was.push(rows[i].value.clone())
+                r = r.with_row(.Parts, live, i, .Some(Row { name: rows[i].name.clone(), file: true }))
+            }
+        }
+    }
+    was
+}
+
 /// Gets the body of `r` ready for curl, with its values filled in. A value can't turn into a file.
 priv fn pack(mut out: Request, r: Request, vars: Map<str, str>, form: bool) {
     match r.shape() {
