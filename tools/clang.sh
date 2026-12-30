@@ -2,6 +2,7 @@
 # Clang for a small app. tools/bundle.sh and the Linux build put it beside the real clang, and Blood runs it.
 # Blood builds the C code of its window for speed. This builds it for size, and links with LLVM's
 # linker, which can shrink the whole app at once and merge equal functions.
+# SHADERS is what tools/pack-shaders.py printed, if the build uses that.
 here=$(dirname "$0")
 link=1
 n=$#
@@ -17,5 +18,14 @@ while [ "$n" -gt 0 ]; do
 done
 if [ -n "$link" ]; then
   set -- "$@" -fuse-ld=lld -Wl,--icf=safe
+  if [ "$(uname)" = Darwin ]; then
+    # Leaves out a list of functions that only debuggers read, and looks for repeated code more often.
+    set -- "$@" -lcompression -Wl,-no_function_starts -Wl,-mllvm,-machine-outliner-reruns=3
+  fi
+else
+  # The C code waits for the linker too, which then sees it together with the rest. On Linux, that would lose
+  # the names of the libraries that Blood's window needs.
+  [ "$(uname)" != Darwin ] || set -- -flto=full "$@"
+  [ -z "${SHADERS:-}" ] || set -- -ivfsoverlay "$SHADERS" "$@"
 fi
 exec "$here/clang" "$@"

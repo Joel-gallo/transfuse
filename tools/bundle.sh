@@ -7,10 +7,12 @@ cd "$(dirname "$0")/.."
 lto=off
 if [ -z "${BLOOD_CC:-}" ] && [ -x .toolchain/bin/clang ]; then
   export BLOOD_CC="$PWD/.toolchain/bin/clang"
-  # With LLVM's linker beside that clang, the app gets 0.3 MB smaller.
+  # With LLVM's linker beside that clang, the app gets 0.4 MB smaller.
   if [ -x .toolchain/bin/ld64.lld ]; then
     cp tools/clang.sh .toolchain/bin/clang-small
     export BLOOD_CC="$PWD/.toolchain/bin/clang-small"
+    SHADERS=$(python3 tools/pack-shaders.py build/shaders)
+    export SHADERS
     lto=full
   fi
 fi
@@ -43,5 +45,8 @@ cat > "$app/Contents/Info.plist" <<'P'
   <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 P
-codesign --force --sign - "$app"
+# Apple silicon has pages of 16 KB, so one checksum for each of those is enough.
+page=16384
+[ "${1:-}" != intel ] || page=4096
+codesign --force --pagesize "$page" --sign - "$app"
 du -sk "$app"

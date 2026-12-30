@@ -441,7 +441,7 @@ If a service needs more settings, add them to the line in Headers, such as `audi
 
 ## Size and memory
 
-Postman 12.42.3 and Transfuse, on the same machine for each system. The sizes are from Transfuse 0.14.0 and the memory is from 0.1.0, on 29 and 30 December 2026.
+Postman 12.42.3 and Transfuse, on the same machine for each system. The sizes are from the next version of Transfuse and the memory is from 0.1.0, on 29 and 30 December 2026.
 
 | | Transfuse | Postman |
 |---|---|---|
@@ -449,13 +449,13 @@ Postman 12.42.3 and Transfuse, on the same machine for each system. The sizes ar
 | **Mac**, memory when idle | 59 MB | about 400 MB |
 | **Windows**, installed | 2.3 MB | 583 MB |
 | **Windows**, memory when idle | 82 MB | 361 MB |
-| **Linux**, installed | 9.7 MB | 580 MB |
+| **Linux**, installed | 5.0 MB | 580 MB |
 | **Linux**, memory when idle | 162 MB | 556 MB |
 
 - Postman was on its first screen, before any request. It also does far more than Transfuse, and that is part of the difference.
 - Most of Transfuse's memory is the window's own pixels, so a larger window uses more.
 - The Mac is a real one with a Retina screen. Windows and Linux ran on GitHub's machines, which have no graphics card and draw in software. Both apps use more memory that way.
-- On Linux, 7.7 MB of the app is `wgpu-native`, the graphics library that Blood's windows need there.
+- On Linux, 2.9 MB of the app is `wgpu-native`, the graphics library that Blood's windows need there.
 - Memory is the "Footprint" on the Mac, the private working set on Windows and the proportional set size on Linux.
 
 ## Windows and Linux
@@ -583,7 +583,7 @@ The app's own code is Blood. It relies on three things that are not:
 
 You need Blood 0.0.25 and a Clang newer than Apple's version 16 ([anomalyco/blood#1926](https://github.com/anomalyco/blood/issues/1926)). Put it in `.toolchain/` or set `BLOOD_CC`.
 
-For an app as small as the released one, also put LLVM's linker in `.toolchain/bin/`, as `ld64.lld`. Without it the app works the same and is about 0.3 MB larger.
+For an app as small as the released one, also put LLVM's linker in `.toolchain/bin/`, as `ld64.lld`. The build then also needs `python3`, for [tools/pack-shaders.py](tools/pack-shaders.py). Without the linker the app works the same and is about 0.4 MB larger.
 
 ```sh
 tools/bundle.sh   # makes build/Transfuse.app
@@ -601,7 +601,7 @@ python3 tests/mcp.py build/Transfuse.app/Contents/MacOS/transfuse   # AI tools
 
 The app is built without the source lines that a crash would name, because they take 0.2 MB. For a build that names them, take `--strip-blame` out of `tools/bundle.sh`.
 
-To build for Windows and Linux, run the Platforms workflow on GitHub and download its files. It also makes the installers, with `tools/setup.nsi`, `tools/setup.wxs` and `tools/pack-linux.sh`.
+To build for Windows and Linux, run the Platforms workflow on GitHub and download its files. It also makes the installers, with `tools/setup.nsi`, `tools/setup.wxs` and `tools/pack-linux.sh`. For Linux, `tools/wgpu.sh` builds the graphics library with only what the app uses.
 
 ## License
 

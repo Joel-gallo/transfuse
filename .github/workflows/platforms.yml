@@ -65,6 +65,16 @@ jobs:
           path: ${{ runner.temp }}/pkgs
           key: pkgs-${{ runner.os }}-0.0.25-${{ hashFiles('package.lock') }}
       - run: blood pkg fetch
+      # The small one goes in the place of the one that was downloaded.
+      - uses: actions/cache@v4
+        if: matrix.part == 'app'
+        id: wgpu
+        with:
+          path: ${{ runner.temp }}/wgpu
+          key: wgpu-${{ runner.os }}-${{ hashFiles('tools/wgpu.sh') }}
+      - name: Build a small graphics library
+        if: matrix.part == 'app' && steps.wgpu.outputs.cache-hit != 'true'
+        run: sh tools/wgpu.sh "$RUNNER_TEMP/wgpu"
       - name: Test, with a real server
         if: matrix.part == 'test'
         run: |
@@ -75,11 +85,11 @@ jobs:
         if: matrix.part == 'app'
         run: |
           mkdir -p build/transfuse
+          sudo cp "$RUNNER_TEMP/wgpu/libwgpu_native.so" /usr/local/lib/
           sudo cp tools/clang.sh /usr/lib/llvm-19/bin/clang-small
           BLOOD_CC=/usr/lib/llvm-19/bin/clang-small blood build transfuse.app.main --opt z --lto full --strip-blame -o build/transfuse/transfuse
           strip build/transfuse/transfuse
           cp /usr/local/lib/libwgpu_native.so build/transfuse/
-          strip build/transfuse/libwgpu_native.so
           patchelf --set-rpath '$ORIGIN' build/transfuse/transfuse
           tar czf build/transfuse-linux-x86_64.tar.gz -C build transfuse
           ls -l build build/transfuse
@@ -172,8 +182,13 @@ jobs:
         if: matrix.part == 'app'
         run: |
           mkdir build
-          # `--lto full` asks for these two functions once it is too late to find them.
-          $env:LINK = '/INCLUDE:__truncsfhf2 /INCLUDE:__extendhfsf2'
+          # `--lto full` asks for these two functions, and for what unpacks the shaders, once it is too late to find them.
+          $env:LINK = '/INCLUDE:__truncsfhf2 /INCLUDE:__extendhfsf2 cabinet.lib'
+          # The same as tools/clang.sh, in a file that clang always reads: C code for size, and packed shaders.
+          $shaders = python tools/pack-shaders.py build/shaders
+          if ($LASTEXITCODE) { exit 1 }
+          "-flto=full -Xclang -Oz -ivfsoverlay $($shaders.Replace('\', '/'))" | Set-Content -Encoding ascii "C:\Program Files\LLVM\bin\clang.cfg"
+          clang --version
           blood build transfuse.app.main --opt z --lto full --strip-blame -o build/Transfuse.exe
           if ($LASTEXITCODE) { exit 1 }
           Compress-Archive build/Transfuse.exe build/transfuse-windows-x86_64.zip
