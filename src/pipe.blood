@@ -110,7 +110,7 @@ pub fn Pipe.why(mut p: Pipe) -> str {
 
 fn why_not(host: str, said: str) -> str {
     let low = low(said)
-    if low.contains("certificate:") || low.contains("verify error") {
+    if low.contains("certificate:") || low.contains("verify error") || low.contains("certificate verify failed") {
         let why = ""
         for (mark, text) in [("expired", "It has expired."), ("namemismatch", "It is for another server."), ("nottimevalid", "It has expired."), ("name mismatch", "It is for another server."), ("hostname mismatch", "It is for another server."), ("revoked", "It was withdrawn."), ("self-signed", "It is self-signed."), ("self signed", "It is self-signed.")] {
             if why.is_empty() && low.contains(mark) { why = " $text" }

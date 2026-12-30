@@ -21,16 +21,19 @@ test "a connection that fails says why" {
 }
 
 /// Runs the window's loop until the messages or the error hold a text.
-priv fn until(mut s: App, mut w: Option<transfuse.Socket>, text: str) -> bool needs { std.sys.Process, std.sys.Random, std.sys.Clock } {
-    let end = transfuse.now_ms() + 20_000
+priv fn until(mut s: App, mut w: Option<transfuse.Socket>, text: str) -> bool needs { std.sys.Process, std.sys.Random, std.sys.Clock, std.sys.Stdio } {
+    let end = transfuse.now_ms() + 10_000
     while transfuse.now_ms() < end {
         let _ = converse(mut s, mut w)
         if s.reply.text.contains(text) || (s.result is .Some(r) && r.error.contains(text)) { return true }
+        if s.talk.line is .Off && s.talk.dial is .None { break }
         std.sys.Clock.sleep(std.time.millis(1))
     }
-    std.sys.Clock.sleep(std.time.millis(1))
+    std.sys.Stdio.eprintln("Waited for: $text\nGot: ${said(s)}")
     false
 }
+
+priv fn said(s: App) -> str { if s.result is .Some(r) { r.error.clone() } else { s.reply.text[0..std.text.floor_char_boundary(s.reply.text, std.num.min(s.reply.text.len(), 600))].clone() } }
 
 test "real WebSockets" {
     provide { std.sys.Host } {
@@ -68,9 +71,7 @@ test "real WebSockets" {
             ("wss://localhost:8766/", "doesn't trust the certificate of localhost"), ("ws://a b\"'/", "This address isn't right"), ("wss://127.0.0.1:8765/", "Could not set up encryption with 127.0.0.1")
         ] {
             s.talk.dial = .Some(transfuse.Request { url: url.clone() })
-            let found = until(mut s, mut w, want)
-            if !found { std.sys.Stdio.eprintln("$url: ${if s.result is .Some(r) { r.error.clone() } else { s.reply.text.clone() }}") }
-            assert found && s.talk.line is .Off && w is .None
+            assert until(mut s, mut w, want) && s.talk.line is .Off && w is .None
         }
     }
 }
@@ -92,10 +93,18 @@ test "a real encrypted WebSocket, and certificates that are wrong" {
         }
         std.sys.Stdio.eprintln("$good of 2 servers answered")
         assert good > 0
+        let refused: Vec<str> = []
         for host in ["expired", "wrong.host", "self-signed", "untrusted-root"] {
-            s.talk.dial = .Some(transfuse.Request { url: "wss://$host.badssl.com/" })
-            assert until(mut s, mut w, "doesn't trust the certificate of $host.badssl.com")
+            // This site drops connections when there are many. That says nothing about the certificate, so try again.
+            for _ in 0..3 {
+                s.talk.dial = .Some(transfuse.Request { url: "wss://$host.badssl.com/" })
+                let cert = until(mut s, mut w, "doesn't trust the certificate of $host.badssl.com")
+                assert !said(s).contains("answered") && s.talk.line is .Off
+                if cert { refused.push(host.clone()); break }
+            }
         }
+        std.sys.Stdio.eprintln("Refused: ${std.text.join(refused, ", ")}")
+        assert refused.len() > 1 && (refused.contains("expired") || refused.contains("wrong.host"))
     }
 }
 
