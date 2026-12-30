@@ -130,9 +130,15 @@ priv fn Reader.number(mut r: Reader) -> i64 {
     let t = low(r.peek())
     let n: Option<u64> = .None
     if t.starts_with("0x") {
-        let sum: u64 = 0
-        for i in 2..t.len() { let b = t.byte(i).to_u64(); sum = sum << 4 | (if b >= 97 { b - 87 } else { b - 48 }) & 15 }
-        n = .Some(sum)
+        if t.len() > 2 && t.len() <= 18 {
+            let sum: u64 = 0
+            let ok = for i in 2..t.len() {
+                let b = t.byte(i)
+                let d: u64 = if b >= 48 && b <= 57 { (b - 48).to_u64() } else if b >= 97 && b <= 102 { (b - 87).to_u64() } else { break false }
+                sum = sum << 4 | d
+            } else { true }
+            if ok { n = .Some(sum) }
+        }
     } else { n = try std.num.parse_u64(t) }
     let .Some(n) = n else { r.wrong("a number"); return 0 }
     r.at += 1
@@ -344,6 +350,22 @@ priv fn proto_text(path: str) -> Option<str> needs { std.sys.Fs } {
     .Some(if text.starts_with("\u{feff}") { text[3..text.len()].clone() } else { text })
 }
 
+priv fn safe_import(name: str) -> bool {
+    if name.is_empty() || name.starts_with("/") || name.starts_with("\\") { return false }
+    if name.len() >= 2 && name.byte(1) == 58 {
+        let c = name.byte(0)
+        if (c >= 65 && c <= 90) || (c >= 97 && c <= 122) { return false }
+    }
+    let start: u64 = 0
+    for i in 0..name.len() + 1 {
+        if i == name.len() || name.byte(i) == 47 || name.byte(i) == 92 {
+            if name[start..i] == ".." { return false }
+            start = i + 1
+        }
+    }
+    true
+}
+
 /// Reads a file and those that it imports. They are looked for in its folder, and then in each folder above it.
 pub fn read_proto(path: str) -> Result<Api, str> needs { std.sys.Fs } {
     let kind = std.path.host_flavor()
@@ -359,7 +381,7 @@ pub fn read_proto(path: str) -> Result<Api, str> needs { std.sys.Fs } {
         api.files.push(name.clone())
         let text: Option<str> = .None
         let dir: Option<str> = try std.path.parent_in(kind, path)
-        while text is .None && !name.contains("..") && !name.starts_with("/") && dir is .Some(d) {
+        while text is .None && safe_import(name) && dir is .Some(d) {
             text = proto_text(std.path.join_in(kind, d, name))
             let up: Option<str> = try std.path.parent_in(kind, d)
             dir = if up == .Some(d) { .None } else { up }
