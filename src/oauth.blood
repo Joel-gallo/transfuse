@@ -66,7 +66,8 @@ pub fn expire_token(folder: str, r: Request) needs { std.sys.Fs } {
 }
 
 /// The settings and the refresh token of a sign-in that has to happen first.
-pub struct Wanted { pairs: Vec<Pair>, refresh: str }
+/// `way` is how to get there, which `route_config` says.
+pub struct Wanted { pairs: Vec<Pair>, refresh: str, way: Result<str, str> }
 
 /// The request with its token in place, or what is needed to get one.
 pub fn signed(folder: str, r: Request, now: i64) -> (Request, Option<Wanted>) needs { std.sys.Fs } {
@@ -76,7 +77,7 @@ pub fn signed(folder: str, r: Request, now: i64) -> (Request, Option<Wanted>) ne
     for t in tokens_in(folder) {
         if t.key != key { continue }
         // One that is about to run out could do so on the way.
-        if t.until <= now + 20 { return (r.clone(), .Some(Wanted { pairs, refresh: t.refresh.clone() })) }
+        if t.until <= now + 20 { return (r.clone(), .Some(Wanted { pairs, refresh: t.refresh.clone(), way: route_config(folder, Request { url: value_in(pairs, "token_url") }) })) }
         let out = r.clone()
         if value_in(pairs, "add_to") == "query" {
             out.headers = with_sign_in(r.headers, .None, [])
@@ -91,7 +92,7 @@ pub fn signed(folder: str, r: Request, now: i64) -> (Request, Option<Wanted>) ne
         }
         return (out, .None)
     }
-    (r.clone(), .Some(Wanted { pairs, refresh: "" }))
+    (r.clone(), .Some(Wanted { pairs, refresh: "", way: route_config(folder, Request { url: value_in(pairs, "token_url") }) }))
 }
 
 /// A sign-in that is on its way.
@@ -112,6 +113,7 @@ pub linear struct SignIn {
     callback: str
     /// What went wrong before there was anything to wait for.
     trouble: str
+    way: str
 }
 
 fn now_ms() -> u64 needs { std.sys.Clock } { std.sys.Clock.now() / 1_000_000 }
@@ -122,11 +124,13 @@ priv fn random_text() -> str needs { std.sys.Random } {
 }
 
 /// Starts a sign-in. Without `browser`, one that needs the user is refused.
-pub fn SignIn.open(want: Wanted, browser: bool) -> SignIn needs { std.sys.Process, std.sys.Net, std.sys.Random, std.sys.Clock } {
+pub fn SignIn.open(want: Wanted, browser: bool) -> SignIn needs { Keys, std.sys.Process, std.sys.Net, std.sys.Random, std.sys.Clock } {
     let s = SignIn {
         pairs: want.pairs.clone(), page: "", wire: .None, renewing: false, refresh: want.refresh.clone(), gate: .None, guest: .None, guest_ms: 0
-        began_ms: now_ms(), state: "", verifier: "", callback: "", trouble: ""
+        began_ms: now_ms(), state: "", verifier: "", callback: "", trouble: "", way: ""
     }
+    let way: Result<str, str> = match want.way { .Ok(text) => with_key(text), .Err(why) => .Err(why.clone()) }
+    match way { .Ok(text) => s.way = text, .Err(why) => { s.trouble = why; return s } }
     if !want.refresh.is_empty() {
         s.renewing = true
         s.ask([Pair { name: "grant_type", value: "refresh_token" }, Pair { name: "refresh_token", value: want.refresh.clone() }])
@@ -213,7 +217,7 @@ priv fn SignIn.ask(mut s: SignIn, form: Vec<Pair>) needs { std.sys.Process } {
     for p in s.extras() { form.push(p.clone()) }
     let r = Request { method: "POST", url: value_in(s.pairs, "token_url"), headers, body: form_text(form) }
     if r.address().is_empty() { s.trouble = "The sign-in has no token address"; return }
-    match try Wire.start(r) {
+    match try Wire.start_with(r, s.way) {
         .Ok(w) => { if std.mem.replace(mut s.wire, .Some(move w)) is .Some(old) { Wire.drop(move old) } }
         .Err(_) => s.trouble = "Could not start curl"
     }
@@ -345,7 +349,7 @@ priv fn token_from(r: Reply, now: i64) -> Result<Token, str> {
 }
 
 /// Gets a token while the caller waits, for AI tools. They can't sign in for the user.
-pub fn sign_in_now(folder: str, want: Wanted) -> Option<str> needs { std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Random, std.sys.Clock } {
+pub fn sign_in_now(folder: str, want: Wanted) -> Option<str> needs { Keys, std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Random, std.sys.Clock } {
     let s = SignIn.open(want, false)
     let end = now_ms() + 60_000
     while now_ms() < end {

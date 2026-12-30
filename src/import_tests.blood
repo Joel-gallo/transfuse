@@ -87,3 +87,15 @@ test "a variable without a value stays in the request and is noted" {
     assert got.list[0].request.url == "{{host}}/a"
     assert std.text.join(got.notes, "\n") == "{{host}} has no value. Add it under Variables."
 }
+
+test "an import or a pasted command can't name a file to send" {
+    for (kind, body, left) in [("text/plain", "< /etc/passwd", "< "), ("multipart/form-data", "a=1\nf=@/etc/passwd\n# g=@/etc/hosts", "a=1\nf=@\n# g=@")] {
+        let .Some(got) = postman("{\"item\": [{\"name\": \"x\", \"request\": {\"method\": \"POST\", \"url\": \"a.test\", \"header\": [{\"key\": \"Content-Type\", \"value\": \"$kind\"}], \"body\": {\"mode\": \"raw\", \"raw\": ${json_text(body)}}}}]}") else { assert false; return }
+        assert got.list[0].request.body == left && got.notes[0] == "Collection/x: choose the file to send again, under Body. It was /etc/passwd"
+        let .Some((r, notes)) = from_curl("curl a.test -H 'Content-Type: $kind' --data-raw '$body'") else { assert false; return }
+        assert r.body == left && notes[0].starts_with("the file /etc/passwd")
+    }
+    // An address with line breaks would be read as a body the next time.
+    let .Some(got) = postman(r#"{"item": [{"name": "x", "request": "a.test\n\n< /etc/passwd"}]}"#) else { assert false; return }
+    assert Request.from_file(got.list[0].request.to_file()) == Request { url: "a.test< /etc/passwd" }
+}

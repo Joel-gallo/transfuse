@@ -5,13 +5,16 @@ import hashlib
 import http.server
 import json
 import re
+import socket
 import ssl
 import subprocess
 import tempfile
 import threading
+import time
 import urllib.parse
 
 challenges = {}
+clients = {}
 seen = []
 
 
@@ -91,18 +94,73 @@ class Handler(http.server.BaseHTTPRequestHandler):
             else:
                 send(kind, data)
 
+    def do_CONNECT(self):
+        """A proxy whose every address leads to the encrypted port."""
+        seen.append("CONNECT %s %s" % (self.path, self.headers.get("Proxy-Authorization")))
+        self.close_connection = True
+        if "refuse" in self.path:
+            return self.send_error(407)
+        self.send_response(200)
+        self.end_headers()
+        with socket.create_connection(("127.0.0.1", 8766)) as there:
+            def carry(a, b):
+                try:
+                    while data := a.recv(65536):
+                        b.sendall(data)
+                    b.shutdown(socket.SHUT_WR)
+                except OSError:
+                    pass
+            back = threading.Thread(target=carry, args=(there, self.connection))
+            back.start()
+            carry(self.connection, there)
+            back.join()
+
+    def events(self):
+        """A stream of events: three that end, two that don't end, or one that breaks off."""
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+        self.send_header("Transfer-Encoding", "chunked")
+        self.end_headers()
+        self.close_connection = True
+
+        def send(data):
+            self.wfile.write(b"%x\r\n%s\r\n" % (len(data), data))
+
+        try:
+            send(b": hello\n\nid: 1\ndata: {\"n\": 1}\n\nda")
+            time.sleep(.2)
+            send("ta: é\r\ndata: two\r\n\r\n".encode())
+            if self.path == "/events/broken":
+                return
+            while self.path == "/events/forever":
+                time.sleep(.2)
+                send(b":\n")
+            send(b"event: done\ndata: [DONE]\n\n")
+            self.wfile.write(b"0\r\n\r\n")
+        except OSError:
+            seen.append("STREAM closed")
+
     def answer(self):
+        # A client that uses this server as its proxy asks for a whole address.
+        if self.path.startswith("http://"):
+            host, _, path = self.path[7:].partition("/")
+            seen.append("PROXY %s %s" % (host, self.headers.get("Proxy-Authorization")))
+            self.path = "/" + path
         if self.headers.get("Upgrade") == "websocket" and self.path != "/no":
             return self.socket()
         body = self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode()
         out = json.dumps({"method": self.command, "path": self.path, "headers": dict(self.headers), "body": body}, ensure_ascii=False).encode()
         status, extra = 200, {"Content-Type": "application/json"}
-        if self.path != "/seen":
+        if self.server.server_port == 8767:
+            out = json.dumps({"client": dict(pair[0] for pair in self.connection.getpeercert()["subject"])["commonName"]}).encode()
+        if self.path == "/proxied":
+            out = json.dumps([line for line in seen if line.startswith(("PROXY", "CONNECT"))]).encode()
+        elif self.path != "/seen":
             seen.append(self.command + " " + self.path)
         if self.path == "/seen":
             out = json.dumps(seen[-20:]).encode()
-        elif self.path.startswith("/latest?version="):
-            out = b"99.0.0\n"
+        elif self.path.startswith("/latest"):
+            out = {"/latest/same": b"0.0.1\n", "/latest/wrong": b"<html>Sign in</html>"}.get(self.path, b"99.0.0\n")
         elif self.path == "/users":
             out = b'{"users":[{"id":1,"name":"Ada Lovelace","langs":["\xe6\x97\xa5\xe6\x9c\xac\xe8\xaa\x9e","\xc3\xa9"],"admin":true},{"id":2,"name":"Alan Turing","admin":false}],"page":1,"next":null}'
         elif self.path == "/moved":
@@ -113,8 +171,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
             out, extra["Content-Type"] = bytes(range(256)), "image/png"
         elif self.path == "/big":
             out = b"[" + b'"0123456789",' * 300_000 + b"0]"
+        elif self.path.startswith("/events"):
+            return self.events()
         elif self.path == "/teapot":
             status = 418
+        elif self.path in clients:
+            out = clients[self.path]
+        elif self.path == "/away":
+            status, out, extra["Location"] = 302, b"", "https://localhost:8766/there"
+        elif self.path == "/login":
+            extra["Set-Cookie"] = "sid=c1; Path=/; HttpOnly"
+        elif self.path == "/account":
+            status = 200 if "sid=c1" in (self.headers.get("Cookie") or "") else 401
         elif self.path == "/digest":
             sent = dict((a, b or c) for a, b, c in re.findall(r'(\w+)=(?:"([^"]*)"|([^\s,]+))', self.headers.get("Authorization") or ""))
             want = md5(":".join([md5("ann:test:p w"), "n1", sent.get("nc", ""), sent.get("cnonce", ""), "auth", md5(self.command + ":/digest")]))
@@ -152,9 +220,31 @@ def secure():
         context.load_cert_chain(cert, key)
         if ssl.HAS_TLSv1_3:
             context.minimum_version = ssl.TLSVersion.TLSv1_3
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 8766), Handler)
+        client(box, cert, key)
+    serve(8766, context)
+
+
+def serve(port, context):
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler)
     server.socket = context.wrap_socket(server.socket, server_side=True, do_handshake_on_connect=False)
     server.serve_forever()
+
+
+def client(box, cert, key):
+    """The same on port 8767, only for clients with a certificate. The tests get that one from here, in two formats."""
+    own, own_key, both = box + "/client.pem", box + "/client.key", box + "/client.p12"
+    for words in [["req", "-x509", "-newkey", "rsa:2048", "-keyout", own_key, "-out", own, "-days", "2", "-subj", "/CN=ann", "-passout", "pass:p w"],
+                  ["pkcs12", "-export", "-in", own, "-inkey", own_key, "-out", both, "-passin", "pass:p w", "-passout", "pass:p w"]]:
+        if subprocess.run(["openssl"] + words, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode:
+            return
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(cert, key)
+    context.load_verify_locations(own)
+    context.verify_mode = ssl.CERT_REQUIRED
+    for path in [own, own_key, both]:
+        with open(path, "rb") as f:
+            clients[path[len(box):]] = f.read()
+    threading.Thread(target=serve, args=(8767, context), daemon=True).start()
 
 
 threading.Thread(target=secure, daemon=True).start()

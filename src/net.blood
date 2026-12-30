@@ -11,7 +11,7 @@ pub struct Reply {
     body: Vec<u8> = []
 }
 
-const AGENT: str = "Transfuse/0.11"
+const AGENT: str = "Transfuse/0.14"
 
 /// Macs and Windows come with curl. The full path keeps another program with that name out.
 fn curl_path() -> str {
@@ -23,6 +23,8 @@ fn curl_path() -> str {
 }
 
 const WINDOWS: bool = std.os.target() == .Windows
+/// Its letters are wider.
+const LINUX: bool = std.os.target() == .Linux
 const MAC: bool = std.os.target() == .MacOs
 priv const MAX_REPLY: u64 = 268_435_456
 
@@ -35,7 +37,10 @@ pub linear struct Wire {
 
 /// Starts a request and goes on. What it says goes to curl through a pipe,
 /// because other programs can see the words a program is started with.
-pub fn Wire.start(r: Request) -> Wire needs { std.sys.Process } fails { std.sys.IoError } {
+pub fn Wire.start(r: Request) -> Wire needs { std.sys.Process } fails { std.sys.IoError } { Wire.start_with(r, "")? }
+
+/// The same with `more` of curl's settings, which don't come from the request.
+pub fn Wire.start_with(r: Request, more: str) -> Wire needs { std.sys.Process } fails { std.sys.IoError } {
     let cmd = std.sys.command(curl_path())
     // The first word has to be `-q`, or curl also reads the user's own settings.
     for word in ["-q", "--config", "-"] { std.sys.arg(mut cmd, word) }
@@ -44,25 +49,27 @@ pub fn Wire.start(r: Request) -> Wire needs { std.sys.Process } fails { std.sys.
     })?
     let w = Wire { child: move child, out: std.bytes.Bytes.new(), err: std.bytes.Bytes.new() }
     // If curl has already given up, its message says why.
-    let _: Option<()> = try w.child.write_all(std.bytes.of_str(r.curl_config()))
+    let _: Option<()> = try w.child.write_all(std.bytes.of_str("${r.curl_config()}$more"))
     w.child.close_stdin()
     w
 }
 
 /// Takes in what has come so far, without waiting. Says whether that was the last of it.
 pub fn Wire.pump(mut w: Wire) -> bool {
+    let over = false
     while true {
         let n: Option<u64> = try w.child.read_stdout_within(mut w.out, 0)
-        let .Some(n) = n else { return false }
-        if n == 0 { break }
+        let .Some(n) = n else { break }
+        if n == 0 { over = true; break }
         if w.out.len() > MAX_REPLY { return true }
     }
+    // The headers of a stream are needed long before its body ends.
     while true {
         let n: Option<u64> = try w.child.read_stderr_within(mut w.err, 0)
         let .Some(n) = n else { return false }
-        if n == 0 { return true }
+        if n == 0 { return over }
     }
-    true
+    over
 }
 
 pub fn Wire.drop(move w: Wire) needs { std.sys.Process } {
@@ -87,7 +94,7 @@ pub fn Wire.finish(move w: Wire) -> Reply needs { std.sys.Process } {
 
 /// What curl is told to do, in the form of its settings file.
 pub fn Request.curl_config(r: Request) -> str {
-    let out = "silent\nshow-error\ncompressed\ngloboff\nconnect-timeout = 30\nmax-redirs = 10\n"
+    let out = "silent\nshow-error\ncompressed\ngloboff\nno-buffer\nconnect-timeout = 30\nmax-redirs = 10\n"
     out.push("proto = \"=http,https\"\nproto-redir = \"=http,https\"\n")
     // Windows has no name for the second stream, so the headers go in front of the body there.
     out.push(if WINDOWS { "dump-header = \"-\"\n" } else { "dump-header = \"/dev/stderr\"\n" })
