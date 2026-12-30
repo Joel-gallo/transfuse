@@ -51,6 +51,8 @@ Transfuse 0.9.2 fixes problems on Windows, 0.10.0 looks for updates, 0.11.0 adds
 
 ### Fixed
 
+- **0.18.0:** On Windows, a `.proto` file can't import from another drive or from a shared folder on the network. Before, opening a `.proto` file from someone else could make Windows contact a computer that they chose. A file whose name has two dots in it, such as `a..b.proto`, can be imported now. Thanks to h4sec.
+- **0.18.0:** A broken hexadecimal number in a `.proto` file is reported with its line. Before, `0x.` made the app crash, and others were read as a wrong number. Thanks to h4sec.
 - **0.15.0:** A query row that you switch off and on again goes back to its place. Before, it went to the end, so in an address such as `?tag=one&tag=two` the order changed, and an API that reads only the first `tag` got another value. While a row is off, the request's file has a line that starts with `# query order:`, which isn't sent. Thanks to vjymisal0.
 - **0.15.0:** A pasted `curl --json` command gets the header `Accept: application/json`, as `curl` itself sends it, unless the command sets its own. Before, it was left out, so some APIs answered in another format. Thanks to vjymisal0.
 - **0.13.0:** An imported collection or a pasted curl command can't name a file of your computer to send. Before, a body written as `< /path`, or a file row in a form that was written as text, was taken over with its path. The path is now left out and listed, and you choose the file yourself.
