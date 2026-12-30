@@ -88,7 +88,7 @@ pub fn Rpc.open(r: Request, only_ask: bool, api: Option<Api>, exe: str) -> Resul
     for (name, value) in all {
         let name = low(name)
         if name == "te" || name.starts_with("grpc-") && name != "grpc-timeout" { continue }
-        for i in 0..name.len() { let b = name.byte(i); if b <= 32 || b > 126 || b == 58 { return .Err("The header $name has a character that isn't allowed.") } }
+        for i in 0..name.len() { let b = name.byte(i); if b <= 32 || b > 126 || "\"(),/:;<=>?@[\\]{}".contains(name[i..i + 1]) { return .Err("The header $name has a character that isn't allowed.") } }
         for i in 0..value.len() { if value.byte(i) < 32 || value.byte(i) > 126 { return .Err("The header $name has a character that gRPC doesn't allow.") } }
         heads.push((name, value.clone()))
     }

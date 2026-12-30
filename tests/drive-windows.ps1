@@ -150,7 +150,7 @@ Click 80 28; Click 600 66; Keys 'grpc://localhost:8771'   # gRPC: finds the meth
 Click 335 116; Click 300 152; Start-Sleep 3; Shot grpc-menu; Keys '{DOWN}'; Keys '{ENTER}'; Click 960 66; Start-Sleep 2
 Shot grpc
 if (!(Expect '"all": {' '"maybe": 0')) { Fail 'calling a gRPC method' }
-Click 80 28; Click 600 66; Keys 'grpc://localhost:8771/shop.Orders/Chat'; Set-Clipboard '{"text": "hi"}'; Click 400 300; Keys '^v'; Keys '^{ENTER}'; Start-Sleep 3; Click 960 66
+Click 80 28; Click 600 66; Keys 'grpc://localhost:8771/shop.Orders/Chat'; Set-Clipboard '{"text": "hi"}'; Click 335 116; Click 400 300; Keys '^v'; Keys '^{ENTER}'; Start-Sleep 3; Click 960 66
 if (!(Expect '> {"text": "hi"}' '"got hi"' '  0 OK')) { Fail 'using a gRPC stream' }
 Shot grpc-stream
 Click 80 28; Click 600 66; Keys 'grpcs://demo.connectrpc.com/connectrpc.eliza.v1.ElizaService/Say'; Keys '{ENTER}'; Start-Sleep 3
