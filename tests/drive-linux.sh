@@ -145,8 +145,8 @@ pick "$here/postman-backup.zip" backup Billing/Pay.http
 [ -f "$box/Billing/Pay.http" ] && wait_for grep -q 'GET {{host}}/users' "$box/Shop 2/Users/List.http" || fail 'importing a Postman backup'
 
 key ctrl+comma; sleep .3; shot settings-top
-click 850 362; say 'DejaVu Sans'; sleep .3; shot font-uneven; key ctrl+a; say 'DejaVu Sans Mono'   # The font
-click 954 461; key ctrl+s; shot keys-refused; key ctrl+shift+e; sleep .2; shot keys   # New keys for Send
+click 850 382; say 'DejaVu Sans'; sleep .3; shot font-uneven; key ctrl+a; say 'DejaVu Sans Mono'   # The font
+click 953 492; key ctrl+s; shot keys-refused; key ctrl+shift+e; sleep .2; shot keys   # New keys for Send
 wait_for grep -qx 'keys send shift e' "$box/.view" && grep -qx 'font DejaVu Sans Mono' "$box/.view" || fail 'choosing a font and new keys'
 pings() { curl -s localhost:8765/seen | grep -o /ping | wc -l; }
 before=$(pings); more() { [ "$(pings)" -gt "$before" ]; }

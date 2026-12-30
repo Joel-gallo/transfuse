@@ -173,8 +173,8 @@ Import postman-backup.zip backup Billing\Pay.http
 if (!(Test-Path "$box\Billing\Pay.http") -or !(Select-String -Quiet -SimpleMatch 'GET {{host}}/users' "$box\Shop 2\Users\List.http")) { Fail 'importing a Postman backup' }
 
 Keys '^,'; Shot settings-top
-Click 850 362; Keys 'Arial'; Start-Sleep -Milliseconds 300; Shot font-uneven; Keys '^a'; Keys 'Consolas'   # The font
-Click 947 461; Keys '^s'; Shot keys-refused; Keys '^+e'; Shot keys   # New keys for Send
+Click 850 382; Keys 'Arial'; Start-Sleep -Milliseconds 300; Shot font-uneven; Keys '^a'; Keys 'Consolas'   # The font
+Click 947 488; Keys '^s'; Shot keys-refused; Keys '^+e'; Shot keys   # New keys for Send
 if (!(WaitFor { $view = Get-Content "$box\.view"; ($view -contains 'keys send shift e') -and ($view -contains 'font Consolas') })) { Fail 'choosing a font and new keys' }
 function Pings { ([regex]::Matches((curl.exe -s localhost:8765/seen), '/ping')).Count }
 $before = Pings
