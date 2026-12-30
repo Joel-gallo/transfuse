@@ -25,7 +25,7 @@ Transfuse is free and open source, for personal and commercial use.
 1. Sends a request with a method, an address, headers and a body.
 2. Edits the query and forms as tables, and [uploads files](#queries-forms-and-files).
 3. Makes a request from a pasted [curl command](#curl-commands), and copies one as curl.
-4. [Runs a whole folder](#run-a-folder) of requests, and [uses a value from one reply](#use-a-value-from-a-reply) in the next request.
+4. [Runs a whole folder](#run-a-folder) of requests, also [once for each row of a file](#run-a-folder-with-a-data-file), and [uses a value from one reply](#use-a-value-from-a-reply) in the next request.
 5. Shows the reply with its status, time and size. JSON is laid out and coloured.
 6. Keeps every request you send as a `.http` file in `~/Transfuse`. There is no account.
 7. Sorts requests into [folders](#folders), and searches them.
@@ -79,6 +79,26 @@ System is chosen at first. The app then follows your computer, also while it is 
 Requests are sent in the order of their names, folder by folder. To change the order, put numbers in front, such as `1 Sign in` and `2 List`. A run really sends everything, so a `DELETE` in the folder deletes. To use a token from the first reply in the others, see [Use a value from a reply](#use-a-value-from-a-reply).
 
 To also check what is in the replies, let an [AI tool](#use-it-from-ai-tools) run the folder.
+
+## Run a folder with a data file
+
+Transfuse can run a folder once for each row of a CSV or JSON file, for example to try 50 users.
+
+1. Click the play button beside a folder.
+2. Click "Choose a CSV or JSON file" and pick the file.
+3. Write the names of its columns in your requests, such as `{{email}}`.
+4. Check how many requests will be sent, and click Run.
+
+The list shows each row when it is done, with the requests that failed in it. Click Stop to end the run early.
+
+**CSV:** the first line has the names, and values are separated by commas. Put a value in quotes if it has a comma, a quote or a line break in it, and write a quote inside as two. Save the file as UTF-8. An empty value is filled in as nothing.
+
+**JSON:** the file is a list of objects, such as `[{"email": "ada@example.com", "age": 36}]`, and its name ends in `.json`. Numbers, `true`, `false` and `null` are filled in as they are written, and lists and objects as JSON.
+
+- A file can have 10,000 rows and 10 MB. It is read when you choose it, so choose it again after you change it.
+- A column wins over an environment and the values of folders. A value that a [reply](#use-a-value-from-a-reply) saves while a row runs wins over a column. It is gone when the row ends, so the next row can't use it by mistake.
+- The requests of these runs aren't kept in the history, because they would push everything else out.
+- A column can be part of the path of a file that is uploaded, such as `@/Users/ada/{{photo}}`. Use only data files that you trust for that.
 
 ## Use a value from a reply
 
@@ -146,10 +166,11 @@ Values are filled in when you send. The saved request keeps `{{host}}`. If an ad
 A folder can have values of its own, and so can all requests together. Choose which ones to edit in the Variables tab. If a name has more than one value, the closest one is used, in this order:
 
 1. A [value from a reply](#use-a-value-from-a-reply).
-2. A folder inside another folder.
-3. The environment.
-4. The top folder, which is the collection in an import.
-5. All requests.
+2. A column of a [data file](#run-a-folder-with-a-data-file).
+3. A folder inside another folder.
+4. The environment.
+5. The top folder, which is the collection in an import.
+6. All requests.
 
 In a header, `Authorization: Basic name:password` is encoded for you, so `Basic {{name}}:{{password}}` works too.
 

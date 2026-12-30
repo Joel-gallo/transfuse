@@ -2,15 +2,15 @@
 namespace transfuse.app
 
 @derive(Copy, Eq)
-pub enum Which { Query, Headers, Body, Auth, Vars, Reply, ReplyHead }
+pub enum Which { Query, Headers, Body, Auth, Vars, Reply, ReplyHead, Rows }
 
 /// The lists that open under a button.
 @derive(Copy, Eq)
 pub enum Pick { Method, Env, Scope, Auth, Grant, Shape }
 
-/// What a file that is being picked is for: an import, a row of the form, or the whole body.
+/// What a file that is being picked is for: an import, a row of the form, the whole body, or the rows of a run.
 @derive(Copy, Eq)
-pub enum Want { Import, Row(u64), Body }
+pub enum Want { Import, Row(u64), Body, Data }
 
 pub enum Msg {
     Start
@@ -47,6 +47,8 @@ pub enum Msg {
     Run(str)
     StartRun
     CloseRun
+    /// Runs the folder once again, without the data file.
+    DropData
     /// Turns the daily look for a new version on or off.
     Updates(bool)
     /// Opens the page of the new version.
@@ -83,8 +85,44 @@ pub struct Result { status: i64, micros: i64, bytes: u64, error: str }
 /// One request of a run, and how it went. `status` is 0 if there was no reply. With an `error` it failed.
 pub struct Step { name: str, method: str, status: i64 = 0, micros: i64 = 0, error: str = "" }
 
+/// Whether nobody has to look at it.
+pub fn Step.well(s: Step) -> bool { transfuse.went_well(s.status) && s.error.is_empty() }
+
 /// Every request in a folder, sent one after another. `at` is the next one. Without a folder there is no run.
-pub struct Run { dir: str = "", steps: Vec<Step> = [], at: u64 = 0, on: bool = false }
+/// With a data file, that happens once for each of its `rows`. `steps` is then about the row at `row`, and `log` has the ones before it.
+pub struct Run {
+    dir: str = "", steps: Vec<Step> = [], at: u64 = 0, on: bool = false
+    /// How many requests were sent in all, and how many of them failed.
+    sent: u64 = 0, bad: u64 = 0
+    file: str = "", rows: Vec<Vec<transfuse.Pair>> = [], row: u64 = 0, trouble: str = ""
+    log: transfuse.Code = transfuse.Code { lang: "run", editable: false }
+    /// The values for the row. The ones it saves from replies are gone after it.
+    carry: transfuse.Carry = transfuse.Carry {}
+}
+
+/// The same run from the start.
+priv fn Run.again(r: Run) -> Run {
+    let steps: Vec<Step> = []
+    for p in r.steps { steps.push(Step { name: p.name.clone(), method: p.method.clone() }) }
+    Run { dir: r.dir.clone(), steps, file: r.file.clone(), rows: r.rows.clone() }
+}
+
+/// Notes how a row went, and gets the next one ready.
+priv fn Run.end_row(mut r: Run) {
+    let bad = ""
+    let count: u64 = 0
+    for p in r.steps {
+        if p.well() { continue }
+        count += 1
+        bad.push("\n    ${if p.status == 0 { "Error" } else { "${p.status}" }}  ${p.method}  ${p.name}${if p.error.is_empty() { "" } else { "  ${p.error.replace("\n", " ")}" }}")
+    }
+    r.log.add_line("Row ${r.row + 1}: ${if count == 0 { "${r.steps.len()} sent" } else { "$count of ${r.steps.len()} failed" }}$bad", LOG_MAX)
+    if r.row + 1 == r.rows.len() { return }
+    r.row += 1
+    r.at = 0
+    r.on = true
+    for i in 0..r.steps.len() { r.steps[i].status = 0; r.steps[i].micros = 0; r.steps[i].error = "" }
+}
 
 /// How far the open WebSocket is.
 @derive(Copy, Eq)
@@ -235,6 +273,7 @@ pub fn App.code(s: App, which: Which) -> view transfuse.Code {
         .Vars => s.vars
         .Reply => s.reply
         .ReplyHead => s.reply_head
+        .Rows => s.run.log
     }
 }
 
@@ -256,7 +295,7 @@ priv fn App.show(mut s: App, r: transfuse.Request) {
     s.clear_reply()
     s.kept = ""
     s.kept_type = ""
-    if s.wants != .Some(.Import) { s.wants = .None }
+    if s.wants != .Some(.Import) && s.wants != .Some(.Data) { s.wants = .None }
     s.sure = false
     s.dirty = false
 }
@@ -435,6 +474,14 @@ priv fn App.put(mut s: App, r: transfuse.Request) {
 
 /// Puts the file that the user picked where it belongs.
 pub fn App.picked(mut s: App, path: str) needs { std.sys.Fs } {
+    if s.wants == .Some(.Data) {
+        if s.run.dir.is_empty() || s.run.on { return }
+        s.run = s.run.again()
+        s.run.rows = []
+        s.run.file = path.clone()
+        match transfuse.read_data(path) { .Ok(rows) => s.run.rows = move rows, .Err(why) => s.run.trouble = why }
+        return
+    }
     let r = s.request()
     match s.wants {
         .Some(.Row(i)) if r.shape() is .Parts => {
@@ -613,13 +660,16 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
             s.run = Run { dir, steps }
         }
         .StartRun => {
+            // A file that can't be used doesn't mean a run without one.
+            if !s.run.trouble.is_empty() { return }
             let _ = s.store()
             s.stop()
-            for i in 0..s.run.steps.len() { s.run.steps[i] = Step { name: s.run.steps[i].name.clone(), method: s.run.steps[i].method.clone() } }
-            s.run.at = 0
+            s.run = s.run.again()
+            s.run.log.follow = true
             s.run.on = !s.run.steps.is_empty()
         }
         .CloseRun => { s.stop(); s.run = Run {} }
+        .DropData => { s.run = s.run.again(); s.run.rows = []; s.run.file = "" }
         .CopyCurl => {
             let full = s.filled(s.name, s.request()).0
             // A token that has run out still shows what the command looks like.
@@ -727,15 +777,19 @@ fn App.arrived(mut s: App, r: transfuse.Reply) {
     s.sending = false
     s.browsing = false
     s.carry.under(s.env)
-    s.carry.take(s.rules, r)
+    let rowed = s.run.on && !s.run.rows.is_empty()
+    if rowed { s.run.carry.take(s.rules, r) } else { s.carry.take(s.rules, r) }
     s.rules = []
     if s.run.on {
         let i = s.run.at
         s.run.steps[i].status = r.status
         s.run.steps[i].micros = r.micros
-        s.run.steps[i].error = if r.status == 0 { r.error.clone() } else { std.text.join(s.carry.miss, " ") }
+        s.run.steps[i].error = if r.status == 0 { r.error.clone() } else { std.text.join(if rowed { s.run.carry.miss } else { s.carry.miss }, " ") }
+        if !s.run.steps[i].well() { s.run.bad += 1 }
+        s.run.sent += 1
         s.run.at += 1
         s.run.on = s.run.at < s.run.steps.len()
+        if rowed && !s.run.on { s.run.end_row() }
         return
     }
     s.imported = false
@@ -761,6 +815,7 @@ priv fn App.act(mut s: App, which: Which, act: transfuse.Act, pane: transfuse.Pa
         .Vars => change(mut s.vars, act, pane)
         .Reply => change(mut s.reply, act, pane)
         .ReplyHead => change(mut s.reply_head, act, pane)
+        .Rows => change(mut s.run.log, act, pane)
     }
     if !changed { return }
     if which is .Vars { s.vars_dirty = true; s.save_soon(mut cmds) } else { s.edited(mut cmds) }
@@ -946,13 +1001,16 @@ fn choose(mut s: App, mut picker: Option<transfuse.Picker>) -> bool needs { std.
 /// Gets the next request of a run ready to go. One that can't be sent only counts as failed.
 fn App.step(mut s: App) needs { std.sys.Fs } {
     if s.sending || !s.run.on { return }
+    let rowed = !s.run.rows.is_empty()
+    if rowed && (s.run.at == 0 || s.run.carry.env != s.env) { s.carry.under(s.env); s.run.carry = s.carry.with_row(s.run.rows[s.run.row]) }
     let name = s.run.steps[s.run.at].name.clone()
     let found: Option<transfuse.Request> = .None
     for item in s.saved { if item.name == name { found = .Some(item.request.clone()) } }
     let .Some(r) = found else { s.arrived(transfuse.Reply { error: "It was renamed or deleted" }); return }
-    s.now_past = .Some(transfuse.Sent.of(name, r))
+    // Many rows would push everything else out of the history.
+    s.now_past = if rowed { .None } else { .Some(transfuse.Sent.of(name, r)) }
     s.rules = transfuse.rules_in(r.headers)
-    let (full, missing) = s.filled(name, r)
+    let (full, missing) = if rowed { transfuse.filled_with(s.folder, name, s.env, s.run.carry.vals, r) } else { s.filled(name, r) }
     if missing is .Some(what) { s.arrived(transfuse.Reply { error: "{{$what}} has no value" }); return }
     if full.lost_file() is .Some(why) { s.arrived(transfuse.Reply { error: why }); return }
     if full.address().is_empty() { s.arrived(transfuse.Reply { error: "It has no address" }); return }
@@ -972,9 +1030,9 @@ priv fn keep(mut wire: Option<transfuse.Wire>, move w: transfuse.Wire) needs { s
 /// Sends what is waiting and takes in what came back. Says whether there is something new to show.
 fn exchange(mut s: App, mut wire: Option<transfuse.Wire>, mut sign: Option<transfuse.SignIn>) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Random, std.sys.Clock } {
     // Only what a run did since the last look is new.
-    let before = s.run.at
+    let before = s.run.sent
     s.step()
-    if s.run.at != before { return true }
+    if s.run.sent != before { return true }
     let next = std.mem.replace(mut s.outbox, .None)
     let now = std.mem.replace(mut wire, .None)
     if std.mem.replace(mut sign, .None) is .Some(i) {

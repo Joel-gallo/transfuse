@@ -6,6 +6,7 @@ Transfuse 0.9.2 fixes problems on Windows, 0.10.0 looks for updates, 0.11.0 adds
 
 ### Added
 
+- **Next version:** Run a folder with a data file. Choose a CSV or JSON file when you run a folder, and it runs once for each row, with the columns as `{{names}}`. The app says how many requests it will send before you start, and then lists each row and what failed in it.
 - **Next version:** Use a value from one reply in the next request. In the Variables tab, save a value such as `data.token` or a header under a name, and write `{{token}}` in other requests. It works for single requests, runs of a folder and AI tools. Values are kept only in memory. Before, you had to copy a token by hand after each sign-in.
 - **Next version:** A light look. Under Appearance in Settings, choose System, Light or Dark. System is chosen at first, so the app is light if your computer is, and changes with it. Before, the app was always dark.
 - **0.12.0:** A history. Click History at the bottom of the list to see the last 200 requests you sent, with their status, and click one to open it again. It stays on your computer, and you can clear it or turn it off in Settings.

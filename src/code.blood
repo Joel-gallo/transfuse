@@ -284,8 +284,8 @@ priv fn Code.reveal(mut c: Code, p: Pane) {
 pub fn Code.act(mut c: Code, a: Act, p: Pane) {
     c.top = c.top_in(p)
     c.do_act(a, p)
-    // Scrolling back to the end of a log follows it again.
-    c.follow = c.lang == "log" && c.top >= c.end_in(p)
+    // Scrolling back to the end of a log or a run follows it again.
+    c.follow = (c.lang == "log" || c.lang == "run") && c.top >= c.end_in(p)
 }
 
 priv fn Code.do_act(mut c: Code, a: Act, p: Pane) {
@@ -391,6 +391,10 @@ pub fn Code.color(c: Code, row: u64, mut out: Vec<syntax.Span>) {
         let colon = std.num.min(c.text[a..b].find(if c.lang == "vars" { "=" } else { ":" }) ?? n, n)
         out.push(syntax.Span { start: 0, end: colon, tone: .Property })
         if colon < n { out.push(syntax.Span { start: colon, end: n, tone: .StringLit }) }
+    } else if c.lang == "run" {
+        // A row of a run, or a request that failed in it.
+        let line = c.text[a..b]
+        out.push(syntax.Span { start: 0, end: n, tone: if line.starts_with(" ") { .Plain } else if line.ends_with("failed") { .Deletion } else { .StringLit } })
     } else if c.lang == "log" {
         // `14:03:59 > text` is a message that was sent, and `<` marks one that came. Other lines are notes.
         let line = c.text[a..b]

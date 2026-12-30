@@ -84,6 +84,7 @@ priv fn tone_ink(p: Paint, t: syntax.Tone) -> u32 {
         .Number => p.number
         .Keyword | .Constant => p.keyword
         .Comment => p.faint
+        .Deletion => p.red
         .Punctuation | .Operator => p.quiet
         _ => p.ink
     }
@@ -514,30 +515,46 @@ priv fn answer(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
 priv fn run(s: App, r: Run, mut v: ui.View<Msg>, w: f32, h: f32) {
     let p = s.paint()
     let quiet = v.style(ui.Style { color: .Some(rgb(p.quiet)), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
-    let bad: u64 = 0
-    for i in 0..r.at { if !r.steps[i].well() { bad += 1 } }
-    let total = r.steps.len()
+    let each = r.steps.len()
+    let rows = r.rows.len()
+    let total = each * std.num.max(rows, 1)
+    let fresh = r.sent == 0 && !r.on
     v.col("run", ui.Box { w: .Fixed(w), h: .Fixed(h), gap: 8.0, style: v.style(ui.Style { pad: ui.Insets.xy(12.0, 8.0) }) }) { mut v =>
         v.row("head", ui.Box { h: .Fixed(30.0), gap: 8.0, align: .Center }) { mut v =>
             let line = if s.browsing { "Sign in in your browser. The run goes on after that." }
-                else if r.at == 0 && !r.on { "Sends ${if total == 1 { "1 request" } else { "$total requests" }} in ${r.dir}, one after another" }
-                else { "${r.dir}: ${r.at} of $total sent, $bad failed" }
+                else if fresh { "Sends ${if total == 1 { "1 request" } else { "$total requests" }} in ${r.dir}${if rows > 0 { ": $each for each of $rows rows" } else { ", one after another" }}" }
+                else { "${if rows > 0 { "Row ${r.row + 1} of $rows" } else { r.dir.clone() }}: ${r.sent} of $total sent, ${r.bad} failed" }
             v.text_box("line", line, .Fill, .Fixed(18.0), v.style(ui.Style { color: .Some(rgb(p.ink)), font: ui.Font.sized(13.0, ui.FACE_MEDIUM) }))
             if r.on { ui.kit.button(mut v, "stop", "Stop", ui.kit.ButtonStyle { size: .Sm }, p.kit, .Cancel) } else {
-                primary(p, mut v, "start", if r.at == 0 { "Run" } else { "Run again" }, ui.kit.ButtonStyle { kind: .Primary, size: .Sm }, .StartRun)
+                if r.trouble.is_empty() { primary(p, mut v, "start", if r.sent == 0 { "Run" } else { "Run again" }, ui.kit.ButtonStyle { kind: .Primary, size: .Sm }, .StartRun) }
                 ui.kit.button(mut v, "close", "Close", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .CloseRun)
             }
         }
-        if r.at == 0 && !r.on {
+        if !r.on {
+            v.row("data", ui.Box { h: .Fixed(28.0), gap: 8.0, align: .Center }) { mut v =>
+                file_button(p, mut v, r.file, .PickFile(.Data), "Choose a CSV or JSON file, to run once for each row")
+                if !r.file.is_empty() { ui.kit.button(mut v, "drop", "Remove", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .DropData) }
+            }
+            if !r.trouble.is_empty() { v.text("trouble", r.trouble, v.style(ui.Style { color: .Some(rgb(p.red)), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })) }
+        }
+        if fresh {
+            if rows > 0 {
+                let names: Vec<str> = []
+                for c in r.rows[0] { names.push("{{${c.name}}}") }
+                v.text_box("names", "The rows have ${std.text.join(names, ", ")}", .Fill, .Fixed(17.0), quiet)
+            }
             v.text_box("env", if s.env.is_empty() { "No environment is in use." } else { "With the ${s.env} environment." }, .Fill, .Fixed(17.0), quiet)
         }
+        if rows > 0 && !fresh {
+            // The rows that are done. It draws only what is in view.
+            pane(p, mut v, "code", r.log, .Rows, w - 24.0, h - 16.0 - 38.0 - (if r.on { 0.0 } else { 36.0 }), s.code_face)
+            return
+        }
         v.scroll("steps", ui.Box { h: .Fill, gap: 1.0 }) { mut v =>
-            for i in 0..total { step_row(s, mut v, i, r.steps[i], i < r.at, r.on && i == r.at) }
+            for i in 0..each { step_row(s, mut v, i, r.steps[i], i < r.at, r.on && i == r.at) }
         }
     }
 }
-
-fn Step.well(s: Step) -> bool { transfuse.went_well(s.status) && s.error.is_empty() }
 
 priv fn step_row(s: App, mut v: ui.View<Msg>, i: u64, step: Step, done: bool, now: bool) {
     let p = s.paint()
@@ -601,19 +618,19 @@ priv fn body(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
         if s.table() is .Some(t) { table(s, mut v, t, w, rest); return }
         let r = s.request()
         if r.shape() is .Text { pane(p, mut v, "code", s.body, .Body, w, rest, s.code_face); return }
-        v.row("file", ui.Box { h: .Fixed(28.0), style: v.style(ui.Style { pad: ui.Insets.xy(10.0, 0.0) }) }) { mut v => file_button(p, mut v, r.upload_path(), .PickFile(.Body)) }
+        v.row("file", ui.Box { h: .Fixed(28.0), style: v.style(ui.Style { pad: ui.Insets.xy(10.0, 0.0) }) }) { mut v => file_button(p, mut v, r.upload_path(), .PickFile(.Body), "Choose a file") }
     }
 }
 
 /// Shows which file is chosen. A click chooses another one.
-priv fn file_button(p: Paint, mut v: ui.View<Msg>, path: str, move msg: Msg) {
+priv fn file_button(p: Paint, mut v: ui.View<Msg>, path: str, move msg: Msg, hint: str) {
     let look = v.style(ui.Style {
         font: ui.Font.sized(12.5, ui.FACE_REGULAR), bg: .Some(rgb(p.panel)), hover_bg: .Some(rgb(p.edge)), pressed_bg: .Some(rgb(p.edge)), color: .Some(rgb(if path.is_empty() { p.quiet } else { p.ink }))
         border: .Some(rgb(p.edge)), border_w: 1.0, radius: 6.0, pad: ui.Insets.xy(8.0, 5.0)
     })
     let name = path.clone()
     for i in 0..path.len() { let c = path.byte(i); if (c == 47 || c == 92) && i + 1 < path.len() { name = path[i + 1..path.len()].clone() } }
-    v.button_box("choose", if path.is_empty() { "Choose a file" } else { name }, .Fill, .Fixed(28.0), look, move msg)
+    v.button_box("choose", if path.is_empty() { hint.clone() } else { name }, .Fill, .Fixed(28.0), look, move msg)
 }
 
 /// Rows of names and values. The empty one adds a row, and the ones that are off come after it.
@@ -642,7 +659,7 @@ priv fn table_row(p: Paint, mut v: ui.View<Msg>, t: transfuse.Table, live: bool,
         v.col("name", ui.Box { w: .Fixed(std.f32.round(w * 0.34)), h: .Hug }) { mut v =>
             v.field("field", "Name", r.name, row_field(p, mut v, r.name.is_empty(), live), { move x => Msg.Row { live, i, row: .Some(transfuse.Row { name: move x, value: a.value.clone(), file: a.file }) } })
         }
-        if r.file { file_button(p, mut v, r.value, if live { .PickFile(.Row(i)) } else { .Flip { live, i } }) } else {
+        if r.file { file_button(p, mut v, r.value, if live { .PickFile(.Row(i)) } else { .Flip { live, i } }, "Choose a file") } else {
             v.field("value", "Value", r.value, row_field(p, mut v, r.value.is_empty(), live), { move x => Msg.Row { live, i, row: .Some(transfuse.Row { name: b.name.clone(), value: move x }) } })
             if t is .Parts && live { ui.kit.button(mut v, "file", "File", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .PickFile(.Row(i))) }
         }
