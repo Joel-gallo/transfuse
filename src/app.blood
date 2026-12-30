@@ -2,13 +2,13 @@
 namespace transfuse.app
 
 @derive(Copy, Eq)
-pub enum Which { Query, Headers, Body, Auth, Vars, Reply, ReplyHead }
+pub enum Which { Query, Headers, Body, Auth, Vars, Reply, ReplyHead, Rows }
 
 /// The lists that open under a button.
 @derive(Copy, Eq)
 pub enum Pick { Method, Env, Scope, Auth, Grant, Shape }
 
-/// What a file that is being picked is for: an import, a row of the form, the whole body, or the reply.
+/// What a file that is being picked is for: an import, a row of the form, the whole body, the reply, or the rows of a run.
 @derive(Copy, Eq)
 pub enum Want {
     Import, Row(u64), Body
@@ -16,6 +16,8 @@ pub enum Want {
     Reply(u64)
     /// The file or the key of a client certificate, by its place in the list.
     Cert(u64), Key(u64)
+    /// The rows of a run.
+    Data
 }
 
 pub enum Msg {
@@ -43,6 +45,8 @@ pub enum Msg {
     SignOut
     /// A row of the query or the form, by its place in the rows that are on or off. No row removes it.
     Row { live: bool, i: u64, row: Option<transfuse.Row> }
+    /// What to save from the reply, by its place in the rules. No rule removes it.
+    Rule { i: u64, rule: Option<transfuse.Rule> }
     /// Turns a row on or off.
     Flip { live: bool, i: u64 }
     PickFile(Want)
@@ -51,6 +55,8 @@ pub enum Msg {
     Run(str)
     StartRun
     CloseRun
+    /// Runs the folder once again, without the data file.
+    DropData
     /// Turns the daily look for a new version on or off.
     Updates(bool)
     /// Opens the page of the new version.
@@ -91,11 +97,47 @@ pub enum Msg {
 /// What the reply's status line shows.
 pub struct Result { status: i64, micros: i64, bytes: u64, error: str }
 
-/// One request of a run, and how it went. `status` is 0 if there was no reply.
+/// One request of a run, and how it went. `status` is 0 if there was no reply. With an `error` it failed.
 pub struct Step { name: str, method: str, status: i64 = 0, micros: i64 = 0, error: str = "" }
 
+/// Whether nobody has to look at it.
+pub fn Step.well(s: Step) -> bool { transfuse.went_well(s.status) && s.error.is_empty() }
+
 /// Every request in a folder, sent one after another. `at` is the next one. Without a folder there is no run.
-pub struct Run { dir: str = "", steps: Vec<Step> = [], at: u64 = 0, on: bool = false }
+/// With a data file, that happens once for each of its `rows`. `steps` is then about the row at `row`, and `log` has the ones before it.
+pub struct Run {
+    dir: str = "", steps: Vec<Step> = [], at: u64 = 0, on: bool = false
+    /// How many requests were sent in all, and how many of them failed.
+    sent: u64 = 0, bad: u64 = 0
+    file: str = "", rows: Vec<Vec<transfuse.Pair>> = [], row: u64 = 0, trouble: str = ""
+    log: transfuse.Code = transfuse.Code { lang: "run", editable: false }
+    /// The values for the row. The ones it saves from replies are gone after it.
+    carry: transfuse.Carry = transfuse.Carry {}
+}
+
+/// The same run from the start.
+priv fn Run.again(r: Run) -> Run {
+    let steps: Vec<Step> = []
+    for p in r.steps { steps.push(Step { name: p.name.clone(), method: p.method.clone() }) }
+    Run { dir: r.dir.clone(), steps, file: r.file.clone(), rows: r.rows.clone() }
+}
+
+/// Notes how a row went, and gets the next one ready.
+priv fn Run.end_row(mut r: Run) {
+    let bad = ""
+    let count: u64 = 0
+    for p in r.steps {
+        if p.well() { continue }
+        count += 1
+        bad.push("\n    ${if p.status == 0 { "Error" } else { "${p.status}" }}  ${p.method}  ${p.name}${if p.error.is_empty() { "" } else { "  ${p.error.replace("\n", " ")}" }}")
+    }
+    r.log.add_line("Row ${r.row + 1}: ${if count == 0 { "${r.steps.len()} sent" } else { "$count of ${r.steps.len()} failed" }}$bad", LOG_MAX)
+    if r.row + 1 == r.rows.len() { return }
+    r.row += 1
+    r.at = 0
+    r.on = true
+    for i in 0..r.steps.len() { r.steps[i].status = 0; r.steps[i].micros = 0; r.steps[i].error = "" }
+}
 
 /// How far the open WebSocket is.
 @derive(Copy, Eq)
@@ -151,6 +193,9 @@ pub struct App {
     /// The request as it was before it got a token, and whether the browser is open for it.
     held: Option<transfuse.Request> = .None
     browsing: bool = false
+    /// The values from replies, and what the request on its way saves.
+    carry: transfuse.Carry = transfuse.Carry {}
+    rules: Vec<transfuse.Rule> = []
     result: Option<Result> = .None
     /// The reply as it came, unless the text on show is the same. Goes with `replies`, which counts what was on show.
     raw: Option<Vec<u8>> = .None
@@ -255,10 +300,12 @@ pub fn App.code(s: App, which: Which) -> view transfuse.Code {
         .Vars => s.vars
         .Reply => s.reply
         .ReplyHead => s.reply_head
+        .Rows => s.run.log
     }
 }
 
 priv fn App.clear_reply(mut s: App) {
+    s.carry.miss = []
     s.result = .None
     s.raw = .None
     s.replies += 1
@@ -382,6 +429,7 @@ priv fn App.store_vars(mut s: App) -> bool needs { std.sys.Fs } {
         return false
     }
     s.vars_at = "$name.env"
+    if s.carry.env == s.env { s.carry.env = name.clone() }
     s.use_env(name)
     true
 }
@@ -459,6 +507,14 @@ priv fn App.store_certs(mut s: App) needs { std.sys.Fs } {
 
 /// Puts the file that the user picked where it belongs.
 pub fn App.picked(mut s: App, path: str) needs { std.sys.Fs } {
+    if s.wants == .Some(.Data) {
+        if s.run.dir.is_empty() || s.run.on { return }
+        s.run = s.run.again()
+        s.run.rows = []
+        s.run.file = path.clone()
+        match transfuse.read_data(path) { .Ok(rows) => s.run.rows = move rows, .Err(why) => s.run.trouble = why }
+        return
+    }
     let r = s.request()
     match s.wants {
         .Some(.Row(i)) if r.shape() is .Parts => {
@@ -643,9 +699,10 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
             let (kind, pairs) = transfuse.sign_in_of(s.headers.text)
             s.sign(kind, transfuse.with_value(pairs, name, value), mut cmds)
         }
-        .SignOut => transfuse.sign_out(s.folder, transfuse.filled(s.folder, s.name, s.env, s.request()).0)
+        .SignOut => transfuse.sign_out(s.folder, s.filled(s.name, s.request()).0)
         .Row { live, i, row } => { if s.table() is .Some(t) { s.put(s.request().with_row(t, live, i, row)); s.edited(mut cmds) } }
         .Flip { live, i } => { if s.table() is .Some(t) { s.put(s.request().flipped(t, live, i)); s.edited(mut cmds) } }
+        .Rule { i, rule } => { s.headers = transfuse.Code.of(transfuse.with_rule(s.headers.text, i, rule), "headers", true); s.edited(mut cmds) }
         .PickFile(want) => s.choosing = .Some(want)
         .Run(dir) => {
             let _ = s.store()
@@ -655,15 +712,18 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
             s.run = Run { dir, steps }
         }
         .StartRun => {
+            // A file that can't be used doesn't mean a run without one.
+            if !s.run.trouble.is_empty() { return }
             let _ = s.store()
             s.stop()
-            for i in 0..s.run.steps.len() { s.run.steps[i] = Step { name: s.run.steps[i].name.clone(), method: s.run.steps[i].method.clone() } }
-            s.run.at = 0
+            s.run = s.run.again()
+            s.run.log.follow = true
             s.run.on = !s.run.steps.is_empty()
         }
         .CloseRun => { s.stop(); s.run = Run {} }
+        .DropData => { s.run = s.run.again(); s.run.rows = []; s.run.file = "" }
         .CopyCurl => {
-            let full = transfuse.filled(s.folder, s.name, s.env, s.request()).0
+            let full = s.filled(s.name, s.request()).0
             // A token that has run out still shows what the command looks like.
             s.copied = .Some(transfuse.signed(s.folder, full, 0).0.to_curl())
         }
@@ -677,7 +737,7 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
             if s.talk.line is .Open {
                 if r.body.is_empty() { s.ask = .Body; return }
                 let _ = s.store()
-                let full = transfuse.filled(s.folder, if s.open is .Some(i) { s.saved[i].name } else { s.name }, s.env, r).0
+                let full = s.filled(if s.open is .Some(i) { s.saved[i].name } else { s.name }, r).0
                 s.talk.say.push(full.body.clone())
                 return
             }
@@ -688,7 +748,8 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
             let _ = s.store()
             let name = if s.open is .Some(i) { s.saved[i].name.clone() } else { s.name.clone() }
             s.now_past = .Some(transfuse.Sent.of(name, r))
-            let (full, missing) = transfuse.filled(s.folder, name, s.env, r)
+            s.rules = transfuse.rules_in(r.headers)
+            let (full, missing) = s.filled(name, r)
             if missing is .Some(name) {
                 let where_ = if s.env.is_empty() { ". Choose an environment at the top right, or add it" } else { " in the ${s.env} environment. Add it" }
                 s.stop()
@@ -745,6 +806,11 @@ priv fn App.open_saved(mut s: App, k: u64) needs { std.sys.Fs } {
     s.show_vars()
 }
 
+/// The request with its values filled in, and the first name that has none.
+priv fn App.filled(s: App, name: str, r: transfuse.Request) -> (transfuse.Request, Option<str>) needs { std.sys.Fs } {
+    transfuse.filled_with(s.folder, name, s.env, if s.carry.env == s.env { s.carry.vals.clone() } else { Map.new<str, str>() }, r)
+}
+
 /// Puts the request that was sent in the history.
 fn App.remember(mut s: App, status: i64, micros: i64) needs { std.sys.Fs, std.sys.Clock } {
     let .Some(p) = std.mem.replace(mut s.now_past, .None) else { return }
@@ -763,13 +829,20 @@ priv fn App.fresh(mut s: App, name: str, mut cmds: ui.Cmds<Msg>) needs { std.sys
 fn App.arrived(mut s: App, r: transfuse.Reply) {
     s.sending = false
     s.browsing = false
+    s.carry.under(s.env)
+    let rowed = s.run.on && !s.run.rows.is_empty()
+    if rowed { s.run.carry.take(s.rules, r) } else { s.carry.take(s.rules, r) }
+    s.rules = []
     if s.run.on {
         let i = s.run.at
         s.run.steps[i].status = r.status
         s.run.steps[i].micros = r.micros
-        s.run.steps[i].error = r.error.clone()
+        s.run.steps[i].error = if r.status == 0 { r.error.clone() } else { std.text.join(if rowed { s.run.carry.miss } else { s.carry.miss }, " ") }
+        if !s.run.steps[i].well() { s.run.bad += 1 }
+        s.run.sent += 1
         s.run.at += 1
         s.run.on = s.run.at < s.run.steps.len()
+        if rowed && !s.run.on { s.run.end_row() }
         return
     }
     s.imported = false
@@ -797,6 +870,7 @@ priv fn App.act(mut s: App, which: Which, act: transfuse.Act, pane: transfuse.Pa
         .Vars => change(mut s.vars, act, pane)
         .Reply => change(mut s.reply, act, pane)
         .ReplyHead => change(mut s.reply_head, act, pane)
+        .Rows => change(mut s.run.log, act, pane)
     }
     if !changed { return }
     if which is .Vars { s.vars_dirty = true; s.save_soon(mut cmds) } else { s.edited(mut cmds) }
@@ -995,12 +1069,16 @@ fn choose(mut s: App, mut picker: Option<transfuse.Picker>) -> bool needs { std.
 /// Gets the next request of a run ready to go. One that can't be sent only counts as failed.
 fn App.step(mut s: App) needs { std.sys.Fs } {
     if s.sending || !s.run.on { return }
+    let rowed = !s.run.rows.is_empty()
+    if rowed && (s.run.at == 0 || s.run.carry.env != s.env) { s.carry.under(s.env); s.run.carry = s.carry.with_row(s.run.rows[s.run.row]) }
     let name = s.run.steps[s.run.at].name.clone()
     let found: Option<transfuse.Request> = .None
     for item in s.saved { if item.name == name { found = .Some(item.request.clone()) } }
     let .Some(r) = found else { s.arrived(transfuse.Reply { error: "It was renamed or deleted" }); return }
-    s.now_past = .Some(transfuse.Sent.of(name, r))
-    let (full, missing) = transfuse.filled(s.folder, name, s.env, r)
+    // Many rows would push everything else out of the history.
+    s.now_past = if rowed { .None } else { .Some(transfuse.Sent.of(name, r)) }
+    s.rules = transfuse.rules_in(r.headers)
+    let (full, missing) = if rowed { transfuse.filled_with(s.folder, name, s.env, s.run.carry.vals, r) } else { s.filled(name, r) }
     if missing is .Some(what) { s.arrived(transfuse.Reply { error: "{{$what}} has no value" }); return }
     if full.lost_file() is .Some(why) { s.arrived(transfuse.Reply { error: why }); return }
     if full.address().is_empty() { s.arrived(transfuse.Reply { error: "It has no address" }); return }
@@ -1021,9 +1099,9 @@ priv fn keep(mut wire: Option<transfuse.Wire>, move w: transfuse.Wire) needs { s
 fn exchange(mut s: App, mut wire: Option<transfuse.Wire>, mut sign: Option<transfuse.SignIn>) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Random, std.sys.Clock } {
     if wire is .None && s.wipe is .Some(on) { let _ = transfuse.clear_cookies(s.folder, on); s.wipe = .None }
     // Only what a run did since the last look is new.
-    let before = s.run.at
+    let before = s.run.sent
     s.step()
-    if s.run.at != before { return true }
+    if s.run.sent != before { return true }
     let next = std.mem.replace(mut s.outbox, .None)
     let now = std.mem.replace(mut wire, .None)
     if std.mem.replace(mut sign, .None) is .Some(i) {
@@ -1176,6 +1254,16 @@ pub fn main() -> u8 {
         if std.sys.Env.arg(0) == .Some("mcp") {
             let ended: Option<()> = try transfuse.serve(folder())
             return if ended is .Some(_) { 0 } else { 1 }
+        }
+        let words = std.os.args()
+        if !words.is_empty() {
+            let word = words[0].clone()
+            if word == "run" || word == "--help" || word == "-h" || !word.starts_with("-") {
+                MacWindow.console()
+                if word == "run" { let _ = try words.remove(0); return transfuse.run_command(words, folder()) }
+                if word.starts_with("-") { transfuse.say(transfuse.USAGE.trim()); return 0 }
+                return transfuse.wrong("There is no command $word.")
+            }
         }
         let s = App.start(folder())
         let r = ui.app.Runner.open<ui.app.Main, Msg>()

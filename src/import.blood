@@ -121,6 +121,7 @@ priv fn free_in(out: Imported, path: str, name: str) -> str {
 }
 
 priv fn keep(mut out: Imported, made: Request, path: str, known: Map<str, str>) {
+    let made = without_rules(made)
     for name in left_in("${made.url}\n${made.headers}\n${made.body}") {
         let line = "{{$name}} has no value. Add it under Variables."
         if !known.contains(name) && !out.notes.contains(line) { out.notes.push(line) }

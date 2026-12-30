@@ -25,7 +25,7 @@ Transfuse is free and open source, for personal and commercial use.
 1. Sends a request with a method, an address, headers and a body.
 2. Edits the query and forms as tables, and [uploads files](#queries-forms-and-files).
 3. Makes a request from a pasted [curl command](#curl-commands), and copies one as curl.
-4. [Runs a whole folder](#run-a-folder) of requests.
+4. [Runs a whole folder](#run-a-folder) of requests, also [from the command line](#run-from-the-command-line) and [once for each row of a file](#run-a-folder-with-a-data-file), and [uses a value from one reply](#use-a-value-from-a-reply) in the next request.
 5. Shows the reply with its status, time and size. JSON is laid out and coloured. Save keeps it as a file.
 6. Keeps every request you send as a `.http` file in `~/Transfuse`. There is no account.
 7. Sorts requests into [folders](#folders), and searches them.
@@ -125,9 +125,130 @@ System is chosen at first. The app then follows your computer, also while it is 
 2. Click Run. Every request in the folder and its subfolders is sent, one after another, with the environment in use.
 3. Look at the list. A request failed if it got no reply, or a status of 400 or higher. Click one to open it.
 
-Requests are sent in the order of their names, folder by folder. To change the order, put numbers in front, such as `1 Sign in` and `2 List`. A run really sends everything, so a `DELETE` in the folder deletes. Values from one reply can't be used in the next request.
+Requests are sent in the order of their names, folder by folder. To change the order, put numbers in front, such as `1 Sign in` and `2 List`. A run really sends everything, so a `DELETE` in the folder deletes. To use a token from the first reply in the others, see [Use a value from a reply](#use-a-value-from-a-reply).
 
 To also check what is in the replies, let an [AI tool](#use-it-from-ai-tools) run the folder.
+
+## Run a folder with a data file
+
+Transfuse can run a folder once for each row of a CSV or JSON file, for example to try 50 users.
+
+1. Click the play button beside a folder.
+2. Click "Choose a CSV or JSON file" and pick the file.
+3. Write the names of its columns in your requests, such as `{{email}}`.
+4. Check how many requests will be sent, and click Run.
+
+The list shows each row when it is done, with the requests that failed in it. Click Stop to end the run early.
+
+**CSV:** the first line has the names, and values are separated by commas. Put a value in quotes if it has a comma, a quote or a line break in it, and write a quote inside as two. Save the file as UTF-8. An empty value is filled in as nothing.
+
+**JSON:** the file is a list of objects, such as `[{"email": "ada@example.com", "age": 36}]`, and its name ends in `.json`. Numbers, `true`, `false` and `null` are filled in as they are written, and lists and objects as JSON.
+
+- A file can have 10,000 rows and 10 MB. It is read when you choose it, so choose it again after you change it.
+- A column wins over an environment and the values of folders. A value that a [reply](#use-a-value-from-a-reply) saves while a row runs wins over a column. It is gone when the row ends, so the next row can't use it by mistake.
+- The requests of these runs aren't kept in the history, because they would push everything else out.
+- A column can be part of the path of a file that is uploaded, such as `@/Users/ada/{{photo}}`. Use only data files that you trust for that.
+
+## Use a value from a reply
+
+For example, sign in with one request and send its token with the others.
+
+1. Open the request whose reply has the value, and click Variables.
+2. At the bottom, under "Save from the reply of this request", type a name such as `token`.
+3. Beside it, type where the value is. In a JSON reply, that is a path such as `data.token` or `users[0].id`. The first item of a list is `[0]`. For a header of the reply, type `header` and its name, such as `header ETag`.
+4. Send the request.
+5. Write `{{token}}` in the address, a header or the body of other requests. It works when you send one, and in a run of a folder.
+
+**If the value isn't there,** the app says so above the reply. In a run, the request counts as failed. The old value is dropped, also if the request itself fails, so it isn't sent by mistake.
+
+**Where values are kept:** only in memory. They are gone when you close the app, and no file has them. They belong to the environment that was in use, so switching to another one and sending a request drops them.
+
+**Which value is used:** a value from a reply wins over an environment and the values of folders with the same name.
+
+A value from a reply is filled in as it is. If it has `{{names}}` or line breaks in it, it can't bring in your other values or add headers. It also can't choose which file is uploaded.
+
+The rule is kept with the request, as a line such as `# @set token = data.token` among its headers. You can also write it there yourself. Such lines aren't sent. An import, a pasted curl command and an AI tool can't bring rules with them. A name with a dot or a bracket in it can't be used in a path.
+
+## Run from the command line
+
+The app is also a command, for a terminal, a CI job or cron. It opens no window and needs no display.
+
+```
+transfuse run Shop                          # a folder
+transfuse run "Shop/List users"             # one request
+transfuse run Shop --env Production         # with an environment
+transfuse run Shop --data users.csv         # once for each row of a file
+transfuse run Shop --dir ./api              # requests from another folder than ~/Transfuse
+transfuse --help
+```
+
+On a Mac, the program is inside the app. To give it a short name, run this once. If there is no `/usr/local/bin`, make it first.
+
+```
+sudo ln -s /Applications/Transfuse.app/Contents/MacOS/transfuse /usr/local/bin/transfuse
+```
+
+It prints a line for each request, and a summary:
+
+```
+ok    200  GET  Shop/1 Sign in  132 ms
+FAIL  404  GET  Shop/2 List  41 ms
+2 requests, 1 failed. Environment: Local
+```
+
+- **Exit code:** 0 if everything went well, 1 if a request failed, and 2 if the command itself was wrong, such as a folder that isn't there. A request failed if it got no reply within a minute, a status of 400 or higher, or a reply without a value that it should [save](#use-a-value-from-a-reply).
+- **Environment:** without `--env`, it is the one you chose in the window.
+- **Folder or request:** if both have the same name, `Shop` is the request and `Shop/` is the folder.
+- **Secrets:** it never prints headers, bodies or addresses. In an error message, it hides values from replies and values whose name looks like a token or a password.
+- **OAuth 2.0:** it can get and renew tokens, but it never opens a browser. A request that needs one fails and says so. Tokens are kept in `.tokens` in the folder with the requests.
+- **Proxy and client certificates:** it uses the ones from Settings. They are read from the folder with the requests, so `--dir` uses that folder's.
+- **Cookies:** it doesn't use or keep any. If an API signs in with a cookie, run the folder in the window.
+- **In Git:** if the folder with the requests is in a repository, add `.tokens`, `.cookies`, `.proxy`, `.certificates`, `.history` and any `.env` file with secrets to `.gitignore`.
+- It never looks for updates and doesn't add to the history.
+
+### In GitHub Actions
+
+Keep your requests in the repository, for example in `api/`. Get secrets from GitHub, and write them to an environment just for the job.
+
+```yaml
+name: API
+on: push
+jobs:
+  api:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get Transfuse
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwayland-client0 libxkbcommon0 libxcb1 libxcb-randr0 libharfbuzz0b libfontconfig1 libfreetype6
+          curl -fsSL https://github.com/s-kris/transfuse/releases/latest/download/transfuse-linux-x86_64.tar.gz | tar xz -C "$RUNNER_TEMP"
+      - name: Run the Shop folder
+        env:
+          TOKEN: ${{ secrets.API_TOKEN }}
+        run: |
+          printf 'host=https://staging.example.com\ntoken=%s\n' "$TOKEN" > api/CI.env
+          "$RUNNER_TEMP/transfuse/transfuse" run Shop --dir api --env CI
+```
+
+On Linux, the program needs these libraries to start, although it shows no window.
+
+### With cron
+
+This runs a folder every morning at 7 and keeps the results in a file.
+
+```
+0 7 * * * /usr/local/bin/transfuse run Shop --env Production >> "$HOME/transfuse.log" 2>&1
+```
+
+### On Windows
+
+`Transfuse.exe` is an app with a window, so terminals treat it differently: they don't wait for it to end. Start it like this, so the terminal waits and gets the exit code.
+
+- **PowerShell:** `.\Transfuse.exe run Shop | Out-Host`, and then read `$LASTEXITCODE`.
+- **Command Prompt:** `start /b /wait "" Transfuse.exe run Shop`, and then read `%ERRORLEVEL%`. In a `.bat` file, `Transfuse.exe run Shop` is enough.
+
+Without that, the results still show, but after the next prompt. Sending them to a file or another program works as usual.
 
 ## Queries, forms and files
 
@@ -174,10 +295,12 @@ Values are filled in when you send. The saved request keeps `{{host}}`. If an ad
 
 A folder can have values of its own, and so can all requests together. Choose which ones to edit in the Variables tab. If a name has more than one value, the closest one is used, in this order:
 
-1. A folder inside another folder.
-2. The environment.
-3. The top folder, which is the collection in an import.
-4. All requests.
+1. A [value from a reply](#use-a-value-from-a-reply).
+2. A column of a [data file](#run-a-folder-with-a-data-file).
+3. A folder inside another folder.
+4. The environment.
+5. The top folder, which is the collection in an import.
+6. All requests.
 
 In a header, `Authorization: Basic name:password` is encoded for you, so `Basic {{name}}:{{password}}` works too.
 
@@ -287,6 +410,7 @@ For other tools, add this to their MCP settings. On Windows and Linux, use the p
 - **Environments:** requests are sent with the environment you chose in the window. The AI tool sees its name and can't switch it.
 - **Your sign-ins:** the AI tool can send a saved request with its sign-in, but Transfuse hides the values of headers and address parts that look like tokens or passwords. It doesn't hide secrets in a body, or ones the server repeats in its reply. The AI tool can't save a request that uses a variable whose name looks like a token or password.
 - **Cookies:** requests from the AI tool never use the cookies that Transfuse keeps, and don't add any. The values of `Cookie` and `Set-Cookie` headers are hidden.
+- **Values from replies:** a rule that you added, such as saving a token, also works when the AI tool sends that request. The value stays until the AI tool closes Transfuse. The AI tool can't add rules, or save a request that uses such a value.
 - **Requests can change data.** A saved `DELETE` really deletes, also in a run of a folder. Let your AI tool ask you before it sends.
 - **Uploads:** the AI tool can send a saved request that has a file you chose. It can't add a file itself.
 - **Files:** the AI tool could still open `~/Transfuse` itself if you let it read your files.
@@ -341,6 +465,8 @@ The live tests send real requests to a small server:
 ```sh
 python3 tests/server.py &
 TRANSFUSE_LIVE=1 blood test
+python3 tests/cli.py build/Transfuse.app/Contents/MacOS/transfuse   # the command line
+python3 tests/mcp.py build/Transfuse.app/Contents/MacOS/transfuse   # AI tools
 ```
 
 The app is built without the source lines that a crash would name, because they take 0.2 MB. For a build that names them, take `--strip-blame` out of `tools/bundle.sh`.

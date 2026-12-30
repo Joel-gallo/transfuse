@@ -490,3 +490,109 @@ test "a client certificate is set up in the settings" {
         assert r.s.certs.is_empty()
     }
 }
+
+test "what to save from a reply is typed in the Variables tab" {
+    provide { std.sys.MemFs } {
+        let r = rig()
+        r.s.url = "a.test"
+        r.click(518.0, 116.0)
+        assert r.s.ask is .Vars
+        // The rules are at the bottom, and the empty one adds another.
+        r.click(320.0, 720.0)
+        r.type_text("to")
+        r.type_text("ken")
+        r.click(500.0, 686.0)
+        r.type_text("a.b")
+        assert r.s.headers.text == "# @set token = a.b"
+        r.click(320.0, 720.0)
+        r.type_text("n")
+        tell(mut r.s, .Send)
+        r.s.arrived(sample())
+        r.w.invalidate()
+        r.frame()
+        assert r.s.carry.miss.len() == 2
+        r.click(400.0, 300.0)
+        r.type_text("x=1")
+        assert r.s.vars.text == "x=1"
+        r.click(608.0, 652.0)
+        assert r.s.headers.text == "# @set n = "
+        tell(mut r.s, .New)
+        assert r.s.carry.miss.is_empty()
+    }
+}
+
+test "a folder runs once for each row of a file" {
+    provide { std.sys.MemFs } {
+        transfuse.save("/box", "A/1", transfuse.Request { url: "a.test/{{id}}", headers: "# @set t = t" })?
+        transfuse.save("/box", "A/2", transfuse.Request { url: "a.test/{{id}}/{{t}}" })?
+        transfuse.replace_file("/d.csv", "id,name\n7,x\n8,y\n9,z\n")?
+        let r = rig()
+        tell(mut r.s, .Run("A"))
+        r.w.invalidate()
+        r.frame()
+        // The file is chosen under the line that says what is sent.
+        r.click(900.0, 196.0)
+        assert r.s.choosing == .Some(.Data)
+        r.s.wants = .Some(.Data)
+        // Opening a request in the meantime changes nothing.
+        tell(mut r.s, .Open(0))
+        r.s.picked("/nope.csv")
+        assert r.s.run.trouble.starts_with("The file isn't there")
+        tell(mut r.s, .StartRun)
+        assert !r.s.run.on
+        r.s.picked("/d.csv")
+        assert r.s.run.trouble == "" && r.s.run.rows.len() == 3 && !r.s.run.on
+        r.w.invalidate()
+        r.frame()
+        r.click(1088.0, 159.0)
+        assert r.s.run.on
+        let urls: Vec<str> = []
+        for i in 0..6u64 {
+            r.s.step()
+            if r.s.outbox is .Some(q) { urls.push(q.url.clone()) }
+            assert r.s.now_past is .None
+            // The second row gets no value to save, and the third one fails.
+            r.s.arrived(transfuse.Reply { status: if i == 5 { 500 } else { 200 }, body: std.bytes.of_str(if i == 2 { "{}" } else { "{\"t\":\"v$i\"}" }) })
+            r.w.invalidate()
+            r.frame()
+            if i == 2 { r.s.step(); assert !r.s.sending }
+            if i == 2 { break }
+        }
+        // The value of the row before isn't used, so the last request of this row isn't sent.
+        assert urls == ["a.test/7", "a.test/7/v0", "a.test/8"] && r.s.run.sent == 4 && r.s.run.row == 2
+        r.s.step()
+        r.s.arrived(transfuse.Reply { status: 200, body: std.bytes.of_str("{\"t\":1}") })
+        r.s.step()
+        r.s.arrived(transfuse.Reply { status: 500 })
+        assert !r.s.run.on && r.s.run.sent == 6 && r.s.run.bad == 3
+        assert r.s.run.log.text == "Row 1: 2 sent\nRow 2: 2 of 2 failed\n    200  GET  A/1  {{t}} wasn't saved. The reply has no value at t.\n    Error  GET  A/2  {{t}} has no value\nRow 3: 1 of 2 failed\n    500  GET  A/2"
+        // The values of the rows are gone. A new run starts at the first row.
+        assert r.s.carry.vals.is_empty()
+        r.w.invalidate()
+        r.frame()
+        r.click(1066.0, 159.0)
+        assert r.s.run.on && r.s.run.row == 0 && r.s.run.sent == 0 && r.s.run.log.text == ""
+        tell(mut r.s, .Cancel)
+        tell(mut r.s, .DropData)
+        assert r.s.run.rows.is_empty() && r.s.run.file == ""
+    }
+}
+
+test "a run with many rows draws only what is in view" {
+    provide { std.sys.MemFs } {
+        transfuse.save("/box", "A/1", transfuse.Request { url: "{{x}}" })?
+        transfuse.replace_file("/d.csv", "id\n${std.text.repeat("7\n", transfuse.ROWS_MAX)}")?
+        let r = rig()
+        tell(mut r.s, .Run("A"))
+        r.s.wants = .Some(.Data)
+        r.s.picked("/d.csv")
+        tell(mut r.s, .StartRun)
+        for _ in 0..transfuse.ROWS_MAX { r.s.step() }
+        assert !r.s.run.on && r.s.run.bad == transfuse.ROWS_MAX && r.s.run.log.starts.len() == transfuse.ROWS_MAX * 2
+        r.w.invalidate()
+        r.frame()
+        assert r.w.slab.v.decl.len() < 1000
+        r.does(.Wheel { x: 900.0, y: 400.0, dy: -500.0, precise: true })
+        assert r.s.run.log.top > 1000.0 && !r.s.run.log.follow
+    }
+}

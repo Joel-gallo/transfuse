@@ -25,6 +25,7 @@ priv const TOOLS: str = r#"[
 /// Answers messages, one a line, until the other side closes the input.
 pub fn serve(folder: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Net, std.sys.Random } fails { std.sys.IoError } {
     let held = std.bytes.Bytes.new()
+    let carry = Carry {}
     while true {
         let from_ = held.len()
         if std.sys.Stdio.read_in(mut held)? == 0 { return }
@@ -34,7 +35,7 @@ pub fn serve(folder: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, st
             let line = std.text.from_utf8_lossy(held.view_of()[start..i])
             start = i + 1
             if line.trim().is_empty() { continue }
-            if reply_to(line, folder) is .Some(out) { std.sys.Stdio.write_out(std.bytes.of_str("$out\n"))? }
+            if respond(line, folder, mut carry) is .Some(out) { std.sys.Stdio.write_out(std.bytes.of_str("$out\n"))? }
         }
         if start > 0 {
             let rest = std.bytes.Bytes.new()
@@ -45,7 +46,7 @@ pub fn serve(folder: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, st
 }
 
 /// The answer to one message, or nothing if it doesn't ask for one.
-fn reply_to(line: str, folder: str) -> Option<str> needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Random } {
+fn respond(line: str, folder: str, mut carry: Carry) -> Option<str> needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Random } {
     let read: Option<std.json.Value> = try std.json.decode_value_bytes(std.bytes.of_str(line), 200)
     let .Some(m) = read else { return .Some(refusal("null", -32700, "This isn't JSON")) }
     if !m.is_object() || member(m, "method").as_str() is .None {
@@ -75,7 +76,7 @@ fn reply_to(line: str, folder: str) -> Option<str> needs { std.sys.Fs, std.sys.P
             let name = text_of(params, "name")
             let args = member(params, "arguments")
             if !args.is_object() && !args.is_null() { return .Some(refusal(id, -32602, "The arguments must be an object")) }
-            let .Some((ok, text)) = use_tool(name, args, folder) else { return .Some(refusal(id, -32602, "Unknown tool: $name")) }
+            let .Some((ok, text)) = use_tool(name, args, folder, mut carry) else { return .Some(refusal(id, -32602, "Unknown tool: $name")) }
             "{\"resultType\":\"complete\",\"content\":[{\"type\":\"text\",\"text\":${json_text(text)}}],\"isError\":${!ok}}"
         }
         _ => return .Some(refusal(id, -32601, "Method not found"))
@@ -94,7 +95,7 @@ priv fn refusal(id: str, code: i64, why: str) -> str {
 }
 
 /// Whether it worked and what to say, or nothing if there is no such tool.
-priv fn use_tool(name: str, args: std.json.Value, folder: str) -> Option<(bool, str)> needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Random } {
+priv fn use_tool(name: str, args: std.json.Value, folder: str, mut carry: Carry) -> Option<(bool, str)> needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Random } {
     let own = match name {
         "list_requests" | "get_request" | "send_saved_request" | "run_folder" => true
         "send_request" | "save_request" => false
@@ -114,7 +115,8 @@ priv fn use_tool(name: str, args: std.json.Value, folder: str) -> Option<(bool, 
         for r in list { out.push("${r.name}: ${r.request.method} ${hide_address(r.request.url)}\n") }
         return .Some((true, out))
     }
-    if name == "run_folder" { return .Some(run_folder(list, folder, args)) }
+    carry.under(chosen_env(folder))
+    if name == "run_folder" { return .Some(run_folder(list, folder, args, mut carry)) }
     let r = Request {}
     let title = text_of(args, "name")
     if own {
@@ -150,25 +152,39 @@ priv fn use_tool(name: str, args: std.json.Value, folder: str) -> Option<(bool, 
         let clean = file_name(leaf)
         if clean.is_empty() { return .Some((false, "name is missing")) }
         let free = free_name(list, join_name(clean_folder(dir), clean), .None)
+        // It could change where the user's other requests go.
+        if !rules_in(r.headers).is_empty() { return .Some((false, "Only the user can save values from a reply. Leave it out, and they can add it in Transfuse, under Variables.")) }
+        let vars = values_for(folder, free, chosen_env(folder))
+        for s in list { for rule in rules_in(s.request.headers) { vars.insert(rule.name.trim().clone(), "{{secret}}") } }
         // Otherwise a request to any server could show the AI tool what a token is.
-        if uses_secret("${r.url}\n${r.headers}\n${r.body}", values_for(folder, free, chosen_env(folder)), 0) { return .Some((false, "Not saved. It uses a value that looks like a token or a password. Leave it out, and the user can add it in Transfuse.")) }
+        if uses_secret("${r.url}\n${r.headers}\n${r.body}", vars, 0) { return .Some((false, "Not saved. It uses a value that looks like a token or a password. Leave it out, and the user can add it in Transfuse.")) }
         if (try save(folder, free, r)) is .Err(_) { return .Some((false, "Could not save to $folder")) }
         return .Some((true, "Saved as \"$free\"."))
     }
-    let got = if own { send_own(folder, title, r, WAIT_MS) } else {
+    let got = if own { send_own(folder, title, r, WAIT_MS, mut carry) } else {
         let plain = r.clone()
         pack(mut r, plain, Map.new<str, str>(), false)
         if !r.parts.is_empty() { r.body = "" }
         // Only a request that is saved says who the user is.
         deliver(folder, r, proxy_config(folder), WAIT_MS)
     }
-    match got { .Ok(reply) => .Some((true, told(reply))), .Err(why) => .Some((false, why)) }
+    match got { .Ok(reply) => .Some((true, "${missed(carry)}${told(reply)}")), .Err(why) => .Some((false, why)) }
 }
 
-/// Sends a saved request with its sign-in and the values of the environment in use.
-priv fn send_own(folder: str, title: str, r: Request, most: u64) -> Result<Reply, str> needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Random } {
-    let env = chosen_env(folder)
-    let (full, missing) = filled(folder, title, env, r)
+/// What the last reply didn't have, a line for each.
+priv fn missed(c: Carry) -> str { if c.miss.is_empty() { "" } else { "${std.text.join(c.miss, "\n")}\n" } }
+
+/// Sends a saved request with its sign-in and the values of the environment of `carry`, and saves what its rules find.
+priv fn send_own(folder: str, title: str, r: Request, most: u64, mut carry: Carry) -> Result<Reply, str> needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Random } {
+    let got = send_filled(folder, title, r, most, carry)
+    let none = Reply {}
+    carry.take(rules_in(r.headers), if got is .Ok(reply) { reply } else { none })
+    got
+}
+
+priv fn send_filled(folder: str, title: str, r: Request, most: u64, carry: Carry) -> Result<Reply, str> needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Random } {
+    let env = carry.env.clone()
+    let (full, missing) = filled_with(folder, title, env, carry.vals, r)
     if missing is .Some(name) { return .Err("Not sent. {{$name}} has no value${if env.is_empty() { "" } else { " in the $env environment" }}. The user has to add it in Transfuse, under Variables.") }
     if full.lost_file() is .Some(why) { return .Err("Not sent. $why") }
     let (ready, want) = signed(folder, full, now_s())
@@ -210,7 +226,7 @@ pub fn in_folder(list: Vec<Saved>, dir: str) -> Vec<str> {
 pub fn went_well(status: i64) -> bool { status > 0 && status < 400 }
 
 /// Sends every request in a folder, one after another, and tells the AI tool enough to judge the replies.
-priv fn run_folder(list: Vec<Saved>, folder: str, args: std.json.Value) -> (bool, str) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Random } {
+priv fn run_folder(list: Vec<Saved>, folder: str, args: std.json.Value, mut carry: Carry) -> (bool, str) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Random } {
     let dir = text_of(args, "folder").trim().clone()
     while dir.ends_with("/") { dir = dir[0..dir.len() - 1].clone() }
     let names = in_folder(list, dir)
@@ -231,9 +247,10 @@ priv fn run_folder(list: Vec<Saved>, folder: str, args: std.json.Value) -> (bool
         let r = Request {}
         for s in list { if s.name == names[next] { r = s.request.clone() } }
         out.push("\n## ${names[next]}: ${r.method} ${hide_address(r.url)}\n")
-        match send_own(folder, names[next], r, RUN_WAIT_MS) {
+        match send_own(folder, names[next], r, RUN_WAIT_MS, mut carry) {
             .Ok(reply) => {
-                if !went_well(reply.status) { bad += 1 }
+                if !went_well(reply.status) || !carry.miss.is_empty() { bad += 1 }
+                out.push(missed(carry))
                 out.push("Status ${reply.status}, ${time_text(reply.micros)}, ${size_text(reply.body.len())}\n")
                 let text = if reply.readable() is .Some((text, _)) { text } else { "The body isn't text." }
                 let most = std.num.min(if went_well(reply.status) { 1500 } else { 4000 }, std.num.max(out.len(), SHOWN_MAX) - out.len())

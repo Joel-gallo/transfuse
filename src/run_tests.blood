@@ -18,6 +18,20 @@ test "a real run sends every request in its folder in order" {
         let got: Vec<i64> = []
         for p in s.run.steps { got.push(p.status) }
         assert got == [200, 418, 200] && s.run.steps[2].name == "R/S/3"
+        // Once for each row of a file, with a value of the first reply in the second request.
+        transfuse.save(dir, "R/1", transfuse.Request { url: "127.0.0.1:8765/users", headers: "# @set who = users[5].id\n# @set me = users[1].name" })?
+        transfuse.save(dir, "R/2", transfuse.Request { url: "127.0.0.1:8765/{{path}}", headers: "X-Me: {{me}}" })?
+        let data = std.path.join(dir, "rows.csv")
+        transfuse.replace_file(data, "path\nx\nteapot\n\"a,b\"\n")?
+        s = App.start(dir)
+        tell(mut s, .Run("R"))
+        s.wants = .Some(.Data)
+        s.picked(data)
+        tell(mut s, .StartRun)
+        let end = transfuse.now_ms() + 20_000
+        while s.run.on && transfuse.now_ms() < end { let _ = exchange(mut s, mut wire, mut sign); std.sys.Clock.sleep(std.time.millis(1)) }
+        assert s.run.sent == 9 && s.run.bad == 4 && s.run.log.text.contains("\nRow 2: 2 of 3 failed\n    200  GET  R/1  {{who}} wasn't saved.") && s.run.log.text.contains("\n    418  GET  R/2\nRow 3: ")
+        std.sys.Fs.remove(data)?
         for name in ["R/1", "R/2", "R/S/3", "4"] { std.sys.Fs.remove(transfuse.path_of(dir, name))? }
     }
 }
@@ -66,8 +80,8 @@ test "real cookies are kept and sent back, also in a run, but not by AI tools" {
         // Another start of the app still has them, and an AI tool doesn't.
         assert App.start(dir).cookies == .Some(1)
         let ask = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"send_saved_request\",\"arguments\":{\"name\":\"R/2\"}}}"
-        assert transfuse.reply_to(ask, dir) is .Some(text) && text.contains("Status 401") && !text.contains("c1")
-        assert transfuse.reply_to(ask.replace("R/2", "R/1"), dir) is .Some(text) && text.contains("Status 200") && !text.contains("c1") && text.contains("Set-Cookie: (hidden)")
+        assert transfuse.respond(ask, dir, mut transfuse.Carry {}) is .Some(text) && text.contains("Status 401") && !text.contains("c1")
+        assert transfuse.respond(ask.replace("R/2", "R/1"), dir, mut transfuse.Carry {}) is .Some(text) && text.contains("Status 200") && !text.contains("c1") && text.contains("Set-Cookie: (hidden)")
         // Cleared while a request is on its way, which has the old ones and writes them when it ends.
         tell(mut s, .Send)
         let wire: Option<transfuse.Wire> = .None
@@ -131,9 +145,9 @@ test "real requests, tokens and update checks go through the proxy" {
         tell(mut s, .Proxy("127.0.0.1"))
         assert send_to(mut s, "http://api.test/three") == 0 && s.result is .Some(r) && r.error.contains("Add its port")
         let ask = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"send_request\",\"arguments\":{\"url\":\"http://api.test/four\"}}}"
-        assert transfuse.reply_to(ask, dir) is .Some(text) && text.contains("Not sent. The proxy")
+        assert transfuse.respond(ask, dir, mut transfuse.Carry {}) is .Some(text) && text.contains("Not sent. The proxy")
         tell(mut s, .Proxy("127.0.0.1:8765"))
-        assert transfuse.reply_to(ask, dir) is .Some(text) && text.contains("Status 200") && text.contains("api.test")
+        assert transfuse.respond(ask, dir, mut transfuse.Carry {}) is .Some(text) && text.contains("Status 200") && text.contains("api.test")
         clean(dir)
     }
 }

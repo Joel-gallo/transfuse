@@ -93,6 +93,7 @@ jobs:
           nohup python3 tests/server.py >/dev/null 2>&1 &
           until curl -s localhost:8765/seen; do sleep .1; done
           python3 tests/mcp.py build/transfuse/transfuse
+          python3 tests/cli.py build/transfuse/transfuse
           xvfb-run -a -s '-screen 0 1280x800x24' bash tests/drive-linux.sh "$PWD/build/transfuse/transfuse" "$PWD/build/linux"
       - name: Measure Postman here too
         if: inputs.postman && matrix.part == 'app' && !cancelled()
@@ -160,6 +161,8 @@ jobs:
           while (!(curl.exe -s localhost:8765/seen)) { Start-Sleep -Milliseconds 100 }
           python tests/mcp.py build/Transfuse.exe
           if ($LASTEXITCODE) { exit 1 }
+          python tests/cli.py build/Transfuse.exe
+          if ($LASTEXITCODE) { exit 1 }
           ./tests/drive-windows.ps1 "$PWD\build\Transfuse.exe" "$PWD\build\windows"
       - name: Measure Postman here too
         if: inputs.postman && matrix.part == 'app' && !cancelled()
@@ -215,6 +218,7 @@ jobs:
           nohup python3 tests/server.py >/dev/null 2>&1 &
           for i in $(seq 60); do curl -sS -m 5 localhost:8765/seen && break; sleep 1; done
           python3 tests/mcp.py build/Transfuse.app/Contents/MacOS/transfuse
+          python3 tests/cli.py build/Transfuse.app/Contents/MacOS/transfuse
           bash tests/drive-mac.sh "$PWD/build/Transfuse.app" "$PWD/build/mac"
       - uses: actions/upload-artifact@v4
         if: always()
