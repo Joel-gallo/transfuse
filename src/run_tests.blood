@@ -101,3 +101,39 @@ test "a real reply that isn't text is saved byte for byte" {
         clean(dir)
     }
 }
+
+test "real requests, tokens and update checks go through the proxy" {
+    provide { std.sys.Host } {
+        if std.sys.Env.var("TRANSFUSE_LIVE") is .None { return }
+        let dir = box("transfuse-proxy")
+        clean(dir)
+        let s = App.start(dir)
+        tell(mut s, .Proxy("http://ann:p%20w@127.0.0.1:8765"))
+        s.headers = transfuse.Code.of("Authorization: OAuth2 grant=client_credentials token_url=http://sign.test/oauth/token client_id=me client_secret=s", "headers", true)
+        assert send_to(mut s, "http://api.test/one") == 200 && s.reply.text.contains("\"Bearer client_credentials-1\"")
+        s.headers = transfuse.Code.of("", "headers", true)
+        // The name of a server that only the proxy knows, over an encrypted connection. Nobody trusts its certificate.
+        assert send_to(mut s, "https://secret.test/two") == 0
+        assert s.result is .Some(r) && r.error.contains("certificate")
+        s.update_url = "http://updates.test/latest"
+        tell(mut s, .CheckNow)
+        let asked: Option<transfuse.Wire> = .None
+        defer if move asked is .Some(w) { transfuse.Wire.drop(move w) }
+        let end = transfuse.now_ms() + 20_000
+        while (s.check is .Asking) && transfuse.now_ms() < end { let _ = look(mut s, mut asked); std.sys.Clock.sleep(std.time.millis(1)) }
+        assert s.newer == "99.0.0"
+        // This computer is reached without it.
+        assert send_to(mut s, "127.0.0.1:8765/proxied") == 200
+        let got = s.reply.text
+        for host in ["PROXY sign.test", "PROXY api.test", "CONNECT secret.test:443", "PROXY updates.test"] { assert got.contains("\"$host Basic YW5uOnAgdw==\"") }
+        assert !got.contains("PROXY 127")
+        // One that is wrong stops everything, also for AI tools.
+        tell(mut s, .Proxy("127.0.0.1"))
+        assert send_to(mut s, "http://api.test/three") == 0 && s.result is .Some(r) && r.error.contains("Add its port")
+        let ask = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"send_request\",\"arguments\":{\"url\":\"http://api.test/four\"}}}"
+        assert transfuse.reply_to(ask, dir) is .Some(text) && text.contains("Not sent. The proxy")
+        tell(mut s, .Proxy("127.0.0.1:8765"))
+        assert transfuse.reply_to(ask, dir) is .Some(text) && text.contains("Status 200") && text.contains("api.test")
+        clean(dir)
+    }
+}

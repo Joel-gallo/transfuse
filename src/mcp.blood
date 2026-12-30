@@ -185,7 +185,8 @@ priv fn send_own(folder: str, title: str, r: Request, most: u64) -> Result<Reply
 priv fn deliver(folder: str, r: Request, most: u64) -> Result<Reply, str> needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
     if is_socket(r.url) { return .Err("This is a WebSocket. Only the user can open it, in Transfuse's window.") }
     if r.body.len() > 9_000_000 { return .Err("The body is too large. It can be up to 9 MB.") }
-    let started: Option<Wire> = try Wire.start(r)
+    let way = match proxy_config(folder) { .Ok(text) => text, .Err(why) => return .Err(why) }
+    let started: Option<Wire> = try Wire.start_with(r, way)
     let .Some(w) = move started else { return .Err("Could not start curl") }
     count_sent(folder)
     let end = now_ms() + most

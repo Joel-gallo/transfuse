@@ -8,6 +8,7 @@ Transfuse 0.9.2 fixes problems on Windows, 0.10.0 looks for updates, 0.11.0 adds
 
 - **Next version:** Save a reply as a file. Click Save beside Copy and choose where. It writes the exact bytes the server sent, also for pictures and other replies that aren't text. Before, those couldn't be used at all.
 - **Next version:** Cookies are kept between requests, also in a run of a folder. Before, every request started without cookies, so an API that signs in with one couldn't be used without copying it by hand. You can clear them or turn them off in Settings. Requests from AI tools don't use them.
+- **Next version:** A proxy. Type its address in Settings, for `http://`, `https://` or `socks5://`, with a name and password if it needs them. Requests, OAuth 2.0 tokens and the update check go through it. WebSockets don't. Before, a computer that reaches the internet only through a proxy couldn't use the app without setting variables for `curl`.
 - **Next version:** A light look. Under Appearance in Settings, choose System, Light or Dark. System is chosen at first, so the app is light if your computer is, and changes with it. Before, the app was always dark.
 - **0.12.0:** A history. Click History at the bottom of the list to see the last 200 requests you sent, with their status, and click one to open it again. It stays on your computer, and you can clear it or turn it off in Settings.
 - **0.12.0:** A Settings page, from the bottom of the list, the menu bar or Command-comma (Ctrl-comma on Windows and Linux). The switch for the update check is there now.

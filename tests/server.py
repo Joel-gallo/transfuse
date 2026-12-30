@@ -5,6 +5,7 @@ import hashlib
 import http.server
 import json
 import re
+import socket
 import ssl
 import subprocess
 import tempfile
@@ -91,13 +92,41 @@ class Handler(http.server.BaseHTTPRequestHandler):
             else:
                 send(kind, data)
 
+    def do_CONNECT(self):
+        """A proxy whose every address leads to the encrypted port."""
+        seen.append("CONNECT %s %s" % (self.path, self.headers.get("Proxy-Authorization")))
+        self.close_connection = True
+        if "refuse" in self.path:
+            return self.send_error(407)
+        self.send_response(200)
+        self.end_headers()
+        with socket.create_connection(("127.0.0.1", 8766)) as there:
+            def carry(a, b):
+                try:
+                    while data := a.recv(65536):
+                        b.sendall(data)
+                    b.shutdown(socket.SHUT_WR)
+                except OSError:
+                    pass
+            back = threading.Thread(target=carry, args=(there, self.connection))
+            back.start()
+            carry(self.connection, there)
+            back.join()
+
     def answer(self):
+        # A client that uses this server as its proxy asks for a whole address.
+        if self.path.startswith("http://"):
+            host, _, path = self.path[7:].partition("/")
+            seen.append("PROXY %s %s" % (host, self.headers.get("Proxy-Authorization")))
+            self.path = "/" + path
         if self.headers.get("Upgrade") == "websocket" and self.path != "/no":
             return self.socket()
         body = self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode()
         out = json.dumps({"method": self.command, "path": self.path, "headers": dict(self.headers), "body": body}, ensure_ascii=False).encode()
         status, extra = 200, {"Content-Type": "application/json"}
-        if self.path != "/seen":
+        if self.path == "/proxied":
+            out = json.dumps([line for line in seen if line.startswith(("PROXY", "CONNECT"))]).encode()
+        elif self.path != "/seen":
             seen.append(self.command + " " + self.path)
         if self.path == "/seen":
             out = json.dumps(seen[-20:]).encode()

@@ -264,9 +264,13 @@ priv fn settings(s: App, mut v: ui.View<Msg>, w: f32) {
         }
         let jar = s.cookies
         let count = if jar is .Some(n) && n > 0 { " There ${if n == 1 { "is 1" } else { "are $n" }} now." } else { "" }
-        setting(mut v, "cookies", "Cookies", "Keeps the cookies that servers set and sends them back. They are kept only on this computer, as plain text.$count", ink, quiet) { mut v =>
+        setting(mut v, "cookies", "Cookies", "Keeps the cookies servers set and sends them back. Only on this computer, as plain text.$count", ink, quiet) { mut v =>
             if jar is .Some(n) && n > 0 { ui.kit.button(mut v, "clear", "Clear", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .KeepCookies(true)) }
             ui.kit.button(mut v, "switch", if jar is .Some(_) { "Turn off" } else { "Turn on" }, small, p.kit, .KeepCookies(jar is .None))
+        }
+        let about_proxy = if transfuse.proxy_trouble(s.proxy) is .Some(why) { "Nothing is sent until this is right. $why" } else { "Requests go through it, but WebSockets don't. Empty means none. With a password: http://name:password@host:8080." }
+        setting(mut v, "proxy", "Proxy", about_proxy, ink, quiet) { mut v =>
+            v.col("box", ui.Box { w: .Fixed(260.0), h: .Hug }) { mut v => v.field("address", "None", s.proxy, small_field(p, mut v, s.proxy.is_empty()), { move t => Msg.Proxy(move t) }) }
         }
         setting(mut v, "folder", "Saved requests", s.folder, ink, quiet) { mut v => ui.kit.button(mut v, "show", "Open folder", small, p.kit, .ShowFolder) }
         let about = match s.check {

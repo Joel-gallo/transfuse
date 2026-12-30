@@ -35,8 +35,9 @@ Transfuse is free and open source, for personal and commercial use.
 11. Opens [WebSockets](#websockets).
 12. Keeps a [history](#history) of what you sent.
 13. Keeps [cookies](#cookies) between requests.
-14. Is [light or dark](#light-and-dark), or follows your system.
-15. Lets AI tools send your saved requests, [through MCP](#use-it-from-ai-tools).
+14. Sends requests through a [proxy](#proxy).
+15. Is [light or dark](#light-and-dark), or follows your system.
+16. Lets AI tools send your saved requests, [through MCP](#use-it-from-ai-tools).
 
 On Windows and Linux, press Ctrl instead of Command.
 
@@ -73,6 +74,20 @@ When a server sets a cookie, Transfuse keeps it and sends it back to that server
 3. To send a cookie of your own, add a `Cookie` header to the request. Then only that one is sent, and cookies from the reply aren't kept.
 
 The cookies are in one file, `~/Transfuse/.cookies`, in plain text. They can sign someone in as you, so don't share that file. Only your user account can read it on Mac and Linux. [AI tools](#use-it-from-ai-tools) and [WebSockets](#websockets) don't use these cookies.
+
+## Proxy
+
+1. Open Settings and type the address of the proxy, such as `http://proxy.example.com:8080`. It can start with `http://`, `https://` or `socks5://`, and needs a port.
+2. If the proxy wants a name and password, put them in front: `http://name:password@proxy.example.com:8080`. Write `%25` for a `%`, and `%3A` for a `:` in the name.
+3. To stop using it, empty the field.
+
+- Requests, folder runs, requests from AI tools, OAuth 2.0 tokens and the [update check](#updates) go through the proxy. The page where you sign in opens in your browser, which has its own settings.
+- **WebSockets don't use the proxy.** They connect directly.
+- `localhost`, `127.0.0.1` and `[::1]` are always reached directly.
+- With `socks5://`, your computer looks up the names of servers. Write `socks5h://` to let the proxy do that.
+- If the address isn't right, nothing is sent. The app doesn't go around the proxy.
+- The address is kept in `~/Transfuse/.proxy`, in plain text, with its password. Only your user account can read it on Mac and Linux.
+- If the field is empty, `curl` still follows variables such as `HTTPS_PROXY`, if your system sets them for the app.
 
 ## Light and dark
 
@@ -270,10 +285,11 @@ The code of both sides is in [src/update.blood](src/update.blood) and [updates/w
 ## Good to know
 
 - **No tracking.** The app goes online only for requests that you or your AI tools send, for the sign-ins you set up, and for a daily [update check](#updates) that you can turn off. The daily check reports how many requests were sent, and nothing about them.
-- Files in `~/Transfuse` are plain text. A token in a header or an environment is stored as you typed it, and so are [cookies](#cookies).
+- Files in `~/Transfuse` are plain text. A token in a header or an environment is stored as you typed it, and so are [cookies](#cookies) and the password of a [proxy](#proxy).
 - An address without `http://` or `https://` uses `https`, or `http` for this Mac.
 - A body without a `Content-Type` header is sent as JSON if it starts with `{` or `[`, and as plain text otherwise.
 - Redirects are followed for GET, HEAD and POST. Other methods show the redirect.
+- Copy as curl leaves out the cookies and the proxy.
 - A reply can be up to 256 MB. Replies that aren't text aren't shown. To open one in another app, click Save beside Copy and choose where to keep it. Save writes exactly what the server sent, also for JSON that the window lays out.
 - A request body that you type can be up to 9 MB. Files can be larger.
 - It has no sharing, sync or test scripts.
