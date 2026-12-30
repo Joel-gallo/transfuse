@@ -65,6 +65,17 @@ assert not bad and text.startswith("Sent 3 of 3 requests in run. 1 had an error"
 assert text.index("Ada Lovelace") < text.index("Status 418") < text.index("cut off") and len(text) < 5000, text
 assert use("run_folder", folder="Run", start_at="Run/2 bad")[1].startswith("Sent 2 of 3")
 assert use("run_folder", folder="Nope")[0]
+# A value from one reply is in the next request, and stays for the ones after it.
+os.mkdir(os.path.join(box, "Chain"))
+for name, text in {"1 in": "GET {{host}}/users\n# @set who = users[1].id\n# @set kind = header content-type\n\n", "2 use": "GET {{host}}/id/{{who}}\nX-Kind: {{kind}}\n\n", "3 no": "GET {{host}}/users\n# @set who = users[9].id\n\n"}.items():
+    with open(os.path.join(box, "Chain", name + ".http"), "w", newline="") as f:
+        f.write(text)
+bad, text = use("run_folder", folder="Chain")
+assert "1 had an error" in text and '"/id/2"' in text and '"X-Kind": "application/json"' in text and "{{who}} wasn't saved. The reply has no value at users[9].id." in text, text
+assert "{{who}} has no value" in use("send_saved_request", name="Chain/2 use")[1]
+use("send_saved_request", name="Chain/1 in")
+assert '"/id/2"' in use("send_saved_request", name="Chain/2 use")[1]
+assert "{{who}}" in use("get_request", name="Chain/2 use")[1]
 # Only the user can send a file.
 own = os.path.join(box, "Users.http")
 for body, head in [("a=@" + own, {"Content-Type": "multipart/form-data"}), ("# a=@" + own, {"content-type": "Multipart/Form-Data"}), ("< " + own, {})]:

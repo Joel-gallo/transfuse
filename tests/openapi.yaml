@@ -1,0 +1,112 @@
+# A small API that has most of what the import knows. The app never opens the other file that it names.
+openapi: 3.0.3
+info: {title: Pet Shop, version: "1"}
+servers:
+  - url: https://{region}.shop.test/v1/
+    variables:
+      region: {default: eu, enum: [eu, us]}
+  - url: http://localhost:8080
+tags: [{name: Pets}]
+security:
+  - token: []
+paths:
+  /pets/{petId}:
+    parameters:
+      - $ref: '#/components/parameters/PetId'
+      - {name: X-Trace, in: header, required: true, schema: {type: string}}
+    get:
+      tags: [Pets]
+      summary: Show a pet
+      parameters:
+        - {name: view, in: query, required: true, schema: {type: string, enum: [full, short]}}
+        - {name: since, in: query, required: true, schema: {type: string}}
+        - {name: 'tag[]', in: query, schema: {type: array, items: {type: string, example: a b}}}
+        - {name: X-Trace, in: header, required: false, example: t1, schema: {type: string}}
+        - {name: seen, in: cookie, schema: {type: string}}
+    put:
+      tags: [Pets]
+      operationId: savePet
+      security: [{key: []}]
+      requestBody:
+        content:
+          application/xml: {}
+          application/json:
+            schema: {$ref: '#/components/schemas/Pet'}
+    trace: {}
+  /pets:
+    post:
+      summary: Add pets
+      security: [{app: [read, write]}]
+      requestBody:
+        content:
+          application/json:
+            examples:
+              two: {$ref: '#/components/examples/Two'}
+  /photos:
+    post:
+      summary: Add a photo
+      security: []
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file, name]
+              properties:
+                file: {type: string, format: binary}
+                name: {type: string, default: cat}
+                note: {type: string}
+  /login:
+    post:
+      security: [{web: []}]
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              required: [user, card]
+              properties:
+                user: {type: string}
+                card: {type: object, required: [no], properties: {no: {type: integer, example: 42}, exp: {type: string}}}
+                stay: {type: boolean, default: false}
+  /elsewhere:
+    get: {$ref: 'other.yaml#/paths/x'}
+  /half:
+    post:
+      summary: Half elsewhere
+      security: [{}]
+      requestBody:
+        content:
+          application/json:
+            schema: {type: object, properties: {a: {$ref: 'https://a.test/b.json'}, b: {type: number, minimum: 1.5}}}
+components:
+  parameters:
+    PetId: {name: petId, in: path, required: true, schema: {type: integer, format: int64, example: 7}}
+  examples:
+    Two: {value: [{name: Rex, weight: 1.50}, {name: "Zoë"}]}
+  securitySchemes:
+    token: {type: http, scheme: bearer}
+    key: {type: apiKey, in: query, name: api_key}
+    app: {type: oauth2, flows: {clientCredentials: {tokenUrl: /oauth/token, scopes: {read: Read, write: Write}}}}
+    web: {type: openIdConnect, openIdConnectUrl: https://a.test}
+  schemas:
+    Animal:
+      type: object
+      properties:
+        id: {type: integer, readOnly: true}
+        name: {type: string, example: Rex}
+        kind: {$ref: '#/components/schemas/Kind'}
+    Kind: {type: string, enum: [dog, cat]}
+    Pet:
+      description: >-
+        A pet, which can have
+        others in it: "really"
+      allOf:
+        - $ref: '#/components/schemas/Animal'
+        - type: object
+          properties:
+            parent: {$ref: '#/components/schemas/Pet'}
+            friends: {type: array, items: {$ref: '#/components/schemas/Pet'}}
+            born: {type: string, format: date}
+            chip:
+              nullable: true
+              oneOf: [{type: object, properties: {code: {type: integer}}}, {type: string}]

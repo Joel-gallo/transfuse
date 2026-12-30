@@ -287,5 +287,6 @@ pub fn from_curl(text: str) -> Option<(Request, Vec<str>)> {
         }
         r.headers = with_sign_in(r.headers, kind, pairs)
     }
+    for was in disarm(mut r) { notes.push("the file $was. Choose it again under Body") }
     .Some((r, notes))
 }

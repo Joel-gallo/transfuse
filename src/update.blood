@@ -2,7 +2,7 @@
 /// It gets no name, no number for this computer, and nothing about what the requests were. See updates/worker.js.
 namespace transfuse
 
-pub const VERSION: str = "0.11.0"
+pub const VERSION: str = "0.14.0"
 pub const UPDATE_URL: str = "https://transfuseapp.com/latest"
 pub const RELEASES: str = "https://github.com/s-kris/transfuse/releases/latest"
 /// `off`, `seen` once the app has told the user about the check, or the day of the last check.
@@ -63,6 +63,9 @@ pub fn newer(reply: str) -> Option<str> {
     for i in 0..3 { if new[i] != own[i] { return if new[i] > own[i] { .Some(text.clone()) } else { .None } } }
     .None
 }
+
+/// Whether a reply is a version at all.
+pub fn is_version(text: str) -> bool { version_parts(text.trim()) is .Some(_) }
 
 priv fn version_parts(text: str) -> Option<Vec<u64>> {
     if text.len() > 20 { return .None }

@@ -97,7 +97,7 @@ pub fn sign_in_of(headers: str) -> (Kind, Vec<Pair>) {
 
 /// The headers with another sign-in in place of the one they have.
 pub fn with_sign_in(headers: str, kind: Kind, pairs: Vec<Pair>) -> str {
-    let new = "Authorization: ${sign_text(kind, pairs)}"
+    let new = "Authorization: ${sign_text(kind, pairs)}".replace("\r", "").replace("\n", " ")
     let out: Vec<str> = []
     let done = kind is .None
     for line in headers.lines() {

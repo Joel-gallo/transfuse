@@ -5,11 +5,11 @@ namespace transfuse
 /// How a body is made. `Parts` is a form that can have files, with one `name=value` or `name=@/path` a line.
 /// `File` is a body that comes from a file, kept as `< /path`.
 @derive(Copy, Eq)
-pub enum Shape { Text, Form, Parts, File }
+pub enum Shape { Text, Form, Parts, File, Graph }
 
-pub const SHAPES: [str; 4] = ["Text", "Form", "Form with files", "File"]
+pub const SHAPES: [str; 5] = ["Text", "Form", "Form with files", "File", "GraphQL"]
 
-pub fn shape_at(i: u64) -> Shape { match i { 1 => .Form, 2 => .Parts, 3 => .File, _ => .Text } }
+pub fn shape_at(i: u64) -> Shape { match i { 1 => .Form, 2 => .Parts, 3 => .File, 4 => .Graph, _ => .Text } }
 
 @derive(Copy, Eq)
 pub enum Table { Query, Form, Parts }
@@ -49,6 +49,7 @@ pub fn Request.shape(r: Request) -> Shape {
     // With a boundary, the user wrote the parts by hand.
     if kind.starts_with(PARTS_TYPE) && !kind.contains("boundary=") { return .Parts }
     if kind.starts_with(FORM_TYPE) { return .Form }
+    if is_marked(r.headers) && graph_in(r.body) is .Some(_) { return .Graph }
     if r.body.starts_with("< ") && !r.body.trim().contains("\n") { .File } else { .Text }
 }
 
@@ -88,7 +89,7 @@ priv fn Request.pieces(r: Request, table: Table) -> (Vec<str>, Vec<str>) {
     (on, off)
 }
 
-priv fn Request.with_pieces(r: Request, table: Table, on: Vec<str>, off: Vec<str>) -> Request {
+fn Request.with_pieces(r: Request, table: Table, on: Vec<str>, off: Vec<str>) -> Request {
     let out = r.clone()
     let blank = if table is .Parts { "=" } else { "" }
     let on = on.clone()
@@ -216,6 +217,15 @@ pub fn Request.reshaped(r: Request, to: Shape) -> Request {
         out = r.with_pieces(from_, [], [])
         out.headers = with_type(out.headers, "")
     }
+    if to is .Graph {
+        // A query that was written as JSON goes on as one.
+        return out.with_graph(if old is .Text { graph_in(r.body) ?? Graph {} } else { Graph {} })
+    }
+    if old is .Graph {
+        out.headers = with_type(with_mark(r.headers, false), "")
+        // As text it is the JSON that was sent.
+        if to is .Text { if (graph_in(r.body) ?? Graph {}).query.is_empty() { out.body = "" }; return out }
+    }
     out.body = ""
     if to is .Text { return out }
     if to is .File { out.body = "< "; return out }
@@ -238,22 +248,47 @@ pub fn Request.reads_files(r: Request) -> bool {
     false
 }
 
+/// Takes out the files that a request from someone else names, so it can't send one of this computer,
+/// and its rules for replies. Says which files they were.
+priv fn disarm(mut r: Request) -> Vec<str> {
+    let was: Vec<str> = []
+    // A line break in the address would become a header or a body in the file.
+    r.url = r.url.replace("\r", "").replace("\n", "")
+    r = Request.from_file(r.to_file())
+    if r.shape() is .File && !r.upload_path().is_empty() { was.push(r.upload_path()); r.body = "< " }
+    if r.shape() is .Parts {
+        let (on, off) = r.rows(.Parts)
+        for (rows, live) in [(on, true), (off, false)] {
+            for i in 0..rows.len() {
+                if !rows[i].file || rows[i].value.is_empty() { continue }
+                was.push(rows[i].value.clone())
+                r = r.with_row(.Parts, live, i, .Some(Row { name: rows[i].name.clone(), file: true }))
+            }
+        }
+    }
+    r = without_rules(r)
+    was
+}
+
 /// Gets the body of `r` ready for curl, with its values filled in. A value can't turn into a file.
 priv fn pack(mut out: Request, r: Request, vars: Map<str, str>, form: bool) {
     match r.shape() {
         .Parts => {
             for row in r.rows(.Parts).0 {
                 if row.name.is_empty() { continue }
-                out.parts.push(Row { name: fill(row.name, vars, false).replace("=", ""), value: fill(row.value, vars, false), file: row.file })
+                out.parts.push(Row { name: fill(row.name, vars, false).replace("=", ""), value: fill(row.value, if row.file { for_paths(vars) } else { vars.clone() }, false), file: row.file })
             }
         }
-        .File => out.upload = .Some(fill(r.upload_path(), vars, false))
+        .File => out.upload = .Some(fill(r.upload_path(), for_paths(vars), false))
+        // Its values go in before the query becomes JSON, so a quote in one of them breaks nothing.
+        .Graph => { let g = graph_in(r.body) ?? Graph {}; out.body = Graph { query: fill(g.query, vars, false), vars: fill(g.vars, vars, false), op: g.op.clone() }.text() }
         _ => out.body = fill(r.body, vars, form)
     }
 }
 
-/// Why a request that is ready can't be sent, if a file of it is missing.
+/// Why a request that is ready can't be sent, if a file of it is missing or its GraphQL is wrong.
 pub fn Request.lost_file(r: Request) -> Option<str> needs { std.sys.Fs } {
+    if r.bad_graph() is .Some(why) { return .Some(why) }
     let all: Vec<(str, str)> = []
     for p in r.parts { if p.file { all.push((p.name.clone(), p.value.clone())) } }
     if r.upload is .Some(path) { all.push(("The body", path.clone())) }
