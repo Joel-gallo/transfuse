@@ -2,12 +2,12 @@
 
 ## 2026-12-30
 
-Fixed after 0.9.1, for the next version.
+Transfuse 0.9.2 fixes problems on Windows.
 
 ### Fixed
 
-- On Windows, files saved as UTF-8 by Windows PowerShell or an older editor are read correctly. They start with a hidden mark, which broke them: a request lost its method, the first variable of an environment had no value, the chosen environment was forgotten, and Postman and Bruno files couldn't be imported.
-- `Transfuse.exe` has its own icon, and Windows shows its real version. Before, it had the icon of any program, and every release said it was 0.1.0.
+- **0.9.2:** On Windows, files saved as UTF-8 by Windows PowerShell or an older editor are read correctly. They start with a hidden mark, which broke them: a request lost its method, the first variable of an environment had no value, the chosen environment was forgotten, and Postman and Bruno files couldn't be imported.
+- **0.9.2:** `Transfuse.exe` has its own icon, and Windows shows its real version. Before, it had the icon of any program, and every release said it was 0.1.0.
 
 ## 2026-12-29
 
