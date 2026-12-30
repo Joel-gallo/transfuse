@@ -442,3 +442,33 @@ test "the history, the settings and the top of the window work with the mouse" {
         assert !on_bar(r.s, 600.0, 20.0, 1180.0)
     }
 }
+
+test "what to save from a reply is typed in the Variables tab" {
+    provide { std.sys.MemFs } {
+        let r = rig()
+        r.s.url = "a.test"
+        r.click(518.0, 116.0)
+        assert r.s.ask is .Vars
+        // The rules are at the bottom, and the empty one adds another.
+        r.click(320.0, 720.0)
+        r.type_text("to")
+        r.type_text("ken")
+        r.click(500.0, 686.0)
+        r.type_text("a.b")
+        assert r.s.headers.text == "# @set token = a.b"
+        r.click(320.0, 720.0)
+        r.type_text("n")
+        tell(mut r.s, .Send)
+        r.s.arrived(sample())
+        r.w.invalidate()
+        r.frame()
+        assert r.s.carry.miss.len() == 2
+        r.click(400.0, 300.0)
+        r.type_text("x=1")
+        assert r.s.vars.text == "x=1"
+        r.click(608.0, 652.0)
+        assert r.s.headers.text == "# @set n = "
+        tell(mut r.s, .New)
+        assert r.s.carry.miss.is_empty()
+    }
+}

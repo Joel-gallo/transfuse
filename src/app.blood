@@ -37,6 +37,8 @@ pub enum Msg {
     SignOut
     /// A row of the query or the form, by its place in the rows that are on or off. No row removes it.
     Row { live: bool, i: u64, row: Option<transfuse.Row> }
+    /// What to save from the reply, by its place in the rules. No rule removes it.
+    Rule { i: u64, rule: Option<transfuse.Rule> }
     /// Turns a row on or off.
     Flip { live: bool, i: u64 }
     PickFile(Want)
@@ -78,7 +80,7 @@ pub enum Msg {
 /// What the reply's status line shows.
 pub struct Result { status: i64, micros: i64, bytes: u64, error: str }
 
-/// One request of a run, and how it went. `status` is 0 if there was no reply.
+/// One request of a run, and how it went. `status` is 0 if there was no reply. With an `error` it failed.
 pub struct Step { name: str, method: str, status: i64 = 0, micros: i64 = 0, error: str = "" }
 
 /// Every request in a folder, sent one after another. `at` is the next one. Without a folder there is no run.
@@ -138,6 +140,9 @@ pub struct App {
     /// The request as it was before it got a token, and whether the browser is open for it.
     held: Option<transfuse.Request> = .None
     browsing: bool = false
+    /// The values from replies, and what the request on its way saves.
+    carry: transfuse.Carry = transfuse.Carry {}
+    rules: Vec<transfuse.Rule> = []
     result: Option<Result> = .None
     reply: transfuse.Code = transfuse.Code { editable: false }
     reply_head: transfuse.Code = transfuse.Code { lang: "headers", editable: false }
@@ -234,6 +239,7 @@ pub fn App.code(s: App, which: Which) -> view transfuse.Code {
 }
 
 priv fn App.clear_reply(mut s: App) {
+    s.carry.miss = []
     s.result = .None
     s.imported = false
     s.reply = transfuse.Code { editable: false }
@@ -355,6 +361,7 @@ priv fn App.store_vars(mut s: App) -> bool needs { std.sys.Fs } {
         return false
     }
     s.vars_at = "$name.env"
+    if s.carry.env == s.env { s.carry.env = name.clone() }
     s.use_env(name)
     true
 }
@@ -593,9 +600,10 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
             let (kind, pairs) = transfuse.sign_in_of(s.headers.text)
             s.sign(kind, transfuse.with_value(pairs, name, value), mut cmds)
         }
-        .SignOut => transfuse.sign_out(s.folder, transfuse.filled(s.folder, s.name, s.env, s.request()).0)
+        .SignOut => transfuse.sign_out(s.folder, s.filled(s.name, s.request()).0)
         .Row { live, i, row } => { if s.table() is .Some(t) { s.put(s.request().with_row(t, live, i, row)); s.edited(mut cmds) } }
         .Flip { live, i } => { if s.table() is .Some(t) { s.put(s.request().flipped(t, live, i)); s.edited(mut cmds) } }
+        .Rule { i, rule } => { s.headers = transfuse.Code.of(transfuse.with_rule(s.headers.text, i, rule), "headers", true); s.edited(mut cmds) }
         .PickFile(want) => s.choosing = .Some(want)
         .Run(dir) => {
             let _ = s.store()
@@ -613,7 +621,7 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
         }
         .CloseRun => { s.stop(); s.run = Run {} }
         .CopyCurl => {
-            let full = transfuse.filled(s.folder, s.name, s.env, s.request()).0
+            let full = s.filled(s.name, s.request()).0
             // A token that has run out still shows what the command looks like.
             s.copied = .Some(transfuse.signed(s.folder, full, 0).0.to_curl())
         }
@@ -627,7 +635,7 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
             if s.talk.line is .Open {
                 if r.body.is_empty() { s.ask = .Body; return }
                 let _ = s.store()
-                let full = transfuse.filled(s.folder, if s.open is .Some(i) { s.saved[i].name } else { s.name }, s.env, r).0
+                let full = s.filled(if s.open is .Some(i) { s.saved[i].name } else { s.name }, r).0
                 s.talk.say.push(full.body.clone())
                 return
             }
@@ -638,7 +646,8 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
             let _ = s.store()
             let name = if s.open is .Some(i) { s.saved[i].name.clone() } else { s.name.clone() }
             s.now_past = .Some(transfuse.Sent.of(name, r))
-            let (full, missing) = transfuse.filled(s.folder, name, s.env, r)
+            s.rules = transfuse.rules_in(r.headers)
+            let (full, missing) = s.filled(name, r)
             if missing is .Some(name) {
                 let where_ = if s.env.is_empty() { ". Choose an environment at the top right, or add it" } else { " in the ${s.env} environment. Add it" }
                 s.stop()
@@ -694,6 +703,11 @@ priv fn App.open_saved(mut s: App, k: u64) needs { std.sys.Fs } {
     s.show_vars()
 }
 
+/// The request with its values filled in, and the first name that has none.
+priv fn App.filled(s: App, name: str, r: transfuse.Request) -> (transfuse.Request, Option<str>) needs { std.sys.Fs } {
+    transfuse.filled_with(s.folder, name, s.env, if s.carry.env == s.env { s.carry.vals.clone() } else { Map.new<str, str>() }, r)
+}
+
 /// Puts the request that was sent in the history.
 fn App.remember(mut s: App, status: i64, micros: i64) needs { std.sys.Fs, std.sys.Clock } {
     let .Some(p) = std.mem.replace(mut s.now_past, .None) else { return }
@@ -712,11 +726,14 @@ priv fn App.fresh(mut s: App, name: str, mut cmds: ui.Cmds<Msg>) needs { std.sys
 fn App.arrived(mut s: App, r: transfuse.Reply) {
     s.sending = false
     s.browsing = false
+    s.carry.under(s.env)
+    s.carry.take(s.rules, r)
+    s.rules = []
     if s.run.on {
         let i = s.run.at
         s.run.steps[i].status = r.status
         s.run.steps[i].micros = r.micros
-        s.run.steps[i].error = r.error.clone()
+        s.run.steps[i].error = if r.status == 0 { r.error.clone() } else { std.text.join(s.carry.miss, " ") }
         s.run.at += 1
         s.run.on = s.run.at < s.run.steps.len()
         return
@@ -934,7 +951,8 @@ fn App.step(mut s: App) needs { std.sys.Fs } {
     for item in s.saved { if item.name == name { found = .Some(item.request.clone()) } }
     let .Some(r) = found else { s.arrived(transfuse.Reply { error: "It was renamed or deleted" }); return }
     s.now_past = .Some(transfuse.Sent.of(name, r))
-    let (full, missing) = transfuse.filled(s.folder, name, s.env, r)
+    s.rules = transfuse.rules_in(r.headers)
+    let (full, missing) = s.filled(name, r)
     if missing is .Some(what) { s.arrived(transfuse.Reply { error: "{{$what}} has no value" }); return }
     if full.lost_file() is .Some(why) { s.arrived(transfuse.Reply { error: why }); return }
     if full.address().is_empty() { s.arrived(transfuse.Reply { error: "It has no address" }); return }

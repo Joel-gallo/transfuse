@@ -123,7 +123,10 @@ fn draw(s: App, mut v: ui.View<Msg>) {
                         v.space()
                         outcome(s, mut v)
                     }
-                    answer(s, mut v, main_w - half - 1.0, tall)
+                    // What a rule didn't find, above the reply.
+                    let miss = if s.run.dir.is_empty() && !s.sending && !s.imported { s.carry.miss.clone() } else { [] }
+                    for i in 0..miss.len() { v.text_box("miss$i", miss[i], .Fill, .Fixed(HINT_H), v.style(ui.Style { color: .Some(rgb(p.red)), font: ui.Font.sized(12.0, ui.FACE_REGULAR), pad: ui.Insets { left: 14.0, top: 3.0, right: 10.0, bottom: 0.0 } })) }
+                    answer(s, mut v, main_w - half - 1.0, tall - miss.len().to_f32() * HINT_H)
                 }
             }
         }
@@ -512,7 +515,7 @@ priv fn run(s: App, r: Run, mut v: ui.View<Msg>, w: f32, h: f32) {
     let p = s.paint()
     let quiet = v.style(ui.Style { color: .Some(rgb(p.quiet)), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
     let bad: u64 = 0
-    for i in 0..r.at { if !transfuse.went_well(r.steps[i].status) { bad += 1 } }
+    for i in 0..r.at { if !r.steps[i].well() { bad += 1 } }
     let total = r.steps.len()
     v.col("run", ui.Box { w: .Fixed(w), h: .Fixed(h), gap: 8.0, style: v.style(ui.Style { pad: ui.Insets.xy(12.0, 8.0) }) }) { mut v =>
         v.row("head", ui.Box { h: .Fixed(30.0), gap: 8.0, align: .Center }) { mut v =>
@@ -534,9 +537,11 @@ priv fn run(s: App, r: Run, mut v: ui.View<Msg>, w: f32, h: f32) {
     }
 }
 
+fn Step.well(s: Step) -> bool { transfuse.went_well(s.status) && s.error.is_empty() }
+
 priv fn step_row(s: App, mut v: ui.View<Msg>, i: u64, step: Step, done: bool, now: bool) {
     let p = s.paint()
-    let well = transfuse.went_well(step.status)
+    let well = step.well()
     let mono = ui.Font.sized(11.0, ui.FACE_MONO)
     v.row_ix(i, ui.Box { h: .Fixed(26.0), gap: 8.0, align: .Center, style: v.style(ui.Style { hover_bg: .Some(rgb(p.edge)), radius: 5.0, pad: ui.Insets.xy(8.0, 0.0) }) }) { mut v =>
         for k in 0..s.saved.len() { if s.saved[k].name == step.name { v.on_click(.Open(k)) } }
@@ -545,7 +550,7 @@ priv fn step_row(s: App, mut v: ui.View<Msg>, i: u64, step: Step, done: bool, no
         v.text_box("method", step.method, .Fixed(50.0), .Fixed(15.0), v.style(ui.Style { color: .Some(rgb(method_ink(p, step.method))), font: mono }))
         v.text_box("name", step.name, .Fill, .Fixed(17.0), v.style(ui.Style { color: .Some(rgb(p.ink)), font: ui.Font.sized(12.5, ui.FACE_REGULAR) }))
         let quiet = v.style(ui.Style { color: .Some(rgb(p.quiet)), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
-        if done { v.text_box("facts", if step.status == 0 { step.error.clone() } else { transfuse.time_text(step.micros) }, if step.status == 0 { .Fill } else { .Fixed(60.0) }, .Fixed(17.0), quiet) }
+        if done { v.text_box("facts", if !step.error.is_empty() { step.error.clone() } else { transfuse.time_text(step.micros) }, if !step.error.is_empty() { .Fill } else { .Fixed(60.0) }, .Fixed(17.0), quiet) }
     }
 }
 
@@ -653,7 +658,11 @@ priv fn row_field(p: Paint, mut v: ui.View<Msg>, empty: bool, live: bool) -> ui.
 /// The Variables tab: whose values it shows, and the values.
 priv fn values(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
     let p = s.paint()
-    v.col("vars", ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
+    let rules = transfuse.rules_in(s.headers.text)
+    // A few rules show at once, and the others scroll.
+    let below = if s.on_socket() { 0.0 } else { HINT_H * 2.0 + std.num.min(rules.len() + 1, 3).to_f32() * 34.0 + 8.0 }
+    let h = h - below
+    v.col("vars", ui.Box { w: .Fixed(w), h: .Fixed(h + below) }) { mut v =>
         v.row("scope", ui.Box { h: .Fixed(BAR_H), gap: 8.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(10.0, 0.0) }) }) { mut v =>
             v.col("pick", ui.Box { w: if s.on_env() { .Fixed(w * 0.42) } else { .Fill }, h: .Hug }) { mut v => picker(s, mut v, "which", .Scope, 28.0) }
             if s.on_env() {
@@ -666,6 +675,34 @@ priv fn values(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
             v.text_box("hint", "Write host=api.test, then use {{host}} in a request.", .Fill, .Fixed(HINT_H), quiet)
         }
         pane(p, mut v, "code", s.vars, .Vars, w, h - BAR_H - (if s.vars.text.is_empty() { HINT_H } else { 0.0 }), s.code_face)
+        if !s.on_socket() { rule_rows(s, mut v, rules, w, below) }
+    }
+}
+
+/// What this request saves from its reply: the name, and where the value is.
+priv fn rule_rows(s: App, mut v: ui.View<Msg>, rules: Vec<transfuse.Rule>, w: f32, h: f32) {
+    let p = s.paint()
+    let pad = ui.Insets { left: 14.0, top: 3.0, right: 10.0, bottom: 0.0 }
+    v.rect("line", ui.Box { w: .Fixed(w), h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(rgb(p.edge)) }) })
+    v.text_box("save", "Save from the reply of this request", .Fill, .Fixed(HINT_H), v.style(ui.Style { color: .Some(rgb(p.ink)), font: ui.Font.sized(12.0, ui.FACE_MEDIUM), pad }))
+    let names: Vec<str> = if s.carry.env == s.env { s.carry.vals.keys() } else { [] }
+    v.text_box("saved", if names.is_empty() { "Use it as {{name}} in the next requests, until you close the app." } else { "Saved now: ${std.text.join(names, ", ")}" }, .Fill, .Fixed(HINT_H), v.style(ui.Style { color: .Some(rgb(p.quiet)), font: ui.Font.sized(12.0, ui.FACE_REGULAR), pad }))
+    v.scroll("rules", ui.Box { w: .Fixed(w), h: .Fixed(h - HINT_H * 2.0 - 1.0), gap: 6.0, style: v.style(ui.Style { pad: ui.Insets.xy(10.0, 4.0) }) }) { mut v =>
+        for i in 0..rules.len() + 1 {
+            let new = i == rules.len()
+            let r = if new { transfuse.Rule {} } else { rules[i].clone() }
+            let (a, b) = (r.clone(), r.clone())
+            v.row_ix(i, ui.Box { h: .Fixed(28.0), gap: 6.0, align: .Center }) { mut v =>
+                v.col("name", ui.Box { w: .Fixed(std.f32.round(w * 0.34)), h: .Hug }) { mut v =>
+                    v.field("field", "token", r.name, small_field(p, mut v, r.name.is_empty()), { move x => Msg.Rule { i, rule: .Some(transfuse.Rule { name: move x, from: a.from.clone() }) } })
+                }
+                v.field("from", "data.token, or header ETag", r.from, small_field(p, mut v, r.from.is_empty()), { move x => Msg.Rule { i, rule: .Some(transfuse.Rule { name: b.name.clone(), from: move x }) } })
+                if new { v.spacer("drop", .Fixed(22.0), .Fill) } else {
+                    let look = v.style(ui.Style { color: .Some(rgb(p.quiet)), hover_bg: .Some(rgb(p.lit)), radius: 4.0, font: ui.Font.aligned(14.0, ui.FACE_REGULAR, .Center), pad: ui.Insets.xy(0.0, 2.0) })
+                    v.button_box("drop", "×", .Fixed(22.0), .Fixed(22.0), look, .Rule { i, rule: .None })
+                }
+            }
+        }
     }
 }
 

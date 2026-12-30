@@ -25,7 +25,7 @@ Transfuse is free and open source, for personal and commercial use.
 1. Sends a request with a method, an address, headers and a body.
 2. Edits the query and forms as tables, and [uploads files](#queries-forms-and-files).
 3. Makes a request from a pasted [curl command](#curl-commands), and copies one as curl.
-4. [Runs a whole folder](#run-a-folder) of requests.
+4. [Runs a whole folder](#run-a-folder) of requests, and [uses a value from one reply](#use-a-value-from-a-reply) in the next request.
 5. Shows the reply with its status, time and size. JSON is laid out and coloured.
 6. Keeps every request you send as a `.http` file in `~/Transfuse`. There is no account.
 7. Sorts requests into [folders](#folders), and searches them.
@@ -76,9 +76,29 @@ System is chosen at first. The app then follows your computer, also while it is 
 2. Click Run. Every request in the folder and its subfolders is sent, one after another, with the environment in use.
 3. Look at the list. A request failed if it got no reply, or a status of 400 or higher. Click one to open it.
 
-Requests are sent in the order of their names, folder by folder. To change the order, put numbers in front, such as `1 Sign in` and `2 List`. A run really sends everything, so a `DELETE` in the folder deletes. Values from one reply can't be used in the next request.
+Requests are sent in the order of their names, folder by folder. To change the order, put numbers in front, such as `1 Sign in` and `2 List`. A run really sends everything, so a `DELETE` in the folder deletes. To use a token from the first reply in the others, see [Use a value from a reply](#use-a-value-from-a-reply).
 
 To also check what is in the replies, let an [AI tool](#use-it-from-ai-tools) run the folder.
+
+## Use a value from a reply
+
+For example, sign in with one request and send its token with the others.
+
+1. Open the request whose reply has the value, and click Variables.
+2. At the bottom, under "Save from the reply of this request", type a name such as `token`.
+3. Beside it, type where the value is. In a JSON reply, that is a path such as `data.token` or `users[0].id`. The first item of a list is `[0]`. For a header of the reply, type `header` and its name, such as `header ETag`.
+4. Send the request.
+5. Write `{{token}}` in the address, a header or the body of other requests. It works when you send one, and in a run of a folder.
+
+**If the value isn't there,** the app says so above the reply. In a run, the request counts as failed. The old value is dropped, also if the request itself fails, so it isn't sent by mistake.
+
+**Where values are kept:** only in memory. They are gone when you close the app, and no file has them. They belong to the environment that was in use, so switching to another one and sending a request drops them.
+
+**Which value is used:** a value from a reply wins over an environment and the values of folders with the same name.
+
+A value from a reply is filled in as it is. If it has `{{names}}` or line breaks in it, it can't bring in your other values or add headers. It also can't choose which file is uploaded.
+
+The rule is kept with the request, as a line such as `# @set token = data.token` among its headers. You can also write it there yourself. Such lines aren't sent. An import, a pasted curl command and an AI tool can't bring rules with them. A name with a dot or a bracket in it can't be used in a path.
 
 ## Queries, forms and files
 
@@ -125,10 +145,11 @@ Values are filled in when you send. The saved request keeps `{{host}}`. If an ad
 
 A folder can have values of its own, and so can all requests together. Choose which ones to edit in the Variables tab. If a name has more than one value, the closest one is used, in this order:
 
-1. A folder inside another folder.
-2. The environment.
-3. The top folder, which is the collection in an import.
-4. All requests.
+1. A [value from a reply](#use-a-value-from-a-reply).
+2. A folder inside another folder.
+3. The environment.
+4. The top folder, which is the collection in an import.
+5. All requests.
 
 In a header, `Authorization: Basic name:password` is encoded for you, so `Basic {{name}}:{{password}}` works too.
 
@@ -237,6 +258,7 @@ For other tools, add this to their MCP settings. On Windows and Linux, use the p
 - **Checking an API:** ask for it in your own words, such as "I changed the users API. Run the Shop folder in Transfuse and tell me what broke." The AI tool sends the whole folder, reads the start of each reply and judges it. A long run is split into parts.
 - **Environments:** requests are sent with the environment you chose in the window. The AI tool sees its name and can't switch it.
 - **Your sign-ins:** the AI tool can send a saved request with its sign-in, but Transfuse hides the values of headers and address parts that look like tokens or passwords. It doesn't hide secrets in a body, or ones the server repeats in its reply. The AI tool can't save a request that uses a variable whose name looks like a token or password.
+- **Values from replies:** a rule that you added, such as saving a token, also works when the AI tool sends that request. The value stays until the AI tool closes Transfuse. The AI tool can't add rules, or save a request that uses such a value.
 - **Requests can change data.** A saved `DELETE` really deletes, also in a run of a folder. Let your AI tool ask you before it sends.
 - **Uploads:** the AI tool can send a saved request that has a file you chose. It can't add a file itself.
 - **Files:** the AI tool could still open `~/Transfuse` itself if you let it read your files.

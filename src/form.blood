@@ -244,10 +244,10 @@ priv fn pack(mut out: Request, r: Request, vars: Map<str, str>, form: bool) {
         .Parts => {
             for row in r.rows(.Parts).0 {
                 if row.name.is_empty() { continue }
-                out.parts.push(Row { name: fill(row.name, vars, false).replace("=", ""), value: fill(row.value, vars, false), file: row.file })
+                out.parts.push(Row { name: fill(row.name, vars, false).replace("=", ""), value: fill(row.value, if row.file { for_paths(vars) } else { vars.clone() }, false), file: row.file })
             }
         }
-        .File => out.upload = .Some(fill(r.upload_path(), vars, false))
+        .File => out.upload = .Some(fill(r.upload_path(), for_paths(vars), false))
         _ => out.body = fill(r.body, vars, form)
     }
 }
