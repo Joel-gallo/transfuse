@@ -25,7 +25,7 @@ Transfuse is free and open source, for personal and commercial use.
 1. Sends a request with a method, an address, headers and a body.
 2. Edits the query and forms as tables, and [uploads files](#queries-forms-and-files).
 3. Makes a request from a pasted [curl command](#curl-commands), and copies one as curl.
-4. [Runs a whole folder](#run-a-folder) of requests, also [once for each row of a file](#run-a-folder-with-a-data-file), and [uses a value from one reply](#use-a-value-from-a-reply) in the next request.
+4. [Runs a whole folder](#run-a-folder) of requests, also [from the command line](#run-from-the-command-line) and [once for each row of a file](#run-a-folder-with-a-data-file), and [uses a value from one reply](#use-a-value-from-a-reply) in the next request.
 5. Shows the reply with its status, time and size. JSON is laid out and coloured.
 6. Keeps every request you send as a `.http` file in `~/Transfuse`. There is no account.
 7. Sorts requests into [folders](#folders), and searches them.
@@ -119,6 +119,84 @@ For example, sign in with one request and send its token with the others.
 A value from a reply is filled in as it is. If it has `{{names}}` or line breaks in it, it can't bring in your other values or add headers. It also can't choose which file is uploaded.
 
 The rule is kept with the request, as a line such as `# @set token = data.token` among its headers. You can also write it there yourself. Such lines aren't sent. An import, a pasted curl command and an AI tool can't bring rules with them. A name with a dot or a bracket in it can't be used in a path.
+
+## Run from the command line
+
+The app is also a command, for a terminal, a CI job or cron. It opens no window and needs no display.
+
+```
+transfuse run Shop                          # a folder
+transfuse run "Shop/List users"             # one request
+transfuse run Shop --env Production         # with an environment
+transfuse run Shop --data users.csv         # once for each row of a file
+transfuse run Shop --dir ./api              # requests from another folder than ~/Transfuse
+transfuse --help
+```
+
+On a Mac, the program is inside the app. To give it a short name, run this once. If there is no `/usr/local/bin`, make it first.
+
+```
+sudo ln -s /Applications/Transfuse.app/Contents/MacOS/transfuse /usr/local/bin/transfuse
+```
+
+It prints a line for each request, and a summary:
+
+```
+ok    200  GET  Shop/1 Sign in  132 ms
+FAIL  404  GET  Shop/2 List  41 ms
+2 requests, 1 failed. Environment: Local
+```
+
+- **Exit code:** 0 if everything went well, 1 if a request failed, and 2 if the command itself was wrong, such as a folder that isn't there. A request failed if it got no reply within a minute, a status of 400 or higher, or a reply without a value that it should [save](#use-a-value-from-a-reply).
+- **Environment:** without `--env`, it is the one you chose in the window.
+- **Folder or request:** if both have the same name, `Shop` is the request and `Shop/` is the folder.
+- **Secrets:** it never prints headers, bodies or addresses. In an error message, it hides values from replies and values whose name looks like a token or a password.
+- **OAuth 2.0:** it can get and renew tokens, but it never opens a browser. A request that needs one fails and says so. Tokens are kept in `.tokens` in the folder with the requests, so add that file to `.gitignore`.
+- It never looks for updates and doesn't add to the history.
+
+### In GitHub Actions
+
+Keep your requests in the repository, for example in `api/`. Get secrets from GitHub, and write them to an environment just for the job.
+
+```yaml
+name: API
+on: push
+jobs:
+  api:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get Transfuse
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwayland-client0 libxkbcommon0 libxcb1 libxcb-randr0 libharfbuzz0b libfontconfig1 libfreetype6
+          curl -fsSL https://github.com/s-kris/transfuse/releases/latest/download/transfuse-linux-x86_64.tar.gz | tar xz -C "$RUNNER_TEMP"
+      - name: Run the Shop folder
+        env:
+          TOKEN: ${{ secrets.API_TOKEN }}
+        run: |
+          printf 'host=https://staging.example.com\ntoken=%s\n' "$TOKEN" > api/CI.env
+          "$RUNNER_TEMP/transfuse/transfuse" run Shop --dir api --env CI
+```
+
+On Linux, the program needs these libraries to start, although it shows no window.
+
+### With cron
+
+This runs a folder every morning at 7 and keeps the results in a file.
+
+```
+0 7 * * * /usr/local/bin/transfuse run Shop --env Production >> "$HOME/transfuse.log" 2>&1
+```
+
+### On Windows
+
+`Transfuse.exe` is an app with a window, so terminals treat it differently: they don't wait for it to end. Start it like this, so the terminal waits and gets the exit code.
+
+- **PowerShell:** `.\Transfuse.exe run Shop | Out-Host`, and then read `$LASTEXITCODE`.
+- **Command Prompt:** `start /b /wait "" Transfuse.exe run Shop`, and then read `%ERRORLEVEL%`. In a `.bat` file, `Transfuse.exe run Shop` is enough.
+
+Without that, the results still show, but after the next prompt. Sending them to a file or another program works as usual.
 
 ## Queries, forms and files
 
@@ -333,6 +411,8 @@ The live tests send real requests to a small server:
 ```sh
 python3 tests/server.py &
 TRANSFUSE_LIVE=1 blood test
+python3 tests/cli.py build/Transfuse.app/Contents/MacOS/transfuse   # the command line
+python3 tests/mcp.py build/Transfuse.app/Contents/MacOS/transfuse   # AI tools
 ```
 
 The app is built without the source lines that a crash would name, because they take 0.2 MB. For a build that names them, take `--strip-blame` out of `tools/bundle.sh`.

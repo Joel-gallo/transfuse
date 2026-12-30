@@ -1176,6 +1176,16 @@ pub fn main() -> u8 {
             let ended: Option<()> = try transfuse.serve(folder())
             return if ended is .Some(_) { 0 } else { 1 }
         }
+        let words = std.os.args()
+        if !words.is_empty() {
+            let word = words[0].clone()
+            if word == "run" || word == "--help" || word == "-h" || !word.starts_with("-") {
+                MacWindow.console()
+                if word == "run" { let _ = try words.remove(0); return transfuse.run_command(words, folder()) }
+                if word.starts_with("-") { transfuse.say(transfuse.USAGE.trim()); return 0 }
+                return transfuse.wrong("There is no command $word.")
+            }
+        }
         let s = App.start(folder())
         let r = ui.app.Runner.open<ui.app.Main, Msg>()
         defer r.close()
