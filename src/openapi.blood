@@ -13,6 +13,8 @@ priv struct Tour {
     /// The names of the parts that a value is being made for, so one that has itself in it ends.
     inside: Vec<str> = []
     steps: u64 = 0
+    /// Whether a value is for a reply. Those have what only the server sets, and not what only the caller says, such as a password.
+    reply: bool = false
 }
 
 /// A body stops growing after this many bytes, parts or levels. Only values that have to be there are added.
@@ -119,6 +121,7 @@ pub fn import_openapi(move d: Tree, taken: Vec<str>) -> Imported {
                 let path = free_in(out, if tag.is_empty() { folder.clone() } else { below(folder, tag) }, if title.trim().is_empty() { "$method ${strip_slash(t.d.name(f))}" } else { title })
                 t.now = path.clone()
                 let r = t.operation(item, op, method, t.d.name(f), base)
+                r.example = t.reply_of(op)
                 for was in disarm(mut r) { t.count("choose the file to send again, under Body. It was $was") }
                 for name in left_in("${r.url}\n${r.headers}") { t.add_var(name, "") }
                 out.list.push(Saved { name: path, request: r })
@@ -243,6 +246,35 @@ priv fn Tour.operation(mut t: Tour, item: u64, op: u64, method: str, path: str, 
         if best is .Some((name, _)) && t.d.get(kinds, name) is .Some(m) { t.media(name, m, t.d.get(m, "schema"), mut r) }
     }
     r
+}
+
+/// The reply that the file gives for when it goes well, for a mock server. Its body is the example, or one made from the schema.
+priv fn Tour.reply_of(mut t: Tour, op: u64) -> Option<Example> {
+    let all = t.d.get(op, "responses")?
+    let best: Option<(i64, u64)> = .None
+    for one in t.d.kids(all) {
+        let name = low(t.d.name(one))
+        let status = if name == "2xx" { 200 } else { status_in(name) ?? 0 }
+        if status >= 200 && status < 300 && !(best is .Some((s, _)) && s <= status) { best = .Some((status, one)) }
+    }
+    if best is .None && t.d.get(all, "default") is .Some(one) { best = .Some((200, one)) }
+    let (status, one) = best?
+    let e = Example { status }
+    let Some(reply) = t.real(one) else { return .Some(e) }
+    let made = Request {}
+    t.reply = true
+    if t.d.get(reply, "content") is .Some(kinds) {
+        let pick: Option<(str, u64)> = .None
+        for f in t.d.kids(kinds) {
+            let score = kind_score(low(t.d.name(f)))
+            if !(pick is .Some((_, s)) && s <= score) { pick = .Some((t.d.name(f), score)) }
+        }
+        // Forms and files can't be examples.
+        if pick is .Some((name, score)) && score < 2 && t.d.get(kinds, name) is .Some(m) { t.media(name, m, t.d.get(m, "schema"), mut made) }
+    } else if t.d.get(reply, "schema") is .Some(s) { t.media("application/json", reply, .Some(s), mut made) }
+    t.reply = false
+    e.body = made.body.clone()
+    .Some(e)
 }
 
 /// Which kind of body to make if there is a choice. The lowest wins.
@@ -497,7 +529,7 @@ priv fn Tour.members(mut t: Tour, s: u64, deep: u64, mut done: Vec<str>, mut out
             if done.contains(key) || t.is_inside(f) || ((out.len() > MADE_MAX || t.steps > STEPS_MAX) && !t.needs(s, key)) { continue }
             let depth = t.inside.len()
             // The server fills these in.
-            let hidden = if t.follow(f) is .Some(p) { t.is_true(p, "readOnly") } else { true }
+            let hidden = if t.follow(f) is .Some(p) { t.is_true(p, if t.reply { "writeOnly" } else { "readOnly" }) } else { true }
             t.leave(depth)
             if hidden { continue }
             if !done.is_empty() { out.push(",") }

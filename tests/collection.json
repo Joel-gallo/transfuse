@@ -6,6 +6,7 @@
       {"name": "List", "request": {"method": "GET", "url": {"raw": "{{base}}/users"}}},
       {"name": "Add", "request": {"method": "POST", "url": {"raw": "{{base}}/users"}, "body": {"mode": "raw", "raw": "{\"name\": \"Grace\"}"}}}
     ]},
-    {"name": "Teapot", "request": {"method": "GET", "url": {"raw": "{{base}}/teapot"}}}
+    {"name": "Teapot", "request": {"method": "GET", "url": {"raw": "{{base}}/teapot"}},
+     "response": [{"name": "Short", "code": 418, "header": [{"key": "Content-Type", "value": "application/json"}], "body": "{\"mock\": true}"}]}
   ]
 }

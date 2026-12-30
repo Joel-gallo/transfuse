@@ -1,0 +1,275 @@
+/// A mock server: it answers with the examples of the saved requests in a folder. Only this computer can reach it.
+namespace transfuse
+
+pub const MOCK_PORT: u64 = 4010
+/// The head of a request can't be longer, and a connection that says nothing is closed after a while.
+priv const ASK_MAX: u64 = 65_536
+priv const GUEST_MS: u64 = 15_000
+priv const GUESTS_MAX: u64 = 100
+
+/// One connection. `out` is what is sent, from `at` on. `skip` is how much of a body is still to come, which nobody reads.
+priv linear struct Guest { fd: std.os.Fd, got: std.bytes.Bytes, out: std.bytes.Bytes, at: u64 = 0, skip: u64 = 0, chunks: bool = false, since_ms: u64, told: bool = false }
+
+pub linear struct Mock { gate: std.os.Fd, port: u64, guests: Vec<Guest> }
+
+/// Starts at `port`, or at one of the nine after it if `near`.
+pub fn Mock.open(port: u64, near: bool) -> Result<Mock, str> needs { std.sys.Net } {
+    for n in port..port + (if near { 10 } else { 1 }) {
+        if n == 0 || n > 65_535 { return .Err("The port has to be from 1 to 65535.") }
+        // On Windows, another program could otherwise take the same port.
+        let gate: Option<std.os.Fd> = try std.sys.Net.listen(.V4 { ip: std.sys.Ipv4Addr.LOCALHOST, port: n.to_u16() }, std.sys.ListenOptions { reuse_addr: !WINDOWS })
+        let .Some(gate) = move gate else { continue }
+        if (try std.sys.Net.set_nonblocking(gate, true)) is .Err(_) { close_quietly(move gate); continue }
+        return .Ok(Mock { gate: move gate, port: n, guests: Vec.new_linear<Guest>() })
+    }
+    .Err(if near { "The ports $port to ${port + 9} are in use." } else { "Port $port is in use." })
+}
+
+pub fn Mock.drop(move m: Mock) needs { std.sys.Net } {
+    let Mock { gate, guests, .. } = move m
+    close_quietly(move gate)
+    guests.drain_with({ move g => Guest.leave(move g) })
+}
+
+priv fn Guest.leave(move g: Guest) needs { std.sys.Net } {
+    let Guest { fd, .. } = move g
+    close_quietly(move fd)
+}
+
+pub fn Mock.busy(m: Mock) -> bool { !m.guests.is_empty_linear() }
+
+/// Takes in what has come and answers it, without waiting. Puts a line in `log` for each answer.
+pub fn Mock.pump(mut m: Mock, list: Vec<Saved>, folder: str, dir: str, env: str, mut log: Vec<str>) needs { std.sys.Net, std.sys.Fs, std.sys.Clock } {
+    let now = now_ms()
+    let all = std.mem.replace(mut m.guests, Vec.new_linear<Guest>())
+    while !all.is_empty_linear() {
+        let next: Option<Guest> = try all.pop_linear()
+        let .Some(g) = move next else { break }
+        let over = g.pump(list, folder, dir, env, mut log)
+        if over || now > g.since_ms + GUEST_MS { Guest.leave(move g) } else { m.guests.push_linear(move g) }
+    }
+    all.drain_with({ move g => Guest.leave(move g) })
+    while m.guests.len_linear() < GUESTS_MAX {
+        let new: Option<std.os.Fd> = try std.sys.Net.accept_nonblocking(m.gate)
+        let .Some(fd) = move new else { break }
+        let _ = try std.sys.Net.set_nonblocking(fd, true)
+        m.guests.push_linear(Guest { fd: move fd, got: std.bytes.Bytes.new(), out: std.bytes.Bytes.new(), since_ms: now })
+    }
+}
+
+/// Says whether the connection is over.
+priv fn Guest.pump(mut g: Guest, list: Vec<Saved>, folder: str, dir: str, env: str, mut log: Vec<str>) -> bool needs { std.sys.Net, std.sys.Fs, std.sys.Clock } {
+    for _ in 0..64u64 {
+        if g.told { break }
+        let before = g.got.len()
+        match try std.sys.Net.recv_upto(g.fd, mut g.got, 65_536) {
+            .Err(e) => { if e.kind is std.sys.IoKind.WouldBlock { break }; return true }
+            .Ok(0) => return true
+            .Ok(_) => g.since_ms = now_ms()
+        }
+        if g.out.is_empty() {
+            let text = std.text.from_utf8_lossy(g.got)
+            let end: Option<u64> = try text.find("\r\n\r\n")
+            let .Some(end) = end else { if g.got.len() > ASK_MAX { return true }; continue }
+            let ask = Ask.of(text[0..end])
+            let (reply, line) = ask.answer(list, folder, dir, env)
+            g.out.push_bytes(std.bytes.of_str(reply))
+            log.push(line)
+            g.chunks = low(ask.header("transfer-encoding")).contains("chunked")
+            let long: Option<u64> = try std.num.parse_u64(ask.header("content-length").trim())
+            let have = g.got.len() - std.num.min(g.got.len(), end + 4)
+            g.skip = std.num.max(long ?? 0, have) - have
+            // The end of a body in chunks is looked for in what came after the head.
+            let rest = g.got.view_of()[g.got.len() - have..g.got.len()].to_vec()
+            g.got.clear()
+            g.got.push_bytes(rest)
+        } else {
+            let n = g.got.len() - before
+            g.skip = std.num.max(g.skip, n) - n
+        }
+        // An answer before the whole request has come can get lost.
+        g.told = if g.chunks { std.text.from_utf8_lossy(g.got).ends_with("0\r\n\r\n") } else { g.skip == 0 }
+        let keep: u64 = if g.chunks { 8 } else { 0 }
+        if g.got.len() > keep {
+            let rest = g.got.view_of()[g.got.len() - keep..g.got.len()].to_vec()
+            g.got.clear()
+            g.got.push_bytes(rest)
+        }
+    }
+    if !g.told { return false }
+    while g.at < g.out.len() {
+        match try std.sys.Net.send_from(g.fd, g.out, g.at) {
+            .Ok(0) => return true
+            .Ok(n) => { g.at += n; g.since_ms = now_ms() }
+            .Err(e) => return !(e.kind is std.sys.IoKind.WouldBlock)
+        }
+    }
+    true
+}
+
+/// What someone asks the server for.
+struct Ask { method: str = "", target: str = "", heads: Vec<(str, str)> = [] }
+
+fn Ask.of(head: str) -> Ask {
+    let a = Ask {}
+    for line in head.lines() {
+        let line = line.replace("\r", "")
+        if a.method.is_empty() {
+            let words = line.split(" ")
+            a.method = words[0].clone()
+            if words.len() > 1 { a.target = words[1].clone() }
+            continue
+        }
+        let colon = line.find(":") ?? 0
+        if colon > 0 { a.heads.push((low(line[0..colon]), line[colon + 1..line.len()].trim().clone())) }
+    }
+    a
+}
+
+fn Ask.header(a: Ask, name: str) -> str {
+    for (n, value) in a.heads { if n == name { return value.clone() } }
+    ""
+}
+
+/// The whole answer, and a line about it.
+fn Ask.answer(a: Ask, list: Vec<Saved>, folder: str, dir: str, env: str) -> (str, str) needs { std.sys.Fs } {
+    let about = "${a.method} ${a.target}"
+    // A website can point a name of its own at this computer, and would then see the examples.
+    if !is_here(a.header("host")) { return (a.reply(403, "application/json", trouble("Use localhost in the address.")), "403  $about  The address isn't localhost") }
+    match found_for(list, folder, dir, env, a.method, a.target) {
+        .Some((name, .Some(e))) => (a.reply(e.status, e.type_of(), e.body), "${e.status}  $about  $name")
+        .Some((name, .None)) => (a.reply(501, "application/json", trouble("$name has no example yet.")), "501  $about  $name has no example yet")
+        .None => {
+            // A browser asks this before some requests of a web page.
+            if a.method == "OPTIONS" && !a.header("access-control-request-method").is_empty() { return (a.reply(204, "", ""), "204  $about  Asked by a browser") }
+            (a.reply(404, "application/json", trouble("No request in $dir is for ${a.method} ${split_target(a.target).0}.")), "404  $about  No request in $dir is for this")
+        }
+    }
+}
+
+priv fn trouble(why: str) -> str { "{\"error\":${json_text(why)}}" }
+
+priv fn Ask.reply(a: Ask, status: i64, kind: str, body: str) -> str {
+    let out = "HTTP/1.1 $status ${reason(status)}\r\nConnection: close\r\nCache-Control: no-store\r\n"
+    let empty = status == 204 || status == 304
+    if !empty { out.push("Content-Type: $kind\r\nContent-Length: ${body.len()}\r\n") }
+    // Pages from this computer or this network can read the replies, and no other website can.
+    let origin = a.header("origin")
+    if is_near(origin) {
+        out.push("Access-Control-Allow-Origin: $origin\r\nAccess-Control-Allow-Credentials: true\r\nAccess-Control-Expose-Headers: *\r\nVary: Origin\r\n")
+        let method = a.header("access-control-request-method")
+        let heads = a.header("access-control-request-headers")
+        if !method.is_empty() { out.push("Access-Control-Allow-Methods: $method\r\n") }
+        if !heads.is_empty() { out.push("Access-Control-Allow-Headers: $heads\r\n") }
+    }
+    out.push("\r\n")
+    if !empty && a.method != "HEAD" { out.push(body) }
+    out
+}
+
+priv fn reason(status: i64) -> str {
+    match status {
+        200 => "OK", 201 => "Created", 202 => "Accepted", 204 => "No Content", 301 => "Moved Permanently", 302 => "Found", 304 => "Not Modified"
+        400 => "Bad Request", 401 => "Unauthorized", 403 => "Forbidden", 404 => "Not Found", 409 => "Conflict", 422 => "Unprocessable Content", 429 => "Too Many Requests"
+        500 => "Internal Server Error", 501 => "Not Implemented", 503 => "Service Unavailable", _ => "Example"
+    }
+}
+
+/// Whether a host, maybe with a port, is this computer or an address in numbers. Phones and containers have names of their own for it.
+fn is_here(host: str) -> bool {
+    if host.starts_with("[") || host.is_empty() { return true }
+    let name = low(host[0..host.find(":") ?? host.len()])
+    if name == "localhost" || name.ends_with(".localhost") || name == "host.docker.internal" { return true }
+    for i in 0..name.len() { let b = name.byte(i); if b != 46 && (b < 48 || b > 57) { return false } }
+    true
+}
+
+/// Whether a web page is from this computer or a network at home or at work. Its server could be anyone's if its address is another number.
+fn is_near(origin: str) -> bool {
+    let at = origin.find("://") ?? origin.len()
+    let host = low(origin[std.num.min(at + 3, origin.len())..origin.len()])
+    if host.is_empty() || !is_here(host) { return false }
+    if host.starts_with("[") { return host.starts_with("[::1]") }
+    let first = host.byte(0)
+    first < 48 || first > 57 || host.starts_with("127.") || host.starts_with("10.") || host.starts_with("192.168.")
+}
+
+/// The request that fits best, and its example. One with an example wins over one without.
+fn found_for(list: Vec<Saved>, folder: str, dir: str, env: str, method: str, target: str) -> Option<(str, Option<Example>)> needs { std.sys.Fs } {
+    let want = if method == "HEAD" { "GET" } else { method.clone() }
+    let best: Option<u64> = .None
+    let most: i64 = -1
+    let vars = Map.new<str, str>()
+    let vars_of = "\n"
+    for name in in_folder(list, dir, false) {
+        for i in 0..list.len() {
+            let s = list[i]
+            if s.name != name || s.request.method != want { continue }
+            let score = fits(s.request.url, target)
+            if s.request.url.contains("{{") {
+                // The address can have a part of the path in a value, such as `{{host}}` for `https://a.test/v1`.
+                let at = split_name(name).0
+                if at != vars_of { vars = values_for(folder, name, env); vars_of = at }
+                score = std.num.max(score, fits(fill(s.request.url, vars, false), target))
+            }
+            if score < 0 { continue }
+            if s.request.example is .Some(_) { score += 1_000_000 }
+            if score > most { most = score; best = .Some(i) }
+        }
+    }
+    let i = best?
+    .Some((list[i].name.clone(), list[i].request.example.clone()))
+}
+
+/// The path and the query of what was asked for.
+priv fn split_target(target: str) -> (str, str) {
+    let t = target[0..target.find("#") ?? target.len()]
+    let q = t.find("?") ?? t.len()
+    (t[0..q].clone(), t[std.num.min(q + 1, t.len())..t.len()].clone())
+}
+
+/// The same for the address of a saved request, without its server.
+priv fn path_in(url: str) -> (str, str) {
+    let url = url.trim()
+    let at = url.find("://") ?? 0
+    let start = if at > 0 { at + 3 } else { 0 }
+    let (rest, query) = split_target(url[start..url.len()].clone())
+    (rest[rest.find("/") ?? rest.len()..rest.len()].clone(), query)
+}
+
+/// How well an address fits what was asked for, or -1. A part that is the same counts more than one with a `{{name}}`, which fits anything.
+fn fits(url: str, target: str) -> i64 {
+    let (path, query) = path_in(url)
+    let (asked, asked_query) = split_target(target)
+    let have = path_parts(path)
+    let want = path_parts(asked)
+    if have.len() != want.len() { return -1 }
+    let score: i64 = 0
+    for i in 0..have.len() {
+        if have[i].contains("{{") { continue }
+        if decoded(have[i]) != decoded(want[i]) { return -1 }
+        score += 1000
+    }
+    // The query only decides between requests that have the same path.
+    let given = asked_query.split("&")
+    for part in query.split("&") {
+        if part.is_empty() { continue }
+        let name = part[0..part.find("=") ?? part.len()]
+        let same = false
+        for g in given { if decoded(g) == decoded(part) || (part.contains("{{") && g[0..g.find("=") ?? g.len()] == name) { same = true } }
+        score += if same { 10 } else { -1 }
+    }
+    std.num.max(score, 0)
+}
+
+priv fn path_parts(path: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for part in path.split("/") { if !part.is_empty() { out.push(part.clone()) } }
+    out
+}
+
+priv fn decoded(text: str) -> str {
+    let out = ""
+    std.enc.push_percent_decode_lossy(mut out, text)
+    out
+}

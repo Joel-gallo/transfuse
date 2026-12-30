@@ -2,7 +2,7 @@
 namespace transfuse.app
 
 @derive(Copy, Eq)
-pub enum Which { Query, Headers, Body, Auth, Vars, Reply, ReplyHead, Rows, Graph, GraphVars, Checks }
+pub enum Which { Query, Headers, Body, Auth, Vars, Reply, ReplyHead, Rows, Graph, GraphVars, Checks, Example, Mock }
 
 /// The lists that open under a button.
 @derive(Copy, Eq)
@@ -117,6 +117,13 @@ pub enum Msg {
     Url(str)
     Tab(Which)
     Act { which: Which, act: transfuse.Act, pane: transfuse.Pane }
+    /// The status of the example, and the last reply as the example.
+    ExampleStatus(str)
+    KeepExample
+    /// Starts a mock server for a folder, stops it, or copies its address.
+    StartMock(str)
+    StopMock
+    CopyMock
     Send
     Cancel
     HangUp
@@ -174,6 +181,14 @@ priv fn Run.end_row(mut r: Run) {
     for i in 0..r.steps.len() { r.steps[i].status = 0; r.steps[i].micros = 0; r.steps[i].error = ""; r.steps[i].well = false }
 }
 
+/// The mock server. `main` takes `want` and `stop` from here. Without a folder there is none.
+pub struct Served {
+    dir: str = "", port: u64 = 0, want: Option<str> = .None, stop: bool = false, trouble: str = ""
+    log: transfuse.Code = transfuse.Code { lang: "log", editable: false, follow: true }
+    /// When it last answered.
+    last_ms: u64 = 0
+}
+
 /// How far the open WebSocket is, or a gRPC call with more than one message. `Closing` is also a call that only gets messages.
 @derive(Copy, Eq)
 pub enum Phase { Off, Opening, Open, Closing }
@@ -220,6 +235,12 @@ pub struct App {
     /// The two halves of a GraphQL body. `body` has both.
     query: transfuse.Code = transfuse.Code { lang: "js" }
     query_vars: transfuse.Code = transfuse.Code { lang: "json" }
+    /// The example reply of the open request: its status as it was typed, its body, and its type if a reply gave it.
+    example_status: str = ""
+    example: transfuse.Code = transfuse.Code { lang: "json" }
+    example_kind: str = ""
+    example_trouble: str = ""
+    mock: Served = Served {}
     ask: Which = .Headers
     menu: Option<Pick> = .None
     /// The option in the menu that the arrow keys are on.
@@ -379,7 +400,19 @@ pub fn App.request(s: App) -> transfuse.Request {
         url: s.url.clone()
         headers: s.headers.text.clone()
         body: s.body.text.clone()
+        example: if s.example_status.trim().is_empty() && s.example.text.is_empty() { .None } else { .Some(transfuse.Example { status: transfuse.status_in(s.example_status) ?? 200, kind: s.example_kind.clone(), body: s.example.text.clone() }) }
     }
+}
+
+/// What the reply side shows. Only a request that a mock server can answer has an example.
+pub fn App.shown(s: App) -> Which { if s.answer is .Example && (s.on_socket() || s.on_rpc()) { .Reply } else { s.answer } }
+
+/// Shows the example of a request.
+priv fn App.show_example(mut s: App, e: Option<transfuse.Example>) {
+    s.example_trouble = ""
+    s.example_status = if e is .Some(e) { "${e.status}" } else { "" }
+    s.example_kind = if e is .Some(e) { e.kind.clone() } else { "" }
+    s.example = transfuse.Code.of(if e is .Some(e) { e.body.clone() } else { "" }, "json", true)
 }
 
 pub fn App.code(s: App, which: Which) -> view transfuse.Code {
@@ -390,6 +423,8 @@ pub fn App.code(s: App, which: Which) -> view transfuse.Code {
         .Reply => s.reply
         .ReplyHead => s.reply_head
         .Rows => s.run.log
+        .Example => s.example
+        .Mock => s.mock.log
         .Graph => s.query
         .GraphVars => s.query_vars
     }
@@ -436,6 +471,7 @@ priv fn App.show(mut s: App, r: transfuse.Request) {
     s.headers = transfuse.Code.of(r.headers, "headers", true)
     s.body = transfuse.Code.of(r.body, "json", true)
     s.show_graph()
+    s.show_example(r.example)
     s.ask = if r.body.is_empty() { .Headers } else { .Body }
     s.clear_reply()
     s.backed = ""
@@ -782,7 +818,10 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
             let p = s.past[i].clone()
             if !s.leave() { return }
             for k in 0..s.saved.len() {
-                if s.saved[k].name == p.name && s.saved[k].request.to_file() == p.request().to_file() { s.open_saved(k); return }
+                // The history doesn't have the example.
+                let bare = s.saved[k].request.clone()
+                bare.example = .None
+                if s.saved[k].name == p.name && bare.to_file() == p.request().to_file() { s.open_saved(k); return }
             }
             // The saved one is different now or gone, so this is a new one. Its name says which folder's values it uses.
             s.show(p.request())
@@ -954,7 +993,7 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
         // Typing makes it longer by one character, and pasting by more.
         .Url(t) if t.len() > s.url.len() + 6 && transfuse.from_curl(t) is .Some(_) => s.curled = .Some(move t)
         .Url(t) => { s.url = move t; s.edited(mut cmds) }
-        .Tab(w) => if w is .Reply || w is .ReplyHead { s.answer = w } else { s.ask = w }
+        .Tab(w) => if w is .Reply || w is .ReplyHead || w is .Example { s.answer = w } else { s.ask = w }
         .Act { which, act, pane } => s.act(which, act, pane, mut cmds)
         .Send => {
             let r = s.request()
@@ -968,6 +1007,7 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
             if r.address().is_empty() || !(s.talk.line is .Off) { return }
             s.stop()
             s.run = Run {}
+            if s.answer is .Example { s.answer = .Reply }
             if s.open is .None { s.dirty = true }
             let _ = s.store()
             let name = if s.open is .Some(i) { s.saved[i].name.clone() } else { s.name.clone() }
@@ -995,7 +1035,20 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
         }
         // A gRPC call has two ends: this side says that nothing more comes, and then the server does.
         .HangUp => if s.talk.line is .Open { s.talk.line = .Closing } else if s.talk.line is .Closing && s.talk.rpc { s.stop(); s.hung = true }
-        .CopyReply => s.copied = .Some(s.code(s.answer).text.clone())
+        .CopyReply => s.copied = .Some(s.code(s.shown()).text.clone())
+        .ExampleStatus(t) => { s.example_status = move t; s.noted(mut cmds) }
+        .KeepExample => {
+            let .Some(r) = s.result else { return }
+            let body: Vec<u8> = if s.raw is .Some(raw) { raw.clone() } else { std.bytes.Bytes.into_vec(bytes_of(s.reply.text)) }
+            let reply = transfuse.Reply { status: r.status, head: s.reply_head.text.clone(), body }
+            match reply.as_example() {
+                .Err(why) => s.example_trouble = why
+                .Ok(e) => { s.show_example(.Some(e)); s.noted(mut cmds) }
+            }
+        }
+        .StartMock(dir) => { let _ = s.store(); s.mock.want = .Some(move dir) }
+        .StopMock => s.mock.stop = true
+        .CopyMock => s.copied = .Some("http://localhost:${s.mock.port}")
         .SaveReply => s.choosing = .Some(.Reply(s.replies))
         .Save => { s.dirty = true; let _ = s.store() }
         .Autosave => {
@@ -1118,12 +1171,15 @@ priv fn App.act(mut s: App, which: Which, act: transfuse.Act, pane: transfuse.Pa
         .Reply => change(mut s.reply, act, pane)
         .ReplyHead => change(mut s.reply_head, act, pane)
         .Rows => change(mut s.run.log, act, pane)
+        .Example => change(mut s.example, act, pane)
+        .Mock => change(mut s.mock.log, act, pane)
         .Graph => change(mut s.query, act, pane)
         .GraphVars => change(mut s.query_vars, act, pane)
     }
     if !changed { return }
     if which is .Graph || which is .GraphVars { s.keep_graph(s.graph().op) }
     if which is .Headers || which is .Body { s.show_graph() }
+    if which is .Example { if s.example.text.is_empty() { s.example_kind = "" }; s.noted(mut cmds); return }
     if which is .Vars { s.revision += 1; s.vars_dirty = true; s.save_soon(mut cmds) } else { s.edited(mut cmds) }
 }
 
@@ -1203,6 +1259,32 @@ fn converse(mut s: App, mut socket: Option<transfuse.Socket>) -> bool needs { st
     for n in move news { s.heard(move n) }
     if over { transfuse.Socket.drop(move w) } else if std.mem.replace(mut socket, .Some(move w)) is .Some(old) { transfuse.Socket.drop(move old) }
     new
+}
+
+/// Keeps the mock server going. Says whether there is something new to show.
+fn serve_mock(mut s: App, mut mock: Option<transfuse.Mock>) -> bool needs { std.sys.Net, std.sys.Fs, std.sys.Clock } {
+    let want = std.mem.replace(mut s.mock.want, .None)
+    if s.mock.stop || want is .Some(_) {
+        if std.mem.replace(mut mock, .None) is .Some(old) { transfuse.Mock.drop(move old) }
+        s.mock = Served {}
+        let .Some(dir) = want else { return true }
+        match transfuse.Mock.open(transfuse.MOCK_PORT, true) {
+            .Err(why) => s.mock.trouble = "The mock server couldn't start. $why"
+            .Ok(m) => {
+                s.mock.dir = dir.clone()
+                s.mock.port = m.port
+                if std.mem.replace(mut mock, .Some(move m)) is .Some(old) { transfuse.Mock.drop(move old) }
+            }
+        }
+        return true
+    }
+    let .Some(m) = std.mem.replace(mut mock, .None) else { return false }
+    let log: Vec<str> = []
+    m.pump(s.saved, s.folder, s.mock.dir, s.env, mut log)
+    if m.busy() { s.mock.last_ms = transfuse.now_ms() }
+    if std.mem.replace(mut mock, .Some(move m)) is .Some(old) { transfuse.Mock.drop(move old) }
+    for line in log { s.mock.log.add_line("${transfuse.clock()} ${line[0..std.text.floor_char_boundary(line, std.num.min(line.len(), 1000))]}", LOG_MAX) }
+    !log.is_empty()
 }
 
 /// Asks the server of the open request for its methods.
@@ -1756,9 +1838,9 @@ pub fn main() -> u8 {
         let words = std.os.args()
         if !words.is_empty() {
             let word = words[0].clone()
-            if word == "run" || word == "--help" || word == "-h" || !word.starts_with("-") {
+            if word == "run" || word == "mock" || word == "--help" || word == "-h" || !word.starts_with("-") {
                 MacWindow.console()
-                if word == "run" { let _ = try words.remove(0); return transfuse.run_command(words, folder()) }
+                if word == "run" || word == "mock" { let _ = try words.remove(0); return transfuse.run_command(words, folder(), word == "mock") }
                 if word.starts_with("-") { transfuse.say(transfuse.USAGE.trim()); return 0 }
                 return transfuse.wrong("There is no command $word.")
             }
@@ -1774,6 +1856,8 @@ pub fn main() -> u8 {
         defer if move socket is .Some(w) { transfuse.Socket.drop(move w) }
         let rpc: Option<transfuse.Rpc> = .None
         defer if move rpc is .Some(w) { transfuse.Rpc.drop(move w) }
+        let mock: Option<transfuse.Mock> = .None
+        defer if move mock is .Some(m) { transfuse.Mock.drop(move m) }
         let exe = own_path()
         let asked: Option<transfuse.Wire> = .None
         defer if move asked is .Some(w) { transfuse.Wire.drop(move w) }
@@ -1790,7 +1874,9 @@ pub fn main() -> u8 {
         while running {
             let host = r.window_handle(ui.app.MAIN)
             s.today = transfuse.local_s() / 86_400
-            r.set_idle_wait_ms(if s.live is .Some(e) && transfuse.now_ms() > e.last_ms + 1000 { 30 } else if wire is .Some(_) || s.run.on { LOOK_MS } else if socket is .Some(_) || rpc is .Some(_) { talk_wait(s) } else if sign is .Some(_) { 20 } else if picker is .Some(_) || asked is .Some(_) || theme is .Some(_) { 50 } else { ui.app.DEFAULT_IDLE_WAIT_MS })
+            let wait = if s.live is .Some(e) && transfuse.now_ms() > e.last_ms + 1000 { 30 } else if wire is .Some(_) || s.run.on { LOOK_MS } else if socket is .Some(_) || rpc is .Some(_) { talk_wait(s) } else if sign is .Some(_) { 20 } else if picker is .Some(_) || asked is .Some(_) || theme is .Some(_) { 50 } else { ui.app.DEFAULT_IDLE_WAIT_MS }
+            // Nothing wakes the window when someone calls the mock server.
+            r.set_idle_wait_ms(if mock is .Some(_) { std.num.min(wait, if transfuse.now_ms() < s.mock.last_ms + 1000 { LOOK_MS } else { 15 }) } else { wait })
             running = r.next(
                 mut s,
                 { s, mut sh =>
@@ -1838,6 +1924,7 @@ pub fn main() -> u8 {
             if exchange(mut s, mut wire, mut sign) { r.invalidate(ui.app.MAIN) }
             if converse(mut s, mut socket) { r.invalidate(ui.app.MAIN) }
             if phone(mut s, mut rpc, exe) { r.invalidate(ui.app.MAIN) }
+            if serve_mock(mut s, mut mock) { r.invalidate(ui.app.MAIN) }
             if look(mut s, mut asked) { r.invalidate(ui.app.MAIN) }
         }
     }

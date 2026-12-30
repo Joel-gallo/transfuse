@@ -13,6 +13,8 @@ pub struct Request {
     /// What `filled` makes of a body with files. Only curl gets to see these.
     parts: Vec<Row> = []
     upload: Option<str> = .None
+    /// What a mock server answers. It isn't sent.
+    example: Option<Example> = .None
 }
 
 /// The file's text: the method and address, the headers, a blank line and the body.
@@ -24,6 +26,7 @@ pub fn Request.to_file(r: Request) -> str {
             out.push("\n")
         }
     }
+    if r.example is .Some(e) { out.push(e.lines()) }
     out.push("\n")
     out.push(r.body)
     out
@@ -33,6 +36,8 @@ pub fn Request.from_file(text: str) -> Request {
     let r = Request {}
     let at: u64 = 0
     let first = true
+    let text_of_example = ""
+    let rows: u64 = 0
     while at < text.len() {
         let end = text.find_from("\n", at) ?? text.len()
         let line = trim_cr(text[at..end])
@@ -50,11 +55,19 @@ pub fn Request.from_file(text: str) -> Request {
         } else if line.is_empty() {
             r.body = text[at..text.len()].clone()
             break
+        } else if example_on(line) is .Some(e) {
+            r.example = .Some(e)
+            rows = 0
+        } else if r.example is .Some(_) && (line == "# |" || line.starts_with("# | ")) {
+            if rows > 0 { text_of_example.push("\n") }
+            text_of_example.push(line[std.num.min(4, line.len())..line.len()])
+            rows += 1
         } else {
             if !r.headers.is_empty() { r.headers.push("\n") }
             r.headers.push(line)
         }
     }
+    if r.example is .Some(e) { let e = e.clone(); e.body = move text_of_example; r.example = .Some(move e) }
     r
 }
 

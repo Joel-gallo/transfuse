@@ -11,7 +11,8 @@ priv const SHOP: str = r#"{
        "request": {"method": "GET", "header": [{"key": "A", "value": "b"}, {"key": "Off", "value": "1", "disabled": true}],
         "url": {"raw": "{{base}}/users/:id?x={{x}}", "variable": [{"key": "id", "value": "7"}]}}},
       {"name": "Add", "request": {"method": "POST", "header": [], "auth": {"type": "noauth"},
-        "body": {"mode": "raw", "raw": "{\"a\": {\"b\": 1}}", "options": {"raw": {"language": "json"}}}, "url": {"raw": "{{base}}/users"}}}
+        "body": {"mode": "raw", "raw": "{\"a\": {\"b\": 1}}", "options": {"raw": {"language": "json"}}}, "url": {"raw": "{{base}}/users"}},
+       "response": [{"name": "Made", "code": 201, "header": [{"key": "Content-Type", "value": "application/json"}], "body": "{\"id\": 1}"}, {"name": "No", "code": 400, "body": "x"}]}
     ]},
     {"name": "Form", "request": {"method": "POST", "auth": {"type": "basic", "basic": [{"key": "password", "value": "p"}, {"key": "username", "value": "u"}]},
       "body": {"mode": "urlencoded", "urlencoded": [{"key": "a b", "value": "é&"}, {"key": "n", "value": "1", "disabled": true}, {"key": "c", "value": "2"}]}, "url": "a.test"}},
@@ -34,7 +35,7 @@ test "a Postman collection becomes saved requests" {
     assert r[0].name == "Shop/Users/Get one"
     assert r[0].request.url == "{{base}}/users/7?x={{x}}"
     assert r[0].request.headers == "A: b\n# Off: 1\nAuthorization: Bearer {{token}}"
-    assert r[1].request == Request { method: "POST", url: "{{base}}/users", headers: "Content-Type: application/json", body: "{\"a\": {\"b\": 1}}" }
+    assert r[1].request == Request { method: "POST", url: "{{base}}/users", headers: "Content-Type: application/json", body: "{\"a\": {\"b\": 1}}", example: .Some(Example { status: 201, kind: "application/json", body: "{\"id\": 1}" }) }
     assert r[2].request.headers == "Authorization: Basic dTpw\n# form: n=1\nContent-Type: application/x-www-form-urlencoded"
     assert r[2].request.body == "a%20b=%C3%A9%26&c=2"
     assert r[3].name == "Shop/Form 2" && r[3].request.url == "a.test?k=v%20v"

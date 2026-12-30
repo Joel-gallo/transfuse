@@ -1,0 +1,56 @@
+/// An example reply that is kept with a request. A mock server answers with it.
+/// In the file it is `# @example 200 application/json` below the headers, with the body in lines that start with `# |`.
+namespace transfuse
+
+priv const EXAMPLE: str = "# @example"
+/// A larger reply can't be kept as an example.
+pub const EXAMPLE_MAX: u64 = 1_000_000
+
+/// `kind` is the type of the body. Without one, it is found from the body.
+@derive(Eq)
+pub struct Example { status: i64 = 200, kind: str = "", body: str = "" }
+
+/// The status and the type in such a line.
+priv fn example_on(line: str) -> Option<Example> {
+    if line != EXAMPLE && !line.starts_with("$EXAMPLE ") { return .None }
+    let rest = line[EXAMPLE.len()..line.len()].trim()
+    let gap = rest.find(" ") ?? rest.len()
+    .Some(Example { status: status_in(rest[0..gap]) ?? 200, kind: rest[gap..rest.len()].trim().clone() })
+}
+
+/// A status that a server can answer with.
+pub fn status_in(text: str) -> Option<i64> {
+    let n: Option<i64> = try std.num.parse_i64(text.trim())
+    if n is .Some(n) && n >= 200 && n < 600 { .Some(n) } else { .None }
+}
+
+/// The lines for the file.
+fn Example.lines(e: Example) -> str {
+    let out = "$EXAMPLE ${e.status}${if e.kind.is_empty() { "" } else { " ${e.kind}" }}".replace("\r", "").replace("\n", " ")
+    out.push("\n")
+    if e.body.is_empty() { return out }
+    for line in e.body.replace("\r\n", "\n").split("\n") {
+        out.push(if line.is_empty() { "# |" } else { "# | " })
+        out.push(line)
+        out.push("\n")
+    }
+    out
+}
+
+/// What the server says that the body is.
+fn Example.type_of(e: Example) -> str {
+    if !e.kind.is_empty() { return e.kind.clone() }
+    let body = e.body.trim()
+    if body.starts_with("{") || body.starts_with("[") { "application/json" }
+    else if low(body[0..std.text.floor_char_boundary(body, std.num.min(body.len(), 14))]).starts_with("<!doctype html") || low(body[0..std.text.floor_char_boundary(body, std.num.min(body.len(), 5))]) == "<html" { "text/html; charset=utf-8" }
+    else if body.starts_with("<") { "application/xml" }
+    else { "text/plain; charset=utf-8" }
+}
+
+/// A reply as an example, or why it can't be one.
+pub fn Reply.as_example(r: Reply) -> Result<Example, str> {
+    if r.body.len() > EXAMPLE_MAX { return .Err("The reply is too large for an example. It can be up to 1 MB.") }
+    let .Some((text, _)) = r.readable() else { return .Err("The reply isn't text, so it can't be an example.") }
+    if r.status < 200 { return .Err("There is no reply to keep.") }
+    .Ok(Example { status: r.status, kind: r.header("content-type").trim().clone(), body: text })
+}

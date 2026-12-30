@@ -6,6 +6,7 @@ Transfuse 0.9.2 fixes problems on Windows, 0.10.0 looks for updates, 0.11.0 adds
 
 ### Added
 
+- **Next version:** Mock servers. Give a request an example reply in the new Example tab, by hand or from a real reply. Then click the play button of a folder and Start, and `http://localhost:4010` answers with the examples. `transfuse mock Shop` does the same in a terminal. Examples in Postman and OpenAPI files are imported. Before, an app could only be tried against a real API.
 - **Next version:** AI tools can use gRPC. They can send saved gRPC calls, also in a run of a folder, make new ones, and ask a server which methods and messages it has. Calls with many messages work in both directions. Before, only the window could make these calls.
 - **0.17.0:** `.proto` files for gRPC. In the Message tab, click Use a .proto file and choose the one with the service. The app finds the files that it imports by itself. Before, only servers that list their own methods (server reflection) could be called.
 - **0.16.0:** gRPC. Type an address such as `grpc://localhost:50051`, click Find methods and choose one. The app writes a message to fill in, and shows the reply as JSON with its gRPC status. Calls with many messages work in both directions. The server has to have reflection on, because the app can't read `.proto` files yet. Before, there was no way to call a gRPC server.

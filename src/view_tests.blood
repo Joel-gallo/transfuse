@@ -915,3 +915,63 @@ test "the keys of an action are changed in the settings" {
         assert r.s.choices.chords == transfuse.CHORDS && transfuse.choices_in("/box").chords == transfuse.CHORDS
     }
 }
+
+test "an example is kept from a reply, typed, and served by a mock server" {
+    provide { std.sys.MemFs } {
+        transfuse.save("/box", "R/1", transfuse.Request { url: "a.test/x" })?
+        transfuse.save("/box", "R/2", transfuse.Request { url: "a.test/y" })?
+        let r = rig()
+        tell(mut r.s, .Open(0))
+        tell(mut r.s, .Send)
+        r.s.arrived(sample())
+        r.w.invalidate()
+        r.frame()
+        r.click(804.0, 116.0)
+        assert r.s.answer is .Example && r.s.request().example is .None
+        r.click(1110.0, 155.0)
+        let .Some(e) = r.s.request().example else { assert false; return }
+        assert r.s.result is .Some(got) && e.status == got.status && e.body == r.s.reply.text && !e.body.is_empty()
+        // It isn't a change of what is sent.
+        assert !r.s.previous_reply() && r.s.dirty
+        tell(mut r.s, .ExampleStatus("404"))
+        r.click(900.0, 500.0)
+        r.type_text(" ")
+        tell(mut r.s, .Open(1))
+        assert r.s.request().example is .None && r.s.answer is .Example
+        let text = std.sys.Fs.read_text("/box/R/1.http")?
+        assert text.starts_with("GET a.test/x\n# @example 404") && transfuse.Request.from_file(text).example == r.s.saved[0].request.example
+        // Without a status and a body there is no example.
+        tell(mut r.s, .Open(0))
+        tell(mut r.s, .ExampleStatus(""))
+        r.s.example = transfuse.Code.of("", "json", true)
+        assert r.s.request().example is .None
+        // Sending shows the reply, and a WebSocket has no example.
+        tell(mut r.s, .Send)
+        assert r.s.answer is .Reply
+        r.s.stop()
+        tell(mut r.s, .Tab(.Example))
+        r.s.url = "ws://a.test"
+        assert r.s.shown() is .Reply
+
+        tell(mut r.s, .Run("R"))
+        r.w.invalidate()
+        r.frame()
+        r.click(1144.0, 232.0)
+        assert r.s.mock.want == .Some("R")
+        r.s.mock.want = .None
+        r.s.mock.dir = "R"
+        r.s.mock.port = 4010
+        r.w.invalidate()
+        r.frame()
+        r.click(1090.0, 232.0)
+        assert r.s.copied == .Some("http://localhost:4010")
+        r.click(1147.0, 232.0)
+        assert r.s.mock.stop
+        tell(mut r.s, .CloseRun)
+        r.w.invalidate()
+        r.frame()
+        // The line in the list leads back to it.
+        r.click(100.0, 680.0)
+        assert r.s.run.dir == "R"
+    }
+}

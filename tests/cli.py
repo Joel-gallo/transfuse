@@ -1,8 +1,13 @@
 """Uses the app from a terminal, beside tests/server.py. Usage: cli.py APP"""
+import atexit
+import concurrent.futures
+import http.client
 import os
+import socket
 import subprocess
 import sys
 import tempfile
+import time
 
 home = tempfile.mkdtemp()
 box = os.path.join(home, "Transfuse")
@@ -77,4 +82,40 @@ assert code == 0 and "1 request, 0 failed. No environment was used." in out, out
 assert os.listdir(other) == ["In"]
 # It neither looks for updates nor keeps anything.
 assert not [f for f in os.listdir(box) if f in (".updates", ".sent", ".history", ".tokens")]
+# A mock server, with an example, a request without one, and clients that behave badly.
+put(box + "/Mock/List.http", "GET {{host}}/users\n# @example 200\n# | [1, \"é\"]\n\n")
+put(box + "/Mock/Big.http", "GET {{host}}/big\n# @example 200 text/plain\n# | " + "x" * 3_000_000 + "\n\n")
+put(box + "/Mock/Add.http", "POST {{host}}/users\n# @example 201\n# | {}\n\n")
+put(box + "/Mock/None.http", "GET {{host}}/none\n\n")
+for words in [["mock"], ["mock", "Nope"], ["mock", "Shop", "--data", "x"], ["mock", "Mock", "--port", "0"], ["mock", "Mock", "--port", "8765"]]:
+    code, out, err = run(*words)
+    assert code == 2 and not out and "transfuse --help" in err, (words, code, out, err)
+p = subprocess.Popen([os.path.abspath(sys.argv[1]), "mock", "mock/", "--port", "4123"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, env=env, cwd=home)
+atexit.register(p.kill)
+assert b"http://localhost:4123" in p.stdout.readline()
+
+
+def ask(method, path, body=None, headers={}):
+    c = http.client.HTTPConnection("127.0.0.1", 4123, timeout=10)
+    c.request(method, path, body, headers, encode_chunked="Transfer-Encoding" in headers)
+    r = c.getresponse()
+    return r.status, r.read(), r
+
+
+silent = [socket.create_connection(("127.0.0.1", 4123)) for _ in range(5)]
+status, body, r = ask("GET", "/users?x=1", headers={"Origin": "http://localhost:3000"})
+assert (status, body) == (200, '[1, "é"]'.encode()) and r.getheader("Content-Type") == "application/json" and r.getheader("Access-Control-Allow-Origin") == "http://localhost:3000"
+assert p.stdout.readline().decode().split() == ["200", "GET", "/users?x=1", "Mock/List"]
+assert ask("GET", "/users", headers={"Origin": "https://evil.test"})[2].getheader("Access-Control-Allow-Origin") is None
+assert ask("GET", "/users", headers={"Host": "evil.test"})[0] == 403
+assert len(ask("GET", "/big")[1]) == 3_000_000
+assert ask("POST", "/users", b"y" * 2_000_000)[:2] == (201, b"{}")
+assert ask("POST", "/users", iter([b"a" * 70_000, b"b" * 10]), {"Transfer-Encoding": "chunked"})[:2] == (201, b"{}")
+assert ask("GET", "/none")[0] == 501 and ask("GET", "/nope")[0] == 404 and ask("HEAD", "/users")[:2] == (200, b"")
+with concurrent.futures.ThreadPoolExecutor(20) as many:
+    assert all(x[0] == 200 for x in many.map(lambda _: ask("GET", "/users"), range(200)))
+put(box + "/Mock/None.http", "GET {{host}}/none\n# @example 200\n# | new\n\n")
+time.sleep(0.6)
+assert ask("GET", "/none")[:2] == (200, b"new")
+p.kill()
 print("RESULT cli worked", flush=True)

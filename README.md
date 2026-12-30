@@ -42,10 +42,11 @@ Transfuse is free and open source, for personal and commercial use.
 13. [Checks](#check-a-reply) that a reply is what you expect.
 14. Keeps a [history](#history) of what you sent.
 15. Keeps [cookies](#cookies) between requests.
-16. Sends requests through a [proxy](#proxy).
-17. Shows a [client certificate](#client-certificates) to servers that ask for one.
-18. Is [light or dark](#light-and-dark), or follows your system, with a [colour and a font](#colour-and-font) of your choice.
-19. Lets AI tools send your saved requests, [through MCP](#use-it-from-ai-tools).
+16. Pretends to be your API, as a [mock server](#mock-server).
+17. Sends requests through a [proxy](#proxy).
+18. Shows a [client certificate](#client-certificates) to servers that ask for one.
+19. Is [light or dark](#light-and-dark), or follows your system, with a [colour and a font](#colour-and-font) of your choice.
+20. Lets AI tools send your saved requests, [through MCP](#use-it-from-ai-tools).
 
 On Windows and Linux, press Ctrl instead of Command.
 
@@ -208,6 +209,30 @@ The list shows each row when it is done, with the requests that failed in it. Cl
 - The requests of these runs aren't kept in the history, because they would push everything else out.
 - A column can be part of the path of a file that is uploaded, such as `@/Users/ada/{{photo}}`. Use only data files that you trust for that.
 
+## Mock server
+
+A mock server answers in place of your real API, with replies that you choose. Use it to build an app before the API is ready, or to try an answer that is hard to get, such as an error.
+
+First, give your requests an example reply:
+
+1. Open a request and click Example, beside the reply.
+2. Type a status and a body. If the real API works already, send the request and click Use the last reply.
+
+Then start the server:
+
+1. Click the play button beside a folder, and then Start in the Mock server line.
+2. Use the address that it shows, such as `http://localhost:4010`, in your app in place of the real one.
+
+The requests that your app sends are listed there. The server stops when you click Stop or close Transfuse. You can also start it [from the command line](#run-from-the-command-line).
+
+- **Which example is used:** the method and the path have to be the same. A part such as `{{id}}` fits anything, so `/users/{{id}}` answers `/users/5`. If several requests fit, the one with the most equal parts is used, then the one with the most equal query parameters.
+- **The start of the path:** if `{{host}}` is `https://api.example.com/v1`, both `/v1/users` and `/users` work.
+- **Without an example:** a request that fits but has no example gives a status of 501, and one that nothing fits gives 404. The reply says why.
+- **Who can use it:** only programs on your computer. Web pages can read the replies if they come from `localhost` or from your own network, such as `192.168.1.4`. Other websites can't.
+- **Imports:** [Postman](#import-from-postman) and [OpenAPI](#import-from-openapi) files bring their examples along.
+- **In the file:** the example is kept with the request, in lines that start with `# @example` and `# |`. It is never sent. It is kept as plain text, so take out secrets first. An example can be up to 1 MB.
+- It doesn't check what your app sends, and it always gives the same reply. gRPC, WebSockets and event streams aren't answered.
+
 ## Use a value from a reply
 
 For example, sign in with one request and send its token with the others.
@@ -269,6 +294,7 @@ transfuse run "Shop/List users"             # one request
 transfuse run Shop --env Production         # with an environment
 transfuse run Shop --data users.csv         # once for each row of a file
 transfuse run Shop --dir ./api              # requests from another folder than ~/Transfuse
+transfuse mock Shop                         # a mock server for a folder
 transfuse --help
 ```
 
@@ -294,6 +320,7 @@ FAIL  404  GET  Shop/2 List  41 ms
 - **Proxy and client certificates:** it uses the ones from Settings. They are read from the folder with the requests, so `--dir` uses that folder's.
 - **Cookies:** it doesn't use or keep any. If an API signs in with a cookie, run the folder in the window.
 - **In Git:** if the folder with the requests is in a repository, add `.tokens`, `.cookies`, `.proxy`, `.certificates`, `.history` and any `.env` file with secrets to `.gitignore`.
+- **Mock server:** `transfuse mock Shop` answers on port 4010, or on the next free one, until you press Ctrl-C. `--port 5000` chooses another. It prints a line for each request, and reads your files again when they change.
 - It never looks for updates and doesn't add to the history.
 
 ### In GitHub Actions
@@ -508,6 +535,8 @@ Each collection becomes a folder, and its own folders stay as they are. Its vari
 
 Forms with files come across without the files. Choose each one again under Body, so that a collection from someone else can't send your files.
 
+The first example of each request comes across, for a [mock server](#mock-server).
+
 Scripts, other kinds of sign-in and Postman's history don't come across. The app lists the requests that need a look.
 
 ## Import from Bruno
@@ -531,6 +560,7 @@ The API becomes a folder, with a folder in it for each tag and a request for eac
 
 - Parameters in the path become `{{names}}`. The query parameters and headers that the API needs are on. The others are there too, but switched off.
 - The body is the example in the file. Without one, the app makes one from the schema.
+- The reply for when it goes well becomes the example of the request, for a [mock server](#mock-server).
 - Bearer, Basic, Digest, API key and OAuth 2.0 sign-ins are set up without their secrets. For other kinds, get a token yourself and put it in `bearerToken`.
 - If the API has more than one server, the first is used. The others are in the folder's variables as lines that start with `#`.
 

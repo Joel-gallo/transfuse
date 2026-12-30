@@ -23,6 +23,13 @@ paths:
         - {name: 'tag[]', in: query, schema: {type: array, items: {type: string, example: a b}}}
         - {name: X-Trace, in: header, required: false, example: t1, schema: {type: string}}
         - {name: seen, in: cookie, schema: {type: string}}
+      responses:
+        '404': {description: No}
+        '200':
+          description: The pet
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Animal'}
     put:
       tags: [Pets]
       operationId: savePet
@@ -37,6 +44,9 @@ paths:
     post:
       summary: Add pets
       security: [{app: [read, write]}]
+      responses:
+        '201': {description: Made}
+        default: {description: No}
       requestBody:
         content:
           application/json:
@@ -93,6 +103,7 @@ components:
       type: object
       properties:
         id: {type: integer, readOnly: true}
+        secret: {type: string, writeOnly: true}
         name: {type: string, example: Rex}
         kind: {$ref: '#/components/schemas/Kind'}
     Kind: {type: string, enum: [dog, cat]}

@@ -160,10 +160,12 @@ fn draw(s: App, mut v: ui.View<Msg>) {
                     if ask is .Vars { values(s, mut v, half, tall) } else if ask is .Checks { checks(s, mut v, half, tall) } else if ask is .Auth { auth(s, mut v, half, tall) } else if ask is .Query { table(s, mut v, .Query, half, tall) } else if ask is .Body { body(s, mut v, half, tall) } else { pane(p, mut v, "code", s.code(ask), ask, half, tall, s.mono()) }
                 }
                 grip(s, mut v, "edge", .Ask, p.edge)
+                let near = if main_w - half < 380.0 { 6.0 } else { 10.0 }
                 v.col("answer", ui.Box { w: .Fixed(main_w - half - 1.0), h: .Fill }) { mut v =>
                     v.row("bar", bar_box(p, mut v)) { mut v =>
-                        tab(p, mut v, "reply", if s.on_socket() || (s.on_rpc() && s.reply.lang == "log") { "Messages" } else { "Reply" }, .Reply, s.answer, 10.0)
-                        tab(p, mut v, "head", "Headers", .ReplyHead, s.answer, 10.0)
+                        tab(p, mut v, "reply", if s.on_socket() || (s.on_rpc() && s.reply.lang == "log") { "Messages" } else { "Reply" }, .Reply, s.shown(), near)
+                        tab(p, mut v, "head", "Headers", .ReplyHead, s.shown(), near)
+                        if !s.on_socket() && !s.on_rpc() { tab(p, mut v, "example", "Example", .Example, s.shown(), near) }
                         v.space()
                         outcome(s, mut v, main_w - half - 1.0)
                     }
@@ -263,6 +265,10 @@ priv fn side(s: App, mut v: ui.View<Msg>, w: f32) {
             if s.saved.is_empty() { v.text("hint", "Requests you send are kept here, as files in ~/Transfuse.", hint) }
         }
         updates(s, mut v)
+        if !s.mock.dir.is_empty() {
+            let look = v.style(ui.Style { color: .Some(rgb(p.green)), hover_bg: .Some(rgb(p.edge)), radius: 5.0, font: ui.Font.sized(12.0, ui.FACE_MEDIUM), pad: ui.Insets.xy(8.0, 5.0) })
+            v.button_box("mock", "Mock server: ${s.mock.dir}", .Fill, .Fixed(26.0), look, .Run(s.mock.dir.clone()))
+        }
         v.row("more", ui.Box { h: .Fixed(24.0), gap: 6.0, align: .Center }) { mut v =>
             let look = ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }
             ui.kit.button(mut v, "past", if s.on_past { "Requests" } else { "History" }, look, p.kit, .History)
@@ -650,7 +656,7 @@ priv fn tab(p: Paint, mut v: ui.View<Msg>, key: str, label: str, which: Which, n
 
 priv fn outcome(s: App, mut v: ui.View<Msg>, w: f32) {
     let p = s.paint()
-    if !s.run.dir.is_empty() { return }
+    if !s.run.dir.is_empty() || s.shown() is .Example { return }
     if s.live is .Some(e) {
         v.text("status", "Live", v.style(ui.Style { color: .Some(rgb(p.green)), font: ui.Font.sized(12.5, ui.FACE_SEMIBOLD) }))
         v.text("facts", if e.count == 1 { "1 event" } else { "${e.count} events" }, v.style(ui.Style { color: .Some(rgb(p.quiet)), font: ui.Font.sized(12.0, ui.FACE_REGULAR) }))
@@ -673,7 +679,8 @@ priv fn outcome(s: App, mut v: ui.View<Msg>, w: f32) {
     // In a small window there is only room for the number.
     v.text("status", if !r.rpc.is_empty() { r.rpc.clone() } else if w < 430.0 { "${r.status}" } else { "${r.status} ${meaning(r.status)}" }, code)
     if w >= 430.0 { v.text("facts", "${transfuse.time_text(r.micros)}   ${transfuse.size_text(r.bytes)}", quiet) }
-    if r.bytes > 0 { ui.kit.button(mut v, "save", "Save", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .SaveReply) }
+    // The smallest window has no room for this one. It comes back when the reply gets wider.
+    if r.bytes > 0 && w >= 320.0 { ui.kit.button(mut v, "save", "Save", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .SaveReply) }
     ui.kit.button(mut v, "copy", "Copy", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .CopyReply)
 }
 
@@ -681,8 +688,9 @@ priv fn answer(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
     let p = s.paint()
     let quiet = ui.Style { color: .Some(rgb(p.quiet)), font: ui.Font.sized(13.0, ui.FACE_REGULAR), pad: ui.Insets.all(18.0) }
     if !s.run.dir.is_empty() { run(s, s.run, mut v, w, h); return }
+    if s.shown() is .Example { example(s, mut v, w, h); return }
     if s.live is .Some(_) {
-        pane(p, mut v, "code", s.code(s.answer), s.answer, w, h, s.mono())
+        pane(p, mut v, "code", s.code(s.shown()), s.shown(), w, h, s.mono())
         return
     }
     if s.sending {
@@ -690,7 +698,7 @@ priv fn answer(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
         return
     }
     if s.imported {
-        pane(p, mut v, "code", s.code(s.answer), s.answer, w, h, s.mono())
+        pane(p, mut v, "code", s.code(s.shown()), s.shown(), w, h, s.mono())
         return
     }
     if s.is_new() { welcome(s, mut v, w, h); return }
@@ -707,7 +715,25 @@ priv fn answer(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
         v.text("error", r.error, v.style(ui.Style { color: .Some(rgb(p.red)), ..quiet }))
         return
     }
-    pane(p, mut v, "code", s.code(s.answer), s.answer, w, h - notice, s.mono())
+    pane(p, mut v, "code", s.code(s.shown()), s.shown(), w, h - notice, s.mono())
+}
+
+/// The Example tab: what a mock server answers for this request.
+priv fn example(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
+    let p = s.paint()
+    let quiet = v.style(ui.Style { color: .Some(rgb(p.quiet)), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
+    let trouble = if !s.example_trouble.is_empty() { s.example_trouble.clone() } else if !s.example_status.trim().is_empty() && transfuse.status_in(s.example_status) is .None { "The status has to be a number from 200 to 599." } else { "" }
+    v.col("example", ui.Box { w: .Fixed(w), h: .Fixed(66.0), gap: 6.0, style: v.style(ui.Style { pad: ui.Insets { left: 14.0, top: 4.0, right: 10.0, bottom: 4.0 } }) }) { mut v =>
+        v.row("head", ui.Box { h: .Fixed(30.0), gap: 8.0, align: .Center }) { mut v =>
+            v.text("label", "Status", quiet)
+            v.row("box", ui.Box { w: .Fixed(64.0) }) { mut v => v.field("status", "200", s.example_status, small_field(p, mut v, s.example_status.is_empty()), { move t => Msg.ExampleStatus(move t) }) }
+            v.space()
+            if s.result is .Some(r) && r.status > 0 && r.rpc.is_empty() && !s.imported { ui.kit.button(mut v, "keep", "Use the last reply", ui.kit.ButtonStyle { size: .Sm }, p.kit, .KeepExample) }
+        }
+        let about = if trouble.is_empty() { "A mock server answers with this. Start one with the play button of a folder." } else { trouble.clone() }
+        v.text_box("about", about, .Fill, .Fixed(17.0), if trouble.is_empty() { quiet } else { v.style(ui.Style { color: .Some(rgb(p.red)), font: ui.Font.sized(12.0, ui.FACE_REGULAR) }) })
+    }
+    pane(p, mut v, "code", s.example, .Example, w, h - 66.0, s.mono())
 }
 
 /// What someone sees who has no requests yet, in place of a reply.
@@ -764,6 +790,26 @@ priv fn run(s: App, r: Run, mut v: ui.View<Msg>, w: f32, h: f32) {
             }
             if !r.trouble.is_empty() { v.text("trouble", r.trouble, v.style(ui.Style { color: .Some(rgb(p.red)), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })) }
         }
+        let serving = !s.mock.dir.is_empty() && s.mock.dir == r.dir
+        if !r.on {
+            v.row("mock", ui.Box { h: .Fixed(28.0), gap: 8.0, align: .Center }) { mut v =>
+                let have: u64 = 0
+                for i in 0..each { for item in s.saved { if item.name == r.steps[i].name && item.request.example is .Some(_) { have += 1 } } }
+                let line = if serving { "Mock server on http://localhost:${s.mock.port}" } else if !s.mock.trouble.is_empty() { s.mock.trouble.clone() } else { "Mock server: $have of $each requests have an example" }
+                let ink = if serving { p.green } else if !s.mock.trouble.is_empty() { p.red } else { p.quiet }
+                v.text_box("line", line, .Fill, .Fixed(17.0), v.style(ui.Style { color: .Some(rgb(ink)), font: ui.Font.sized(12.0, ui.FACE_REGULAR) }))
+                if serving {
+                    ui.kit.button(mut v, "copy", "Copy", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .CopyMock)
+                    ui.kit.button(mut v, "stop", "Stop", ui.kit.ButtonStyle { size: .Sm }, p.kit, .StopMock)
+                } else { ui.kit.button(mut v, "start", "Start", ui.kit.ButtonStyle { size: .Sm }, p.kit, .StartMock(r.dir.clone())) }
+            }
+        }
+        if serving && fresh {
+            // What it answered. It draws only what is in view.
+            if s.mock.log.text.is_empty() { v.text("none", "Send requests to that address from your app. They are listed here.", quiet) }
+            else { pane(p, mut v, "code", s.mock.log, .Mock, w - 24.0, h - 16.0 - 38.0 - 36.0 - 36.0 - (if r.trouble.is_empty() { 0.0 } else { 26.0 }), s.mono()) }
+            return
+        }
         if fresh {
             if rows > 0 {
                 let names: Vec<str> = []
@@ -774,7 +820,7 @@ priv fn run(s: App, r: Run, mut v: ui.View<Msg>, w: f32, h: f32) {
         }
         if rows > 0 && !fresh {
             // The rows that are done. It draws only what is in view.
-            pane(p, mut v, "code", r.log, .Rows, w - 24.0, h - 16.0 - 38.0 - (if r.on { 0.0 } else { 36.0 }), s.mono())
+            pane(p, mut v, "code", r.log, .Rows, w - 24.0, h - 16.0 - 38.0 - (if r.on { 0.0 } else { 72.0 }), s.mono())
             return
         }
         v.scroll("steps", ui.Box { h: .Fill, gap: 1.0 }) { mut v =>
@@ -1106,7 +1152,7 @@ priv fn input(move e: ui.InputEvent, which: Which, p: transfuse.Pane, top: f32, 
 /// Whether a pane wants this key, or leaves it to the window.
 priv fn takes(key: ui.KeyIn, mods: ui.Mods, which: Which) -> bool {
     if mods.ctrl { return false }
-    let edits = which is .Headers || which is .Body || which is .Vars || which is .Graph || which is .GraphVars
+    let edits = which is .Headers || which is .Body || which is .Vars || which is .Graph || which is .GraphVars || which is .Example
     match key {
         .Char { ch } => mods.cmd && (ch == 'a' || ch == 'c' || (edits && (ch == 'x' || ch == 'v' || ch == 'z' || ch == 'Z' || ch == 'y')))
         .Enter => edits && !mods.cmd

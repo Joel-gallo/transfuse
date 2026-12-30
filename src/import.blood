@@ -103,9 +103,21 @@ priv fn walk(at: std.json.Value, around: Around, known: Map<str, str>, mut out: 
             let path = free_in(out, around.path, text_of(item, "name"))
             if has_script(item) { note(mut out, path, "scripts were left out") }
             let made = request_of(r, path, around.auth, Map.new<str, str>(), mut out)
+            made.example = reply_in(item)
             keep(mut out, made, path, known)
         }
     }
+}
+
+/// The first example that Postman keeps with a request, for a mock server.
+priv fn reply_in(item: std.json.Value) -> Option<Example> {
+    for r in list_of(item, "response") {
+        let status: Option<i64> = member(r, "code").as_i64()
+        let e = Example { status: status_in("${status ?? 200}") ?? 200, body: text_of(r, "body") }
+        for h in list_of(r, "header") { if same_name(text_of(h, "key").trim(), "content-type") { e.kind = text_of(h, "value").trim().clone() } }
+        if e.body.len() <= EXAMPLE_MAX { return .Some(e) }
+    }
+    .None
 }
 
 /// The folder `name` in the folder `path`.

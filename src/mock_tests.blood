@@ -1,0 +1,55 @@
+namespace transfuse
+
+test "an example is kept in the file of its request" {
+    let r = Request { method: "POST", url: "a.test/x", headers: "A: b", body: "{}", example: .Some(Example { status: 201, kind: "application/json", body: "{\n\n  \"a\": 1\n}\n" }) }
+    let text = r.to_file()
+    assert text == "POST a.test/x\nA: b\n# @example 201 application/json\n# | {\n# |\n# |   \"a\": 1\n# | }\n# |\n\n{}"
+    assert Request.from_file(text) == r && Request.from_file(text.replace("\n", "\r\n")).example == r.example
+    for e in [Example {}, Example { status: 404, body: " a" }, Example { kind: "text/csv", body: "a,b" }] {
+        let r = Request { url: "a", example: .Some(e.clone()) }
+        assert Request.from_file(r.to_file()) == r
+    }
+    // Without an example, such lines are the user's own.
+    assert Request.from_file("GET a\n# | b\n\n") == Request { url: "a", headers: "# | b" }
+    assert Request.from_file("GET a\n# @example 99999\n\n").example == .Some(Example {})
+}
+
+test "a reply becomes an example" {
+    let r = Reply { status: 404, head: "HTTP/1.1 404\r\nContent-Type: application/json\r\nSet-Cookie: a=b\r\n", body: std.bytes.of_str("{\"a\":1}") }
+    assert r.as_example() == .Ok(Example { status: 404, kind: "application/json", body: "{\n  \"a\": 1\n}" })
+    r.body = [0]
+    assert r.as_example() is .Err(_)
+}
+
+test "a mock server knows which request is meant" {
+    for (url, target, good) in [
+        ("https://a.test/users/{{id}}?x=1", "/users/5", true), ("{{host}}/users", "/users/", true), ("{{host}}/users", "/users/5", false), ("a.test/caf%C3%A9", "/caf\u{E9}", true)
+        ("{{host}}", "/", true), ("{{host}}?a=1", "/?a=2", true), ("localhost:8/a b", "/a%20b", true), ("https://a.test/users", "/orders", false)
+    ] { assert (fits(url, target) >= 0) == good }
+    assert fits("a/users/me", "/users/me") > fits("a/users/{{id}}", "/users/me")
+    assert fits("a/users?page=2", "/users?page=2") > fits("a/users", "/users?page=2") && fits("a/users", "/users") >= fits("a/users?page=2", "/users")
+    for (host, good) in [("localhost:3000", true), ("127.0.0.1:1", true), ("[::1]:1", true), ("app.localhost", true), ("10.0.2.2:4010", true), ("evil.test", false), ("localhost.evil.test", false), ("1.2.3.4.evil.test:80", false)] { assert is_here(host) == good }
+    for (origin, good) in [("http://localhost:3000", true), ("https://app.localhost", true), ("http://127.0.0.1:1", true), ("http://[::1]:1", true), ("http://192.168.1.4:5173", true), ("http://93.184.216.34", false), ("http://[2606::1]", false), ("https://evil.test", false), ("null", false), ("", false)] { assert is_near(origin) == good }
+}
+
+test "a mock server answers with examples" {
+    provide { std.sys.MemFs } {
+        replace_file("/box/Local.env", "host=https://a.test/v1")?
+        choose_env("/box", "Local")?
+        let list: Vec<Saved> = []
+        for (name, text) in [
+            ("Shop/List", "GET {{host}}/users\n# @example 200\n# | [1]\n\n"), ("Shop/One", "GET {{host}}/users/{{id}}\n# @example 200\n# | {\"id\": 1}\n\n"), ("Shop/Me", "GET {{host}}/users/me\n# @example 418 text/x\n# | hi\n\n")
+            ("Shop/Add", "POST {{host}}/users\n\n"), ("Shop/Drop", "DELETE {{host}}/users/{{id}}\n# @example 204\n\n"), ("Other/List", "GET {{host}}/other\n# @example 200\n# | x\n\n")
+        ] { list.push(Saved { name: name.clone(), request: Request.from_file(text) }) }
+        for (ask, status, part) in [
+            ("GET /users HTTP/1.1\r\nHost: localhost:4010", "200", "\r\n\r\n[1]"), ("GET /v1/users HTTP/1.1", "200", "[1]"), ("GET /users/7 HTTP/1.1", "200", "{\"id\": 1}"), ("GET /users/me HTTP/1.1", "418", "Content-Type: text/x\r\nContent-Length: 2\r\n\r\nhi")
+            ("POST /users HTTP/1.1", "501", "Shop/Add has no example yet."), ("DELETE /users/7 HTTP/1.1", "204", "\r\n\r\n"), ("GET /other HTTP/1.1", "404", "No request in Shop is for GET /other."), ("GET /users HTTP/1.1\r\nHost: evil.test", "403", "localhost")
+            ("GET /users HTTP/1.1\r\nOrigin: http://localhost:3000", "200", "Access-Control-Allow-Origin: http://localhost:3000\r\n"), ("OPTIONS /users HTTP/1.1\r\nOrigin: http://localhost:3000\r\nAccess-Control-Request-Method: POST\r\nAccess-Control-Request-Headers: x-a", "204", "Access-Control-Allow-Headers: x-a\r\n")
+        ] {
+            let (reply, line) = Ask.of(ask).answer(list, "/box", "Shop", "Local")
+            assert reply.starts_with("HTTP/1.1 $status ") && reply.contains(part) && line.starts_with(status)
+        }
+        assert !Ask.of("GET /users HTTP/1.1\r\nOrigin: https://evil.test").answer(list, "/box", "Shop", "Local").0.contains("Access-Control")
+        assert Ask.of("HEAD /users HTTP/1.1").answer(list, "/box", "Shop", "Local").0.ends_with("Content-Length: 3\r\n\r\n")
+    }
+}

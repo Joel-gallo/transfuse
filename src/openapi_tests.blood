@@ -19,14 +19,17 @@ test "an OpenAPI file becomes a folder of requests" {
     assert named(got, "Pet Shop/Pets/Show a pet") == Request {
         url: "{{baseUrl}}/pets/{{petId}}?view=full&since={{since}}",
         headers: "Authorization: Bearer {{bearerToken}}\n# query: tag%5B%5D=a%20b\n# X-Trace: t1"
+        // In a reply, the server has made the id, and it doesn't tell the secret.
+        example: .Some(Example { body: "{\n  \"id\": 0,\n  \"name\": \"Rex\",\n  \"kind\": \"dog\"\n}" })
     }
     // The pets in a pet stop at the first, and the server makes the id.
     assert named(got, "Pet Shop/Pets/savePet") == Request {
         method: "PUT", url: "{{baseUrl}}/pets/{{petId}}?api_key={{key}}", headers: "X-Trace: {{X-Trace}}\nContent-Type: application/json",
-        body: "{\n  \"name\": \"Rex\",\n  \"kind\": \"dog\",\n  \"friends\": [],\n  \"born\": \"2026-01-01\",\n  \"chip\": {\n    \"code\": 0\n  }\n}"
+        body: "{\n  \"secret\": \"string\",\n  \"name\": \"Rex\",\n  \"kind\": \"dog\",\n  \"friends\": [],\n  \"born\": \"2026-01-01\",\n  \"chip\": {\n    \"code\": 0\n  }\n}"
     }
     let add = named(got, "Pet Shop/Add pets")
     assert add.headers.starts_with("Authorization: OAuth2 grant=client_credentials token_url=https://{{region}}.shop.test/oauth/token client_id={{clientId}} client_secret={{clientSecret}} scope=\"read write\"\n")
+    assert add.example == .Some(Example { status: 201 })
     assert add.body.contains("\"weight\": 1.50") && add.body.contains("Zoë")
     assert named(got, "Pet Shop/Add a photo") == Request { method: "POST", url: "{{baseUrl}}/photos", headers: "Content-Type: multipart/form-data", body: "file=@\nname=cat\n# note=" }
     let login = named(got, "Pet Shop/POST login")
