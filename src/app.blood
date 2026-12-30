@@ -99,7 +99,7 @@ pub enum Msg {
 priv struct Asked { typed: str = "", full: str = "" }
 
 /// What the reply's status line shows.
-pub struct Result { status: i64, micros: i64, bytes: u64, error: str }
+pub struct Result { status: i64, micros: i64, bytes: u64, error: str, revision: u64 }
 
 /// One request of a run, and how it went. `status` is 0 if there was no reply.
 pub struct Step { name: str, method: str, status: i64 = 0, micros: i64 = 0, error: str = "", well: bool = false }
@@ -202,6 +202,9 @@ pub struct App {
     rules: Vec<transfuse.Rule> = []
     /// The headers of that request, as they were typed and with their values. The checks are in them.
     asked: Asked = Asked {}
+    /// Autosave clears dirty even if the reply still belongs to an earlier edit.
+    revision: u64 = 0
+    sent_revision: u64 = 0
     result: Option<Result> = .None
     /// The reply as it came, unless the text on show is the same. Goes with `replies`, which counts what was on show.
     raw: Option<Vec<u8>> = .None
@@ -334,6 +337,10 @@ priv fn App.keep_graph(mut s: App, op: str) {
     s.body = transfuse.Code.of(transfuse.Graph { query: s.query.text.clone(), vars: s.query_vars.text.clone(), op: op.clone() }.text(), "json", true)
 }
 
+fn App.previous_reply(s: App) -> bool {
+    s.result is .Some(r) && r.revision != s.revision
+}
+
 priv fn App.clear_reply(mut s: App) {
     s.carry.miss = []
     s.carry.checks = []
@@ -365,6 +372,7 @@ priv fn App.show(mut s: App, r: transfuse.Request) {
 
 /// Notes that something was typed. A saved request is written shortly after.
 priv fn App.edited(mut s: App, mut cmds: ui.Cmds<Msg>) {
+    s.revision += 1
     s.dirty = true
     s.save_soon(mut cmds)
 }
@@ -470,6 +478,7 @@ priv fn App.store_vars(mut s: App) -> bool needs { std.sys.Fs } {
 
 /// Uses another environment from now on, or none.
 priv fn App.use_env(mut s: App, name: str) needs { std.sys.Fs } {
+    if s.env != name { s.revision += 1 }
     s.env = name.clone()
     s.envs = transfuse.envs_in(s.folder)
     if (try transfuse.choose_env(s.folder, name)) is .Err(_) { s.trouble = "Could not save to ${s.folder}" }
@@ -568,6 +577,7 @@ pub fn App.picked(mut s: App, path: str) needs { std.sys.Fs } {
         .Some(.Body) if r.shape() is .File => { r.body = "< $path"; s.put(r) }
         _ => return
     }
+    s.revision += 1
     if s.open is .Some(_) { let _ = s.store() }
 }
 
@@ -675,7 +685,12 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
             s.name = ""
             s.show_vars()
         }
-        .Name(t) => { s.name = move t; s.edited(mut cmds) }
+        .Name(t) => {
+            if transfuse.split_name(t).0 != transfuse.split_name(s.name).0 { s.revision += 1 }
+            s.name = move t
+            s.dirty = true
+            s.save_soon(mut cmds)
+        }
         .Menu(pick) => {
             if listed == .Some(pick) { return }
             s.menu = .Some(pick)
@@ -688,7 +703,7 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
         }
         .Shut => {}
         .Choose(pick, i) => match pick {
-            .Method => { s.method = i; s.edited(mut cmds) }
+            .Method => if s.method != i { s.method = i; s.edited(mut cmds) }
             .Auth => {
                 let (old, pairs) = transfuse.sign_in_of(s.headers.text)
                 let kind = transfuse.kind_at(i)
@@ -797,6 +812,7 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
             s.now_past = .Some(transfuse.Sent.of(name, r))
             s.rules = transfuse.rules_in(r.headers)
             let (full, missing) = s.filled(name, r)
+            s.sent_revision = s.revision
             s.asked = Asked { typed: r.headers.clone(), full: full.headers.clone() }
             if missing is .Some(name) {
                 let where_ = if s.env.is_empty() { ". Choose an environment at the top right, or add it" } else { " in the ${s.env} environment. Add it" }
@@ -901,7 +917,7 @@ fn App.arrived(mut s: App, r: transfuse.Reply) {
     s.imported = false
     s.raw = .None
     s.replies += 1
-    s.result = .Some(Result { status: r.status, micros: r.micros, bytes: r.body.len(), error: r.error.clone() })
+    s.result = .Some(Result { revision: s.sent_revision, status: r.status, micros: r.micros, bytes: r.body.len(), error: r.error.clone() })
     s.reply_head = transfuse.Code.of(r.head.replace("\r\n", "\n").trim(), "headers", false)
     // Its events are on show already.
     if std.mem.replace(mut s.live, .None) is .Some(_) { return }
@@ -932,7 +948,7 @@ priv fn App.act(mut s: App, which: Which, act: transfuse.Act, pane: transfuse.Pa
     if !changed { return }
     if which is .Graph || which is .GraphVars { s.keep_graph(s.graph().op) }
     if which is .Headers || which is .Body { s.show_graph() }
-    if which is .Vars { s.vars_dirty = true; s.save_soon(mut cmds) } else { s.edited(mut cmds) }
+    if which is .Vars { s.revision += 1; s.vars_dirty = true; s.save_soon(mut cmds) } else { s.edited(mut cmds) }
 }
 
 priv fn change(mut c: transfuse.Code, act: transfuse.Act, pane: transfuse.Pane) -> bool {

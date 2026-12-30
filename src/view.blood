@@ -556,11 +556,16 @@ priv fn answer(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
         v.text("none", "Press ${if transfuse.MAC { "Return in the address or Command-Return" } else { "Enter in the address or Ctrl-Enter" }} anywhere to ${if s.on_socket() { "connect" } else { "send" }}.", v.style(quiet))
         return
     }
+    let notice: f32 = if s.previous_reply() { 26.0 } else { 0.0 }
+    if notice > 0.0 {
+        let style = v.style(ui.Style { color: .Some(rgb(p.amber)), font: ui.Font.sized(12.0, ui.FACE_MEDIUM), pad: ui.Insets.xy(12.0, 5.0) })
+        v.text_box("previous", "Request changed. Send again to refresh.", .Fill, .Fixed(notice), style)
+    }
     if r.status == 0 {
         v.text("error", r.error, v.style(ui.Style { color: .Some(rgb(p.red)), ..quiet }))
         return
     }
-    pane(p, mut v, "code", s.code(s.answer), s.answer, w, h, s.code_face)
+    pane(p, mut v, "code", s.code(s.answer), s.answer, w, h - notice, s.code_face)
 }
 
 /// A run of a folder: what it will send, and then how each request went. A click opens a request.

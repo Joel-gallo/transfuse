@@ -36,6 +36,36 @@ test "a request is sent, shown, kept, renamed and deleted" {
     }
 }
 
+test "a reply stays marked after editing and saving until a fresh reply arrives" {
+    provide { std.sys.MemFs } {
+        let s = App.start("/box")
+        tell(mut s, .Url("a.test?limit=2"))
+        tell(mut s, .Send)
+        s.arrived(sample())
+        tell(mut s, .Name("Products"))
+        tell(mut s, .Save)
+        tell(mut s, .Tab(.Query))
+        assert !s.previous_reply()
+        tell(mut s, .Flip { live: true, i: 0 })
+        tell(mut s, .Autosave)
+        assert s.previous_reply() && !s.dirty && !s.reply.text.is_empty()
+        tell(mut s, .Send)
+        tell(mut s, .Cancel)
+        assert s.previous_reply()
+        tell(mut s, .Send)
+        tell(mut s, .Url("a.test?limit=3"))
+        s.arrived(sample())
+        assert s.previous_reply()
+        tell(mut s, .Send)
+        s.arrived(sample())
+        assert !s.previous_reply()
+        tell(mut s, .Act { which: .Body, act: .Insert { text: "hi" }, pane: transfuse.Pane {} })
+        assert s.previous_reply()
+        tell(mut s, .New)
+        assert !s.previous_reply()
+    }
+}
+
 test "changes are kept when another request is opened" {
     provide { std.sys.MemFs } {
         transfuse.save("/box", "b", transfuse.Request { url: "b.test" })?
