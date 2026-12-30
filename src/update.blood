@@ -1,0 +1,50 @@
+/// Looks for a new version once a day. The server counts how many apps ask, and that is all it learns:
+/// no name, no number for this computer, and nothing about the requests. See updates/worker.js.
+namespace transfuse
+
+pub const VERSION: str = "0.10.0"
+pub const UPDATE_URL: str = "https://transfuseapp.com/latest"
+pub const RELEASES: str = "https://github.com/s-kris/transfuse/releases/latest"
+/// `off`, `seen` once the app has told the user about the check, or the day of the last check.
+priv const LOOKED: str = ".updates"
+
+pub fn look_state(folder: str) -> str needs { std.sys.Fs } {
+    let read: Option<str> = try std.sys.Fs.read_text(std.path.join(folder, LOOKED))
+    (read ?? "").trim().clone()
+}
+
+pub fn keep_look(folder: str, state: str) needs { std.sys.Fs } {
+    let _ = try replace_file(std.path.join(folder, LOOKED), "$state\n")
+}
+
+/// What to ask on a day, or nothing. The app says itself whether it is its first check of the week and of
+/// the four weeks, so the server can count apps without having to know them apart.
+pub fn look_query(state: str, today: i64) -> Option<str> {
+    if state == "off" || state.is_empty() { return .None }
+    let read: Option<i64> = try std.num.parse_i64(state)
+    let last = read ?? -1
+    if last == today { return .None }
+    // Day 0 was a Thursday, and weeks start on Monday.
+    let first = if last < 0 || (last + 3) / 28 != (today + 3) / 28 { "month" } else if (last + 3) / 7 != (today + 3) / 7 { "week" } else { "day" }
+    let system = match std.os.target() { .MacOs => "mac", .Windows => "windows", _ => "linux" }
+    .Some("?version=$VERSION&system=$system&first=$first")
+}
+
+/// The version in the reply, if it is newer than this one. Anything else is ignored.
+pub fn newer(reply: str) -> Option<str> {
+    let text = reply.trim()
+    let (Some(new), Some(own)) = (version_parts(text), version_parts(VERSION)) else { return .None }
+    for i in 0..3 { if new[i] != own[i] { return if new[i] > own[i] { .Some(text.clone()) } else { .None } } }
+    .None
+}
+
+priv fn version_parts(text: str) -> Option<Vec<u64>> {
+    if text.len() > 20 { return .None }
+    let out: Vec<u64> = []
+    for part in text.split(".") {
+        let n: Option<u64> = try std.num.parse_u64(part)
+        let .Some(n) = n else { return .None }
+        out.push(n)
+    }
+    if out.len() == 3 { .Some(out) } else { .None }
+}

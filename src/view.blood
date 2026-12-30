@@ -143,6 +143,26 @@ priv fn side(s: App, mut v: ui.View<Msg>) {
             let hint = v.style(ui.Style { color: .Some(rgb(QUIET)), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
             v.text("hint", "Requests you send are kept here, as files in ~/Transfuse.", hint)
         }
+        updates(s, mut v)
+    }
+}
+
+/// The look for a new version: what it is, whether it is on, and what it found.
+priv fn updates(s: App, mut v: ui.View<Msg>) {
+    let quiet = v.style(ui.Style { color: .Some(rgb(QUIET)), font: ui.Font.sized(11.5, ui.FACE_REGULAR) })
+    if s.explain {
+        v.text("why", "Once a day, Transfuse asks transfuseapp.com if there is a new version. We count these checks to see how many people use it. They say which version and system you have, and nothing about you or your requests.", quiet)
+        v.row("agree", ui.Box { gap: 8.0 }) { mut v =>
+            ui.kit.button(mut v, "yes", "OK", ui.kit.ButtonStyle { size: .Sm }, .Dark, .Updates(true))
+            ui.kit.button(mut v, "no", "Turn off", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, .Dark, .Updates(false))
+        }
+        return
+    }
+    v.row("version", ui.Box { h: .Fixed(24.0), gap: 6.0, align: .Center }) { mut v =>
+        if !s.newer.is_empty() { ui.kit.button(mut v, "get", "Get ${s.newer}", ui.kit.ButtonStyle { kind: .Primary, size: .Sm }, .Dark, .GetNew) }
+        else { v.text_box("own", transfuse.VERSION, .Fill, .Fixed(15.0), quiet) }
+        let off = s.looked == "off"
+        ui.kit.button(mut v, "updates", if off { "Updates: off" } else { "Updates: on" }, ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, .Dark, .Updates(off))
     }
 }
 

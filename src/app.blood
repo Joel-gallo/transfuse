@@ -45,6 +45,10 @@ pub enum Msg {
     Run(str)
     StartRun
     CloseRun
+    /// Turns the daily look for a new version on or off.
+    Updates(bool)
+    /// Opens the page of the new version.
+    GetNew
     Url(str)
     Tab(Which)
     Act { which: Which, act: transfuse.Act, pane: transfuse.Pane }
@@ -124,6 +128,14 @@ pub struct App {
     kept_type: str = ""
     /// The reply pane shows what an import did.
     imported: bool = false
+    /// The look for a new version: what is known of the last one, whether to explain it, when to try
+    /// again, and the new version.
+    looked: str = ""
+    explain: bool = false
+    look_ms: u64 = 0
+    newer: str = ""
+    get_new: bool = false
+    update_url: str = transfuse.UPDATE_URL
 }
 
 pub fn App.start(folder: str) -> App needs { std.sys.Fs } {
@@ -135,6 +147,10 @@ pub fn App.start(folder: str) -> App needs { std.sys.Fs } {
     s.envs = transfuse.envs_in(folder)
     s.env = transfuse.chosen_env(folder)
     s.show_vars()
+    s.looked = transfuse.look_state(folder)
+    s.explain = s.looked.is_empty() || s.looked == "seen"
+    // The first time, it only explains. It doesn't look before the user has had a chance to say no.
+    if s.looked.is_empty() { transfuse.keep_look(folder, "seen") }
     s
 }
 
@@ -377,6 +393,14 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
     if !(msg is .Autosave || msg is .Start) { s.menu = .None }
     match move msg {
         .Start => cmds.focus(url_id())
+        .Updates(on) => {
+            s.looked = if on { "seen" } else { "off" }
+            s.explain = false
+            s.look_ms = 0
+            s.newer = ""
+            transfuse.keep_look(s.folder, s.looked)
+        }
+        .GetNew => s.get_new = true
         .New => { if s.leave() { s.fresh("", mut cmds) } }
         .NewIn(dir) => { if s.leave() { s.fresh("$dir/", mut cmds) } }
         .Fold(dir) => {
@@ -798,6 +822,33 @@ fn exchange(mut s: App, mut wire: Option<transfuse.Wire>, mut sign: Option<trans
     }
 }
 
+/// How long to wait before trying again. The day of the last check says whether there is anything to do.
+priv const LOOK_AGAIN_MS: u64 = 3_600_000
+
+/// Looks for a new version, at most once a day. Says whether there is one to show.
+fn look(mut s: App, mut asked: Option<transfuse.Wire>) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    if s.get_new { s.get_new = false; let _ = transfuse.open_page(transfuse.RELEASES) }
+    let today = transfuse.now_s() / 86_400
+    if std.mem.replace(mut asked, .None) is .Some(w) {
+        if s.looked == "off" { transfuse.Wire.drop(move w); return false }
+        if !w.pump() { keep(mut asked, move w); return false }
+        let got = transfuse.Wire.finish(move w)
+        if got.status != 200 { return false }
+        s.looked = "$today"
+        transfuse.keep_look(s.folder, s.looked)
+        s.newer = transfuse.newer(std.text.from_utf8_lossy(got.body)) ?? ""
+        return !s.newer.is_empty()
+    }
+    let now = transfuse.now_ms()
+    if s.looked.is_empty() || now < s.look_ms { return false }
+    s.look_ms = now + LOOK_AGAIN_MS
+    if transfuse.look_query(s.looked, today) is .Some(query) {
+        let sent: Option<transfuse.Wire> = try transfuse.Wire.start(transfuse.Request { url: "${s.update_url}$query" })
+        if move sent is .Some(w) { keep(mut asked, move w) }
+    }
+    false
+}
+
 pub fn main() -> u8 {
     provide { std.sys.Host, ui.WindowHost } {
         if std.sys.Env.arg(0) == .Some("mcp") {
@@ -818,13 +869,15 @@ pub fn main() -> u8 {
         defer if move wire is .Some(w) { transfuse.Wire.drop(move w) }
         let sign: Option<transfuse.SignIn> = .None
         defer if move sign is .Some(i) { transfuse.SignIn.drop(move i) }
+        let asked: Option<transfuse.Wire> = .None
+        defer if move asked is .Some(w) { transfuse.Wire.drop(move w) }
         let picker: Option<transfuse.Picker> = .None
         defer if move picker is .Some(p) { transfuse.Picker.drop(move p) }
         let first = true
         let running = true
         while running {
             let host = r.window_handle(ui.app.MAIN)
-            r.set_idle_wait_ms(if wire is .Some(_) || s.run.on { LOOK_MS } else if sign is .Some(_) { 20 } else if picker is .Some(_) { 50 } else { ui.app.DEFAULT_IDLE_WAIT_MS })
+            r.set_idle_wait_ms(if wire is .Some(_) || s.run.on { LOOK_MS } else if sign is .Some(_) { 20 } else if picker is .Some(_) || asked is .Some(_) { 50 } else { ui.app.DEFAULT_IDLE_WAIT_MS })
             running = r.next(
                 mut s,
                 { _s, mut sh =>
@@ -852,6 +905,7 @@ pub fn main() -> u8 {
             first = false
             if choose(mut s, mut picker) { r.invalidate(ui.app.MAIN) }
             if exchange(mut s, mut wire, mut sign) { r.invalidate(ui.app.MAIN) }
+            if look(mut s, mut asked) { r.invalidate(ui.app.MAIN) }
         }
     }
     0

@@ -120,7 +120,7 @@ If a service needs more settings, add them to the line in Headers, such as `audi
 
 ## Size and memory
 
-Postman 12.42.3 and Transfuse, on the same machine for each system. The sizes are from Transfuse 0.9.1 and the memory is from 0.1.0, on 29 and 30 December 2026.
+Postman 12.42.3 and Transfuse, on the same machine for each system. The sizes are from Transfuse 0.10.0 and the memory is from 0.1.0, on 29 and 30 December 2026.
 
 | | Transfuse | Postman |
 |---|---|---|
@@ -207,9 +207,20 @@ For other tools, add this to their MCP settings. On Windows and Linux, use the p
 - **OAuth 2.0:** the AI tool can send a saved request that you have signed in to. If it needs your browser, it is told to ask you. It can't add an OAuth 2.0 sign-in itself.
 - Requests that an AI tool saves show up in the window the next time you open the app. It never replaces a saved request.
 
+## Updates
+
+Once a day, the app asks `transfuseapp.com` if there is a new version. If there is, a button at the bottom of the list opens its download page. Nothing is installed by itself.
+
+- **What it sends:** the version of the app, the system (`mac`, `windows` or `linux`), and whether this is its first check of the day, the week or the last four weeks. There is no number or name that stands for you or your computer.
+- **What we keep:** how many checks came in each day. That tells us how many people use Transfuse. We don't store your internet address.
+- **Turning it off:** click "Updates: on" at the bottom of the list. The app explains the check the first time it opens, and doesn't check before you have had a chance to turn it off.
+- **AI tools:** the MCP server never checks.
+
+The code of both sides is in [src/update.blood](src/update.blood) and [updates/worker.js](updates/worker.js).
+
 ## Good to know
 
-- **No tracking.** The app goes online only for requests that you or your AI tools send, and for the sign-ins you set up. It doesn't count or report what you do.
+- **No tracking.** The app goes online only for requests that you or your AI tools send, for the sign-ins you set up, and for a daily [update check](#updates) that you can turn off. It doesn't report what you do.
 - Files in `~/Transfuse` are plain text. A token in a header or an environment is stored as you typed it.
 - An address without `http://` or `https://` uses `https`, or `http` for this Mac.
 - A body without a `Content-Type` header is sent as JSON if it starts with `{` or `[`, and as plain text otherwise.

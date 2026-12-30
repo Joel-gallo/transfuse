@@ -1,0 +1,14 @@
+name = "transfuse-updates"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = false
+# The star lets the ?version=... part through.
+routes = [{ pattern = "transfuseapp.com/latest*", zone_name = "transfuseapp.com" }]
+
+[observability]
+enabled = false
+
+[[d1_databases]]
+binding = "DB"
+database_name = "transfuse-updates"
+database_id = "00f3ae54-4fd8-4f05-a7c7-c687385932a8"
