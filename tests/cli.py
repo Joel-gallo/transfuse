@@ -7,6 +7,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 home = tempfile.mkdtemp()
@@ -106,6 +107,8 @@ silent = [socket.create_connection(("127.0.0.1", 4123)) for _ in range(5)]
 status, body, r = ask("GET", "/users?x=1", headers={"Origin": "http://localhost:3000"})
 assert (status, body) == (200, '[1, "é"]'.encode()) and r.getheader("Content-Type") == "application/json" and r.getheader("Access-Control-Allow-Origin") == "http://localhost:3000"
 assert p.stdout.readline().decode().split() == ["200", "GET", "/users?x=1", "Mock/List"]
+# The server waits when nobody reads its lines, and a pipe on Windows holds only a few of them.
+threading.Thread(target=p.stdout.read, daemon=True).start()
 assert ask("GET", "/users", headers={"Origin": "https://evil.test"})[2].getheader("Access-Control-Allow-Origin") is None
 assert ask("GET", "/users", headers={"Host": "evil.test"})[0] == 403
 assert len(ask("GET", "/big")[1]) == 3_000_000
