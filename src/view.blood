@@ -50,6 +50,7 @@ priv fn method_ink(m: str) -> u32 {
         "PUT" => 0x6ea8fe
         "PATCH" => 0xc39bf5
         "DELETE" => 0xf2707a
+        "WS" => 0x5fd0c5
         _ => 0x9a9794
     }
 }
@@ -83,7 +84,7 @@ fn draw(s: App, mut v: ui.View<Msg>) {
                     v.row("bar", bar_box(mut v)) { mut v =>
                         tab(mut v, "query", "Query", .Query, s.ask)
                         tab(mut v, "headers", "Headers", .Headers, s.ask)
-                        tab(mut v, "body", "Body", .Body, s.ask)
+                        tab(mut v, "body", if s.on_socket() { "Message" } else { "Body" }, .Body, s.ask)
                         tab(mut v, "auth", "Auth", .Auth, s.ask)
                         tab(mut v, "vars", "Variables", .Vars, s.ask)
                     }
@@ -93,7 +94,7 @@ fn draw(s: App, mut v: ui.View<Msg>) {
                 v.rect("edge", ui.Box { w: .Fixed(1.0), h: .Fill, style: line })
                 v.col("answer", ui.Box { w: .Fixed(main_w - half - 1.0), h: .Fill }) { mut v =>
                     v.row("bar", bar_box(mut v)) { mut v =>
-                        tab(mut v, "reply", "Reply", .Reply, s.answer)
+                        tab(mut v, "reply", if s.on_socket() { "Messages" } else { "Reply" }, .Reply, s.answer)
                         tab(mut v, "head", "Headers", .ReplyHead, s.answer)
                         v.space()
                         outcome(s, mut v)
@@ -201,7 +202,7 @@ priv fn line_row(s: App, mut v: ui.View<Msg>, i: u64, l: Line) {
     v.row_ix(i, ui.Box { h: .Fixed(28.0), gap: if l.at is .None { 4.0 } else { 8.0 }, align: .Center, style: st }) { mut v =>
         if l.at is .Some(at) {
             v.on_click(.Open(at))
-            let method = s.saved[at].request.method
+            let method = if transfuse.is_socket(s.saved[at].request.url) { "WS" } else { s.saved[at].request.method.clone() }
             let tag = v.style(ui.Style { color: .Some(rgb(method_ink(method))), font: ui.Font.sized(10.0, ui.FACE_MONO) })
             v.text_box("method", if method.len() > 5 { method[0..3].clone() } else { method.clone() }, .Fixed(34.0), .Hug, tag)
             v.text_box("name", l.name, .Fill, .Fixed(17.0), label)
@@ -232,14 +233,19 @@ priv fn top(s: App, mut v: ui.View<Msg>) {
                 v.text("trouble", s.trouble, bad)
             }
             let look = ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }
-            if !s.url.trim().is_empty() { ui.kit.button(mut v, "curl", "Copy as curl", look, .Dark, .CopyCurl) }
+            if !s.url.trim().is_empty() && !s.on_socket() { ui.kit.button(mut v, "curl", "Copy as curl", look, .Dark, .CopyCurl) }
             if s.open is .Some(_) {
                 ui.kit.button(mut v, "delete", if s.sure { "Click again to delete" } else { "Delete" }, look, .Dark, .Delete)
             }
             v.col("pick", ui.Box { w: .Fixed(160.0), h: .Hug }) { mut v => picker(s, mut v, "env", .Env, 28.0) }
         }
         v.row("ask", ui.Box { h: .Fixed(36.0), gap: 8.0, align: .Center }) { mut v =>
-            v.col("pick", ui.Box { w: .Fixed(112.0), h: .Hug }) { mut v => picker(s, mut v, "method", .Method, 34.0) }
+            v.col("pick", ui.Box { w: .Fixed(112.0), h: .Hug }) { mut v =>
+                if s.on_socket() {
+                    let look = v.style(ui.Style { color: .Some(rgb(method_ink("WS"))), font: ui.Font.sized(12.5, ui.FACE_REGULAR), pad: ui.Insets.xy(10.0, 8.0) })
+                    v.text_box("socket", "WebSocket", .Fill, .Fixed(34.0), look)
+                } else { picker(s, mut v, "method", .Method, 34.0) }
+            }
             let field = v.style(ui.Style {
                 font: ui.Font.sized(13.0, ui.FACE_MONO), bg: .Some(rgb(PANEL))
                 color: .Some(rgb(if s.url.is_empty() { FAINT } else { INK })), caret_ink: .Some(rgb(INK))
@@ -247,8 +253,12 @@ priv fn top(s: App, mut v: ui.View<Msg>) {
             })
             v.field("url", "api.example.com/users, or paste a curl command", s.url, ui.FieldSpec { style: field }, { move t => Msg.Url(move t) })
             v.on_key(.Enter, ui.Mods {}, .Send)
-            v.col("go", ui.Box { w: .Fixed(84.0) }) { mut v =>
-                if s.sending {
+            v.col("go", ui.Box { w: .Fixed(if s.on_socket() { 100.0 } else { 84.0 }) }) { mut v =>
+                if s.talk.line is .Open || s.talk.line is .Closing {
+                    ui.kit.button(mut v, "hang", "Disconnect", ui.kit.ButtonStyle { fill: true }, .Dark, .HangUp)
+                } else if s.on_socket() && !s.sending && s.talk.line is .Off {
+                    ui.kit.button(mut v, "send", "Connect", ui.kit.ButtonStyle { kind: .Primary, fill: true }, .Dark, .Send)
+                } else if s.sending || s.talk.line is .Opening {
                     ui.kit.button(mut v, "cancel", "Cancel", ui.kit.ButtonStyle { fill: true }, .Dark, .Cancel)
                 } else {
                     ui.kit.button(mut v, "send", "Send", ui.kit.ButtonStyle { kind: .Primary, fill: true }, .Dark, .Send)
@@ -314,6 +324,13 @@ priv fn tab(mut v: ui.View<Msg>, key: str, label: str, which: Which, now: Which)
 
 priv fn outcome(s: App, mut v: ui.View<Msg>) {
     if s.sending || !s.run.dir.is_empty() { return }
+    if s.reply.lang == "log" {
+        let (text, ink): (str, u32) = match s.talk.line { .Open => ("Connected", 0x6fcf97), .Opening => ("Connecting...", 0xf2b84b), _ => ("Closed", 0x8a8784) }
+        v.text("status", text, v.style(ui.Style { color: .Some(rgb(ink)), font: ui.Font.sized(12.5, ui.FACE_SEMIBOLD) }))
+        v.text("facts", "${s.talk.sent} sent   ${s.talk.came} received", v.style(ui.Style { color: .Some(rgb(QUIET)), font: ui.Font.sized(12.0, ui.FACE_REGULAR) }))
+        ui.kit.button(mut v, "copy", "Copy", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, .Dark, .CopyReply)
+        return
+    }
     let .Some(r) = s.result else { return }
     if r.status == 0 { return }
     let ink = if r.status < 300 { 0x6fcf97 } else if r.status < 400 { 0x6ea8fe } else if r.status < 500 { 0xf2b84b } else { 0xf2707a }
@@ -332,11 +349,11 @@ priv fn answer(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
         return
     }
     if s.imported {
-        pane(mut v, "code", s.reply, .Reply, w, h, s.code_face)
+        pane(mut v, "code", s.code(s.answer), s.answer, w, h, s.code_face)
         return
     }
     let .Some(r) = s.result else {
-        v.text("none", "Press ${if transfuse.MAC { "Return in the address or Command-Return" } else { "Enter in the address or Ctrl-Enter" }} anywhere to send.", v.style(quiet))
+        v.text("none", "Press ${if transfuse.MAC { "Return in the address or Command-Return" } else { "Enter in the address or Ctrl-Enter" }} anywhere to ${if s.on_socket() { "connect" } else { "send" }}.", v.style(quiet))
         return
     }
     if r.status == 0 {
@@ -417,6 +434,15 @@ priv fn auth(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
 /// The Body tab: what kind of body it is, and then its text, its rows or its file.
 priv fn body(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
     v.col("body", ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
+        if s.on_socket() {
+            v.row("say", ui.Box { h: .Fixed(BAR_H), gap: 8.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(10.0, 6.0) }) }) { mut v =>
+                let hint = if s.talk.line is .Open { "${if transfuse.MAC { "Command-Return" } else { "Ctrl-Enter" }} sends it" } else { "Connect first, then send it" }
+                v.text_box("hint", hint, .Fill, .Fixed(17.0), v.style(ui.Style { color: .Some(rgb(QUIET)), font: ui.Font.sized(12.0, ui.FACE_REGULAR) }))
+                if s.talk.line is .Open { ui.kit.button(mut v, "send", "Send message", ui.kit.ButtonStyle { kind: .Primary, size: .Sm }, .Dark, .Send) }
+            }
+            pane(mut v, "code", s.body, .Body, w, h - BAR_H, s.code_face)
+            return
+        }
         v.col("kind", ui.Box { h: .Fixed(BAR_H), style: v.style(ui.Style { pad: ui.Insets.xy(10.0, 6.0) }) }) { mut v => picker(s, mut v, "which", .Shape, 28.0) }
         let rest = h - BAR_H
         if s.table() is .Some(t) { table(s, mut v, t, w, rest); return }
@@ -500,7 +526,8 @@ priv fn pane(mut v: ui.View<Msg>, key: str, c: transfuse.Code, which: Which, w: 
     if cw <= 0.0 { cw = 7.5 }
     let size = transfuse.Pane { w, h, cw }
     let count = c.starts.len()
-    let top = c.top - transfuse.PAD
+    let scroll = c.top_in(size)
+    let top = scroll - transfuse.PAD
     let first = std.num.min(std.num.max(top / transfuse.LINE_H, 0.0).to_u64(), count - 1)
     let end = std.num.min(first + (h / transfuse.LINE_H).to_u64() + 2, count)
     let skip = (c.left / cw).to_u64()
@@ -515,7 +542,7 @@ priv fn pane(mut v: ui.View<Msg>, key: str, c: transfuse.Code, which: Which, w: 
             for i in first..end { row(mut v, c, i, skip, fit, cw, mono, mut spans) }
         }
     }
-    v.on_input({ move e => input(move e, which, size, c.top, skip, c.pressed) })
+    v.on_input({ move e => input(move e, which, size, scroll, skip, c.pressed) })
 }
 
 /// Where a column starts in a pane that is scrolled by `skip` columns.

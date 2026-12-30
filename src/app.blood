@@ -54,6 +54,7 @@ pub enum Msg {
     Act { which: Which, act: transfuse.Act, pane: transfuse.Pane }
     Send
     Cancel
+    HangUp
     CopyReply
     Save
     Autosave
@@ -69,6 +70,21 @@ pub struct Step { name: str, method: str, status: i64 = 0, micros: i64 = 0, erro
 
 /// Every request in a folder, sent one after another. `at` is the next one. Without a folder there is no run.
 pub struct Run { dir: str = "", steps: Vec<Step> = [], at: u64 = 0, on: bool = false }
+
+/// How far the open WebSocket is.
+@derive(Copy, Eq)
+pub enum Phase { Off, Opening, Open, Closing }
+
+/// A WebSocket and what the user wants of it. `main` takes `dial` and `say` from here.
+pub struct Talk {
+    line: Phase = .Off
+    dial: Option<transfuse.Request> = .None
+    say: Vec<str> = []
+    sent: u64 = 0
+    came: u64 = 0
+    /// When something last happened.
+    last_ms: u64 = 0
+}
 
 pub struct App {
     /// The font of the headers, the body and the reply.
@@ -126,7 +142,8 @@ pub struct App {
     /// The text and its type from before the body became a form or a file.
     kept: str = ""
     kept_type: str = ""
-    /// The reply pane shows what an import did.
+    talk: Talk = Talk {}
+    /// The reply pane shows a text that isn't a reply: what an import did, or the messages of a WebSocket.
     imported: bool = false
     /// The look for a new version: what is known of the last one, whether to explain it, when to try
     /// again, and the new version.
@@ -154,9 +171,12 @@ pub fn App.start(folder: str) -> App needs { std.sys.Fs } {
     s
 }
 
+/// Whether the open request is a WebSocket.
+pub fn App.on_socket(s: App) -> bool { transfuse.is_socket(s.url) || !(s.talk.line is .Off) }
+
 pub fn App.request(s: App) -> transfuse.Request {
     transfuse.Request {
-        method: transfuse.METHODS[s.method].clone()
+        method: if s.on_socket() { "GET" } else { transfuse.METHODS[s.method].clone() }
         url: s.url.clone()
         headers: s.headers.text.clone()
         body: s.body.text.clone()
@@ -340,6 +360,9 @@ priv fn App.stop(mut s: App) {
     s.sending = false
     s.outbox = .None
     s.browsing = false
+    if s.talk.line is .Opening { s.clear_reply() }
+    s.talk.line = .Off
+    s.talk.dial = .None
 }
 
 /// Writes the sign-in into the headers.
@@ -351,7 +374,7 @@ priv fn App.sign(mut s: App, kind: transfuse.Kind, pairs: Vec<transfuse.Pair>, m
 /// The table that is on show.
 pub fn App.table(s: App) -> Option<transfuse.Table> {
     if s.ask is .Query { return .Some(.Query) }
-    if !(s.ask is .Body) { return .None }
+    if !(s.ask is .Body) || s.on_socket() { return .None }
     match s.request().shape() { .Form => .Some(.Form), .Parts => .Some(.Parts), _ => .None }
 }
 
@@ -536,7 +559,14 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
         .Act { which, act, pane } => s.act(which, act, pane, mut cmds)
         .Send => {
             let r = s.request()
-            if r.address().is_empty() { return }
+            if s.talk.line is .Open {
+                if r.body.is_empty() { s.ask = .Body; return }
+                let _ = s.store()
+                let full = transfuse.filled(s.folder, if s.open is .Some(i) { s.saved[i].name } else { s.name }, s.env, r).0
+                s.talk.say.push(full.body.clone())
+                return
+            }
+            if r.address().is_empty() || !(s.talk.line is .Off) { return }
             s.stop()
             s.run = Run {}
             if s.open is .None { s.dirty = true }
@@ -554,7 +584,9 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
             s.held = .Some(full.clone())
             s.outbox = .Some(move full)
         }
-        .Cancel => if listed is .None { s.stop() }
+        // Escape is easy to press, so it leaves an open WebSocket alone.
+        .Cancel => if listed is .None && !(s.talk.line is .Open) { s.stop() }
+        .HangUp => if s.talk.line is .Open { s.talk.line = .Closing }
         .CopyReply => s.copied = .Some(s.code(s.answer).text.clone())
         .Save => { s.dirty = true; let _ = s.store() }
         .Autosave => {
@@ -641,6 +673,81 @@ priv fn change(mut c: transfuse.Code, act: transfuse.Act, pane: transfuse.Pane) 
     if act is .Key { key: .Char { ch: 'x' }, mods } && mods.cmd { c.cut() } else { c.act(act, pane) }
     c.revision != before
 }
+
+/// How much text the messages of a WebSocket can take up in the window, and one of them.
+priv const LOG_MAX: u64 = 4_000_000
+priv const SHOWN_MAX: u64 = 100_000
+
+/// Adds a line to the messages, with the time in front. `text` starts with its mark.
+priv fn App.log(mut s: App, text: str) needs { std.sys.Clock } {
+    let cut = text.len() > SHOWN_MAX
+    let shown = if cut { "${text[0..std.text.floor_char_boundary(text, SHOWN_MAX)]}\n(cut off, ${transfuse.size_text(text.len() - 2)} in all)" } else { text.clone() }
+    s.reply.add_line("${transfuse.clock()} ${shown.replace("\r\n", "\n").trim_end()}", LOG_MAX)
+}
+
+/// Shows what came from a WebSocket.
+pub fn App.heard(mut s: App, move news: transfuse.News) needs { std.sys.Clock } {
+    match move news {
+        .Opened(head) => {
+            s.talk.line = .Open
+            s.ask = .Body
+            s.reply_head = transfuse.Code.of(head.replace("\r\n", "\n").trim(), "headers", false)
+            s.log("  Connected")
+        }
+        .Text(text) => { s.talk.came += 1; s.log("< $text") }
+        .Binary(bytes) => {
+            s.talk.came += 1
+            let some = ""
+            for i in 0..std.num.min(bytes.len(), 32) { some.push(" "); some.push(hex(bytes[i])) }
+            s.log("< ${transfuse.size_text(bytes.len())} of data:$some${if bytes.len() > 32 { " ..." } else { "" }}")
+        }
+        .Closed(why) => {
+            if s.talk.line is .Opening { s.talk.line = .Off; s.arrived(transfuse.Reply { error: why }); return }
+            s.talk.line = .Off
+            s.log("  $why")
+        }
+    }
+}
+
+priv fn hex(b: u8) -> str {
+    let digits = "0123456789abcdef"
+    let (a, z) = (b.to_u64() / 16, b.to_u64() % 16)
+    "${digits[a..a + 1]}${digits[z..z + 1]}"
+}
+
+/// Keeps the open WebSocket going. Says whether there is something new to show.
+fn converse(mut s: App, mut socket: Option<transfuse.Socket>) -> bool needs { std.sys.Process, std.sys.Random, std.sys.Clock } {
+    if std.mem.replace(mut s.talk.dial, .None) is .Some(r) {
+        if std.mem.replace(mut socket, .None) is .Some(old) { transfuse.Socket.drop(move old) }
+        s.clear_reply()
+        s.answer = .Reply
+        s.talk = Talk { line: .Opening, last_ms: transfuse.now_ms() }
+        match transfuse.Socket.open(r) {
+            .Ok(new) => {
+                if std.mem.replace(mut socket, .Some(move new)) is .Some(old) { transfuse.Socket.drop(move old) }
+                s.imported = true
+                s.reply = transfuse.Code { lang: "log", editable: false, follow: true }
+            }
+            .Err(why) => s.heard(.Closed(why))
+        }
+        return true
+    }
+    let .Some(w) = std.mem.replace(mut socket, .None) else { return false }
+    if s.talk.line is .Off { w.close(); transfuse.Socket.drop(move w); return false }
+    if s.talk.line is .Closing && w.until_ms == 0 { w.close() }
+    let said = std.mem.replace(mut s.talk.say, [])
+    for text in said { w.say(text); s.talk.sent += 1; s.log("> $text") }
+    let news: Vec<transfuse.News> = []
+    let over = w.pump(mut news)
+    let new = !said.is_empty() || !news.is_empty()
+    if new { s.talk.last_ms = transfuse.now_ms() }
+    for n in move news { s.heard(move n) }
+    if over { transfuse.Socket.drop(move w) } else if std.mem.replace(mut socket, .Some(move w)) is .Some(old) { transfuse.Socket.drop(move old) }
+    new
+}
+
+/// How long to wait before looking for more from a WebSocket. A quiet one can stay open all day.
+fn talk_wait(s: App) -> u64 needs { std.sys.Clock } { if transfuse.now_ms() < s.talk.last_ms + 1000 { LOOK_MS } else { 30 } }
 
 /// Imports what Postman or Bruno saved.
 pub fn App.import_file(mut s: App, path: str) needs { std.sys.Fs } {
@@ -811,6 +918,11 @@ fn exchange(mut s: App, mut wire: Option<transfuse.Wire>, mut sign: Option<trans
         if std.mem.replace(mut sign, .Some(transfuse.SignIn.open(want, true))) is .Some(old) { transfuse.SignIn.drop(move old) }
         return false
     }
+    if transfuse.is_socket(r.url) {
+        s.sending = false
+        if s.run.on { s.sending = true; s.arrived(transfuse.Reply { error: "A WebSocket can't be part of a run" }) } else { s.talk.dial = .Some(r) }
+        return true
+    }
     // Curl reads settings of up to 10 MB.
     if r.body.len() > 9_000_000 {
         s.arrived(transfuse.Reply { error: "The body is too large. It can be up to 9 MB." })
@@ -869,6 +981,8 @@ pub fn main() -> u8 {
         defer if move wire is .Some(w) { transfuse.Wire.drop(move w) }
         let sign: Option<transfuse.SignIn> = .None
         defer if move sign is .Some(i) { transfuse.SignIn.drop(move i) }
+        let socket: Option<transfuse.Socket> = .None
+        defer if move socket is .Some(w) { transfuse.Socket.drop(move w) }
         let asked: Option<transfuse.Wire> = .None
         defer if move asked is .Some(w) { transfuse.Wire.drop(move w) }
         let picker: Option<transfuse.Picker> = .None
@@ -877,7 +991,7 @@ pub fn main() -> u8 {
         let running = true
         while running {
             let host = r.window_handle(ui.app.MAIN)
-            r.set_idle_wait_ms(if wire is .Some(_) || s.run.on { LOOK_MS } else if sign is .Some(_) { 20 } else if picker is .Some(_) || asked is .Some(_) { 50 } else { ui.app.DEFAULT_IDLE_WAIT_MS })
+            r.set_idle_wait_ms(if wire is .Some(_) || s.run.on { LOOK_MS } else if socket is .Some(_) { talk_wait(s) } else if sign is .Some(_) { 20 } else if picker is .Some(_) || asked is .Some(_) { 50 } else { ui.app.DEFAULT_IDLE_WAIT_MS })
             running = r.next(
                 mut s,
                 { _s, mut sh =>
@@ -905,6 +1019,7 @@ pub fn main() -> u8 {
             first = false
             if choose(mut s, mut picker) { r.invalidate(ui.app.MAIN) }
             if exchange(mut s, mut wire, mut sign) { r.invalidate(ui.app.MAIN) }
+            if converse(mut s, mut socket) { r.invalidate(ui.app.MAIN) }
             if look(mut s, mut asked) { r.invalidate(ui.app.MAIN) }
         }
     }

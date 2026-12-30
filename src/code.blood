@@ -29,6 +29,8 @@ pub struct Code {
     left: f32 = 0.0
     focused: bool = false
     pressed: bool = false
+    /// Stays at the end while text is added.
+    follow: bool = false
     typing: Typing = .None
     /// Goes up with every change to the text.
     revision: u64 = 0
@@ -91,6 +93,36 @@ priv fn Code.index(mut c: Code) {
         c.cols = std.num.max(c.cols, if c.ascii { b - a } else { text_cols(c.text[a..b]) })
     }
 }
+
+/// Adds a line at the end. Over `most` bytes, the older half goes.
+pub fn Code.add_line(mut c: Code, line: str, most: u64) {
+    if c.text.len() + line.len() > most {
+        let cut = std.text.floor_char_boundary(c.text, c.text.len() / 2)
+        cut = std.num.min((c.text.find_from("\n", cut) ?? c.text.len()) + 1, c.text.len())
+        c.top = std.num.max(c.top - c.row_of(cut).to_f32() * LINE_H, 0.0)
+        c.caret = std.num.max(c.caret, cut) - cut
+        c.anchor = std.num.max(c.anchor, cut) - cut
+        c.text = c.text[cut..c.text.len()].clone()
+        c.index()
+    }
+    let from_ = c.text.len()
+    if from_ > 0 { c.text.push("\n"); c.starts.push(from_ + 1) }
+    let first = c.starts.len() - 1
+    let at = c.text.len()
+    c.text.push(line)
+    for i in 0..line.len() {
+        let b = line.byte(i)
+        if b == 10 { c.starts.push(at + i + 1) }
+        if b >= 128 || b == 9 { c.ascii = false }
+    }
+    c.revision += 1
+    for row in first..c.starts.len() { let (a, b) = c.line(row); c.cols = std.num.max(c.cols, text_cols(c.text[a..b])) }
+}
+
+/// How far a pane is scrolled down.
+pub fn Code.top_in(c: Code, p: Pane) -> f32 { if c.follow { c.end_in(p) } else { c.top } }
+
+priv fn Code.end_in(c: Code, p: Pane) -> f32 { std.num.max(c.starts.len().to_f32() * LINE_H + PAD * 2.0 - p.h, 0.0) }
 
 /// The start and end of a line, without its line break.
 pub fn Code.line(c: Code, row: u64) -> (u64, u64) {
@@ -250,6 +282,13 @@ priv fn Code.reveal(mut c: Code, p: Pane) {
 
 /// Does what was asked. Copying and pasting are up to the app.
 pub fn Code.act(mut c: Code, a: Act, p: Pane) {
+    c.top = c.top_in(p)
+    c.do_act(a, p)
+    // Scrolling back to the end of a log follows it again.
+    c.follow = c.lang == "log" && c.top >= c.end_in(p)
+}
+
+priv fn Code.do_act(mut c: Code, a: Act, p: Pane) {
     match a {
         .Wheel { dx, dy } => {
             c.top += dy
@@ -352,6 +391,21 @@ pub fn Code.color(c: Code, row: u64, mut out: Vec<syntax.Span>) {
         let colon = std.num.min(c.text[a..b].find(if c.lang == "vars" { "=" } else { ":" }) ?? n, n)
         out.push(syntax.Span { start: 0, end: colon, tone: .Property })
         if colon < n { out.push(syntax.Span { start: colon, end: n, tone: .StringLit }) }
+    } else if c.lang == "log" {
+        // `14:03:59 > text` is a message that was sent, and `<` marks one that came. Other lines are notes.
+        let line = c.text[a..b]
+        let timed = n > 10 && line.byte(2) == 58 && line.byte(5) == 58 && line.byte(8) == 32
+        let mark = if timed { line.byte(9) } else { 0 }
+        if mark != 60 && mark != 62 { out.push(syntax.Span { start: 0, end: n, tone: if timed { .Comment } else { .Plain } }); return }
+        out.push(syntax.Span { start: 0, end: 9, tone: .Comment })
+        out.push(syntax.Span { start: 9, end: 11, tone: if mark == 62 { .Number } else { .StringLit } })
+        let spans: Vec<syntax.Span> = []
+        let rest = line[11..n]
+        if rest.starts_with("{") || rest.starts_with("[") {
+            let lexer = syntax.start("json")
+            syntax.lex_line(mut lexer, rest, mut spans)
+        } else { spans.push(syntax.Span { start: 0, end: n - 11, tone: .Plain }) }
+        for x in spans { out.push(syntax.Span { start: x.start + 11, end: x.end + 11, tone: x.tone }) }
     } else {
         let lexer = syntax.start(c.lang)
         syntax.lex_line(mut lexer, c.text[a..b], mut out)

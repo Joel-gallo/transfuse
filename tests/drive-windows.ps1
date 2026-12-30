@@ -129,6 +129,15 @@ Keys '^v'; Keys '^{ENTER}'; Sent 'POST /pasted'
 Shot curl
 if (!(Expect '"X-A": "yes"' '{\"a\":\n 1}')) { Fail 'pasting a curl command' }
 
+Click 80 28; Click 600 66; Keys 'ws://localhost:8765/live'; Keys '{ENTER}'   # A WebSocket
+Start-Sleep 3
+Click 400 300; Keys 'hello there'; Keys '^{ENTER}'; Sent 'WS 1 hello there'
+Shot socket
+if (!(Expect '  Connected' '> hello there' '< hello there')) { Fail 'using a WebSocket' }
+Click 960 66
+if (!(WaitFor { (curl.exe -s localhost:8765/seen).Contains('WS 8') })) { Fail 'closing a WebSocket' }
+if (!(Expect '  Closed')) { Fail 'showing that a WebSocket is closed' }
+
 Import collection.json import Shop\Teapot.http
 Get-ChildItem $box | ForEach-Object Name
 if (!(Test-Path "$box\Shop\Users\Add.http") -or !(Test-Path "$box\Shop\Teapot.http")) { Fail 'importing' }

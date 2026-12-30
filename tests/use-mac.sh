@@ -37,6 +37,19 @@ type localhost:8765/typed
 key 36 return
 wait .5
 mark $home/typed
+click 79 56
+click 700 66
+type ws://localhost:8765/live
+key 36 return
+wait .8
+click 400 300
+type {"type":"subscribe","channel":"orders"}
+key 36 return cmd
+wait .4
+mark $home/live
+click 1120 66
+wait 1.5
+mark $home/closed
 click 700 66
 type ?changed=1
 key 12 q cmd
@@ -44,7 +57,7 @@ STEPS
 open -g -n --env HOME="$home" --env STEPS="$home/steps" --env DYLD_INSERT_LIBRARIES="$home/inside.dylib" "$app"
 wait_for pgrep -f "$app/Contents/MacOS/transfuse" || fail opening
 pid=$(pgrep -nf "$app/Contents/MacOS/transfuse")
-for name in open sent run typed; do
+for name in open sent run typed live closed; do
     wait_for test -f "$home/$name" || fail "reaching $name"
     # Only the app's own window. It needs the Screen Recording permission, and the test goes on without it.
     screencapture -x -o -l "$(cat "$home/$name")" "$out-$name.png" || true
@@ -53,6 +66,6 @@ done
 closed() { ! kill -0 "$pid"; }
 wait_for closed || fail closing
 echo "$(seen)"
-[ "$(seen)" = '["GET /users", "GET /users", "GET /teapot", "POST /typed"]' ] || fail 'sending, running a folder and picking a method'
+[ "$(seen)" = '["GET /users", "GET /users", "GET /teapot", "POST /typed", "WS 1 {\"type\":\"subscribe\",\"channel\":\"orders\"}", "WS 8 \u0003\u00e8"]' ] || fail 'sending, running a folder, picking a method and using a WebSocket'
 grep -rq 'changed=1' "$box" || fail 'saving on close'
 echo "RESULT everything worked"

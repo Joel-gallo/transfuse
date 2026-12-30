@@ -70,7 +70,7 @@ jobs:
         run: |
           nohup python3 tests/server.py >/dev/null 2>&1 &
           sleep 2
-          TRANSFUSE_LIVE=1 blood test
+          TRANSFUSE_LIVE=1 TRANSFUSE_WSS=1 blood test
       - name: Build
         if: matrix.part == 'app'
         run: |
@@ -139,7 +139,7 @@ jobs:
         run: |
           $s = Start-Process python tests/server.py -PassThru -WindowStyle Hidden
           Start-Sleep 3
-          $env:TRANSFUSE_LIVE = '1'
+          $env:TRANSFUSE_LIVE = '1'; $env:TRANSFUSE_WSS = '1'
           blood test
           if ($LASTEXITCODE) { exit 1 }
           Stop-Process $s

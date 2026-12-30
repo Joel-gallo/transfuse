@@ -2,7 +2,7 @@
 
 Transfuse is built with the works below. Their licenses apply to those parts.
 
-## Blood, its standard library and its ui and syntax packages
+## Blood, its standard library and its ui, syntax and http packages
 
 https://github.com/anomalyco/blood
 

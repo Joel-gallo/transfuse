@@ -2,10 +2,11 @@
 
 ## 2026-12-30
 
-Transfuse 0.9.2 fixes problems on Windows, and 0.10.0 looks for updates.
+Transfuse 0.9.2 fixes problems on Windows, 0.10.0 looks for updates, and 0.11.0 adds WebSockets.
 
 ### Added
 
+- **0.11.0:** WebSockets. An address that starts with `ws://` or `wss://` opens one. Write messages on the left and read the conversation on the right. Headers, variables, tokens, passwords and OAuth 2.0 work. The request is saved as a `.http` file like any other.
 - **0.10.0:** The app looks for a new version once a day, and shows a button when there is one. It sends only its version, your system, and whether it is the first check of the day, the week or four weeks. You can turn it off at the bottom of the list. The app explains this before the first check.
 
 ### Fixed

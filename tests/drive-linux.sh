@@ -112,6 +112,13 @@ click 885 26; wait_for eval 'timeout 5 xclip -o -selection clipboard | grep -q "
 got=$(bash -c "$(timeout 5 xclip -o -selection clipboard) -s")
 echo "$got" | grep -q "it's" && echo "$got" | grep -qF '{\"a\":\n 1}' || fail 'copying a curl command'
 
+click 90 28; click 700 66; say 'ws://localhost:8765/live'; key Return   # A WebSocket
+sleep 1.5; click 400 300; say '{"n": 1}'; key ctrl+Return; sent 'WS 1 {\"n\": 1}'
+shot socket
+expect '  Connected' '> {"n": 1}' '< {"n": 1}' || fail 'using a WebSocket'
+click 1120 66; wait_for eval 'curl -s localhost:8765/seen | grep -q "WS 8"' || fail 'closing a WebSocket'
+expect '  Closed' || fail 'showing that a WebSocket is closed'
+
 pick "$here/collection.json" import Shop/Teapot.http
 ls -1 "$box"
 [ -f "$box/Shop/Users/Add.http" ] && [ -f "$box/Shop/Teapot.http" ] || fail 'importing'

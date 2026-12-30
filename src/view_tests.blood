@@ -354,3 +354,53 @@ test "a folder is run with two clicks, and a click opens a request" {
         r.frame()
     }
 }
+
+test "a WebSocket is typed, opened, used and closed in the window" {
+    provide { std.sys.MemFs, std.sys.Clock.Live } {
+        let r = rig()
+        r.click(600.0, 66.0)
+        r.type_text("wss://a.test/live")
+        // It has no method to pick, and connects instead of being sent.
+        r.click(300.0, 66.0)
+        assert r.s.menu is .None && r.s.request().method == "GET"
+        r.click(1120.0, 66.0)
+        let sent = std.mem.replace(mut r.s.outbox, .None)
+        assert r.s.sending && sent is .Some(q) && q.url == "wss://a.test/live"
+        r.s.sending = false
+        r.s.talk.line = .Opening
+        r.s.imported = true
+        r.s.reply = transfuse.Code { lang: "log", editable: false, follow: true }
+        r.s.heard(.Opened("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket"))
+        r.w.invalidate()
+        r.frame()
+        assert r.s.ask is .Body && r.s.reply_head.text.ends_with("Upgrade: websocket")
+        // A message goes out with the button and with the keys. Escape doesn't close anything.
+        r.click(400.0, 300.0)
+        r.type_text("{\"a\": 1}")
+        r.click(580.0, 156.0)
+        r.does(.Key { key: .Enter, mods: ui.Mods { cmd: true } })
+        r.does(.Key { key: .Escape })
+        assert r.s.talk.say == ["{\"a\": 1}", "{\"a\": 1}"] && r.s.talk.line is .Open && !r.s.sending
+        // The messages stay at the end, until the user scrolls up.
+        for i in 0..100 { r.s.heard(.Text("line $i")) }
+        r.w.invalidate()
+        r.frame()
+        assert r.s.reply.follow && r.s.talk.came == 100
+        r.does(.Move { x: 900.0, y: 400.0 })
+        r.does(.Wheel { x: 900.0, y: 400.0, dx: 0.0, dy: -300.0 })
+        let top = r.s.reply.top
+        r.s.heard(.Binary([1u8, 255u8]))
+        assert !r.s.reply.follow && top > 500.0 && r.s.reply.top == top && r.s.reply.text.ends_with("< 2 B of data: 01 ff")
+        r.does(.Wheel { x: 900.0, y: 400.0, dx: 0.0, dy: 9000.0 })
+        assert r.s.reply.follow
+        r.click(1120.0, 66.0)
+        assert r.s.talk.line is .Closing
+        r.s.heard(.Closed("Closed"))
+        assert r.s.talk.line is .Off && r.s.reply.text.ends_with("   Closed")
+        tell(mut r.s, .Save)
+        assert r.s.saved[0].request.to_file() == "GET wss://a.test/live\n\n{\"a\": 1}"
+        // A run leaves it out.
+        r.s.saved[0].name = "F/a"
+        assert transfuse.in_folder(r.s.saved, "F").is_empty()
+    }
+}

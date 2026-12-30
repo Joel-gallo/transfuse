@@ -1,8 +1,8 @@
 # Transfuse
 
-A 1.6 MB API client for Mac, Windows and Linux. It imports your Postman and Bruno collections and needs no account. Written in [Blood](https://blood-lang.org).
+A 1.7 MB API client for Mac, Windows and Linux. It imports your Postman and Bruno collections and needs no account. Written in [Blood](https://blood-lang.org).
 
-> **Transfuse is new.** Version 0.1.0 came out in December 2026, and it's built with Blood, a language that is still in early development. Expect some bugs, and keep a backup of requests you can't lose. Your requests are sent by your system's own `curl`, not by Blood's networking code.
+> **Transfuse is new.** Version 0.1.0 came out in December 2026, and it's built with Blood, a language that is still in early development. Expect some bugs, and keep a backup of requests you can't lose. Your requests are sent by your system's own `curl`, and [WebSockets](#websockets) use other programs of your system. Blood's own networking code isn't used for them.
 
 [![Watch the 21-second film](docs/film.jpg)](docs/film.mp4)
 
@@ -32,7 +32,8 @@ Transfuse is free and open source, for personal and commercial use.
 8. Switches between [environments](#environments-and-variables), such as local and production.
 9. [Signs in](#sign-ins) with a token, a password, Digest, NTLM, an AWS signature or OAuth 2.0.
 10. Imports Postman collections, in the v2.0 and v2.1 formats, and Bruno collections, in the YAML and `.bru` formats.
-11. Lets AI tools send your saved requests, [through MCP](#use-it-from-ai-tools).
+11. Opens [WebSockets](#websockets).
+12. Lets AI tools send your saved requests, [through MCP](#use-it-from-ai-tools).
 
 On Windows and Linux, press Ctrl instead of Command.
 
@@ -41,7 +42,7 @@ On Windows and Linux, press Ctrl instead of Command.
 | Return in the address, or Command-Return anywhere | Sends |
 | Command-N | Starts a new request |
 | Command-S | Saves now. Changes to a saved request are also saved by themselves. |
-| Escape | Cancels the request |
+| Escape | Cancels the request. It leaves an open WebSocket alone. |
 
 ## Folders
 
@@ -79,6 +80,21 @@ Only the path of a file is saved, so the file has to stay where it is. In the `.
 To make a request from a command, paste it into the address. It starts a new request, and the one that was open stays as it is. The app lists anything it left out. Files are always left out, so choose them again under Body.
 
 To copy a request as a command, click Copy as curl at the top. The command has the values of your environment and your sign-in in it, so check it for passwords and tokens before you share it. If an OAuth 2.0 sign-in has no token yet, the command says `TOKEN` in its place. The command is for Bash and similar shells. On Windows, use it in Git Bash or WSL.
+
+## WebSockets
+
+1. Type an address that starts with `wss://` or `ws://`, and click Connect.
+2. Write a message in the Message tab. Command-Return sends it.
+3. Read the messages on the right. `>` marks one that you sent, and `<` one that came.
+4. Click Disconnect when you are done. Opening another request also closes the connection.
+
+Headers, variables and sign-ins with a token, a password or OAuth 2.0 work as they do for other requests. Digest, NTLM and AWS sign-ins don't. If the server wants a protocol, add it under Headers, such as `Sec-WebSocket-Protocol: graphql-transport-ws`.
+
+The address, the headers and the last message are saved with the request. The messages that came are not, so copy them if you want to keep them. Data that isn't text is shown as its first 32 bytes, and a message can be up to 64 MB.
+
+A folder run leaves WebSockets out, and AI tools can't open them.
+
+`wss://` is encrypted, and the server's certificate is checked. Your system's own programs do this: Perl on a Mac, PowerShell on Windows and OpenSSL on Linux.
 
 ## Environments and variables
 
@@ -146,8 +162,8 @@ Postman 12.42.3 and Transfuse, on the same machine for each system. The sizes ar
 ![Transfuse on Linux](docs/linux.png)
 
 - **Windows** needs Windows 10 or 11 on x64, which come with curl. The app isn't signed, so Windows warns about it.
-- **Linux** needs x64, `curl`, a Vulkan driver, FreeType, HarfBuzz and Fontconfig. Import also needs `zenity`. Chinese, Japanese and Korean text needs the Noto Sans Mono CJK font, and still shows as boxes in request names and addresses.
-- The Platforms workflow on GitHub uses the app on both like a person would. It sends requests, pastes a body, copies a reply, imports a collection through the system's file dialog and checks that closing the window saves. We have not tried it on other Windows or Linux computers.
+- **Linux** needs x64, `curl`, a Vulkan driver, FreeType, HarfBuzz and Fontconfig. Import also needs `zenity`, and WebSockets need `openssl` and `bash`. Chinese, Japanese and Korean text needs the Noto Sans Mono CJK font, and still shows as boxes in request names and addresses.
+- The Platforms workflow on GitHub uses the app on both like a person would. It sends requests, opens a WebSocket, pastes a body, copies a reply, imports a collection through the system's file dialog and checks that closing the window saves. We have not tried it on other Windows or Linux computers.
 
 ## Import from Postman
 
@@ -233,9 +249,10 @@ The code of both sides is in [src/update.blood](src/update.blood) and [updates/w
 
 ## How it is made
 
-All of the app's own code is Blood. It relies on two things that are not:
+The app's own code is Blood. It relies on three things that are not:
 
 - The system's `curl` program sends the requests. Blood's own TLS is early and unaudited, so it isn't used. The address, headers and body go to curl through a pipe, so they don't show in the list of running programs.
+- For WebSockets, Blood packs and unpacks the messages. A short script in [src/pipe.blood](src/pipe.blood) carries them over the encrypted connection, in Perl on a Mac and PowerShell on Windows. On Linux, `openssl` and `bash` do it.
 - Blood's `ui` package draws the window. Its lowest layer is Objective-C on the Mac and C on Windows and Linux.
 
 ## Build and test

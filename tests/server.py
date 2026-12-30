@@ -5,6 +5,10 @@ import hashlib
 import http.server
 import json
 import re
+import ssl
+import subprocess
+import tempfile
+import threading
 import urllib.parse
 
 challenges = {}
@@ -40,7 +44,56 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return 400, {"error": "invalid_grant"}
         return 200, {"access_token": grant + "-1", "token_type": "Bearer", "expires_in": 3600, "refresh_token": "again"}
 
+    def socket(self):
+        """A WebSocket that sends its messages back, apart from a few that ask for something else."""
+        key = self.headers["Sec-WebSocket-Key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+        self.send_response(101)
+        self.send_header("Upgrade", "websocket")
+        self.send_header("Connection", "Upgrade")
+        self.send_header("Sec-WebSocket-Accept", base64.b64encode(hashlib.sha1(key.encode()).digest()).decode())
+        if "Sec-WebSocket-Protocol" in self.headers:
+            self.send_header("Sec-WebSocket-Protocol", self.headers["Sec-WebSocket-Protocol"])
+        self.end_headers()
+        self.close_connection = True
+
+        def send(kind, data, last=True):
+            size = bytes([len(data)]) if len(data) < 126 else b"\x7e" + len(data).to_bytes(2, "big") if len(data) < 65536 else b"\x7f" + len(data).to_bytes(8, "big")
+            self.wfile.write(bytes([kind | (128 if last else 0)]) + size + data)
+
+        while True:
+            kind, size = self.rfile.read(2)
+            size &= 127
+            if size > 125:
+                size = int.from_bytes(self.rfile.read(2 if size == 126 else 8), "big")
+            mask, data = self.rfile.read(4), self.rfile.read(size)
+            data = (int.from_bytes(data, "big") ^ int.from_bytes((mask * (size // 4 + 1))[:size], "big")).to_bytes(size, "big")
+            kind &= 15
+            seen.append("WS %x %s" % (kind, data[:40].decode("latin-1")))
+            if kind == 8:
+                return send(8, data)
+            if kind == 10:
+                send(1, b"pong " + data)
+            elif data == b"headers":
+                send(1, json.dumps({"path": self.path, **self.headers}).encode())
+            elif data == b"ping":
+                send(9, b"p1")
+            elif data == b"bytes":
+                send(2, bytes(range(20)))
+            elif data == b"parts":
+                send(1, b"one ", False)
+                send(0, b"two")
+            elif data == b"bye":
+                return send(8, (4001).to_bytes(2, "big") + b"done")
+            elif data == b"drop":
+                return
+            elif data == b"wrong":
+                send(3, b"")
+            else:
+                send(kind, data)
+
     def answer(self):
+        if self.headers.get("Upgrade") == "websocket" and self.path != "/no":
+            return self.socket()
         body = self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode()
         out = json.dumps({"method": self.command, "path": self.path, "headers": dict(self.headers), "body": body}, ensure_ascii=False).encode()
         status, extra = 200, {"Content-Type": "application/json"}
@@ -87,4 +140,22 @@ class Handler(http.server.BaseHTTPRequestHandler):
     do_GET = do_POST = do_PUT = do_PATCH = do_DELETE = do_HEAD = do_OPTIONS = answer
 
 
+def secure():
+    """The same on port 8766, encrypted with a certificate that nobody trusts."""
+    with tempfile.TemporaryDirectory() as box:
+        cert, key = box + "/cert.pem", box + "/key.pem"
+        made = subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", key, "-out", cert, "-days", "2",
+                               "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if made.returncode:
+            return
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(cert, key)
+        if ssl.HAS_TLSv1_3:
+            context.minimum_version = ssl.TLSVersion.TLSv1_3
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 8766), Handler)
+    server.socket = context.wrap_socket(server.socket, server_side=True, do_handshake_on_connect=False)
+    server.serve_forever()
+
+
+threading.Thread(target=secure, daemon=True).start()
 http.server.ThreadingHTTPServer(("127.0.0.1", 8765), Handler).serve_forever()
