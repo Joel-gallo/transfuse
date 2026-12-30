@@ -94,7 +94,7 @@ test "a Bruno collection in YAML becomes requests, from a folder or one file" {
         put("/y/docker.yml", "services: {}\n")?
         let .Some(b) = read_bruno("/y/opencollection.yml", std.sys.Fs.read_text("/y/opencollection.yml")?) else { assert false; return }
         let got = import_bruno(b, [])
-        let want = Request { method: "POST", url: "{{host}}", headers: "Authorization: Basic dTpw\nContent-Type: application/json", body: "{\"query\": \"{ a }\", \"variables\": {}}" }
+        let want = Request { method: "POST", url: "{{host}}", headers: "# @graphql\nAuthorization: Basic dTpw\nContent-Type: application/json", body: "{\"query\": \"{ a }\", \"variables\": {}}" }
         assert got.list.len() == 1 && got.list[0].name == "Y/Sub/Ask" && got.list[0].request == want
         assert std.text.join(got.notes, "\n") == "Y/Sub/Live: this kind of request isn't supported"
         assert got.envs[1].name == "Local" && pairs_text(got.envs[1].vars) == "host=base.test\nkey=\nother=1\n"

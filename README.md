@@ -31,11 +31,12 @@ Transfuse is free and open source, for personal and commercial use.
 7. Sorts requests into [folders](#folders), and searches them.
 8. Switches between [environments](#environments-and-variables), such as local and production.
 9. [Signs in](#sign-ins) with a token, a password, Digest, NTLM, an AWS signature or OAuth 2.0.
-10. Imports Postman collections, in the v2.0 and v2.1 formats, and Bruno collections, in the YAML and `.bru` formats.
-11. Opens [WebSockets](#websockets).
-12. Keeps a [history](#history) of what you sent.
-13. Is [light or dark](#light-and-dark), or follows your system.
-14. Lets AI tools send your saved requests, [through MCP](#use-it-from-ai-tools).
+10. Sends [GraphQL](#graphql) queries.
+11. Imports Postman collections, in the v2.0 and v2.1 formats, and Bruno collections, in the YAML and `.bru` formats.
+12. Opens [WebSockets](#websockets).
+13. Keeps a [history](#history) of what you sent.
+14. Is [light or dark](#light-and-dark), or follows your system.
+15. Lets AI tools send your saved requests, [through MCP](#use-it-from-ai-tools).
 
 On Windows and Linux, press Ctrl instead of Command.
 
@@ -90,8 +91,20 @@ The menu in the Body tab chooses the kind of body:
 - **Form:** rows of names and values, sent as `application/x-www-form-urlencoded`.
 - **Form with files:** rows sent as `multipart/form-data`. Click File in a row to choose a file.
 - **File:** the whole body is one file.
+- **GraphQL:** a query, and its variables as JSON. See [GraphQL](#graphql).
 
 Only the path of a file is saved, so the file has to stay where it is. In the `.http` file, a form with files has one row a line, such as `name=Ada` or `photo=@/Users/ada/cat.png`. A body from a file is `< /Users/ada/cat.png`.
+
+## GraphQL
+
+1. In the menu in the Body tab, choose GraphQL. The method becomes POST.
+2. Write the query in the upper half, and its variables in the lower half as JSON, such as `{"id": 1}`.
+3. If the query has more than one operation, choose the one to send in the second menu.
+4. Send the request.
+
+`{{names}}` work in both halves. If the variables aren't a JSON object, the request isn't sent and the app says so.
+
+In the `.http` file, the body is the JSON that is sent, and the line `# @graphql` in the headers marks it. Without that line, the app shows the body as text.
 
 ## curl commands
 

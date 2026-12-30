@@ -125,6 +125,17 @@ test "real files and forms" {
     }
 }
 
+test "a real GraphQL request" {
+    provide { std.sys.Host } {
+        if std.sys.Env.var("TRANSFUSE_LIVE") is .None { return }
+        let r = Request { method: "POST", url: "$AT/graphql" }.with_graph(Graph { query: "query A { a(b: \"é\\n\") }\nquery B { b }", vars: "{\"id\": 1}", op: "B" })
+        let got = std.json.decode_value_bytes(send(filled("/nowhere", "r", "", r).0)?.body, 9)?
+        let sent = std.json.decode_value_bytes(std.bytes.of_str(text_of(got, "body")), 9)?
+        assert text_of(got, "method") == "POST" && text_of(member(got, "headers"), "Content-Type") == "application/json"
+        assert text_of(sent, "query") == "query A { a(b: \"é\\n\") }\nquery B { b }" && text_of(sent, "operationName") == "B" && member(sent, "variables").encode() == "{\"id\":1}"
+    }
+}
+
 /// What a shell gets back for a command that was copied.
 test "a copied curl command works in a shell" {
     provide { std.sys.Host } {

@@ -442,3 +442,56 @@ test "the history, the settings and the top of the window work with the mouse" {
         assert !on_bar(r.s, 600.0, 20.0, 1180.0)
     }
 }
+
+test "a GraphQL query and its variables have a pane each" {
+    provide { std.sys.MemFs } {
+        let r = rig()
+        r.s.url = "a.test/graphql"
+        r.click(400.0, 116.0)
+        r.click(400.0, 156.0)
+        r.does(.Activate { id: pick_id(.Shape).child("menu").index(4).child("item") })
+        assert r.s.request().shape() == .Graph && r.s.request().method == "POST"
+        r.click(400.0, 300.0)
+        r.type_text("query A { a }")
+        r.click(400.0, 640.0)
+        r.type_text("{\"id\": ")
+        assert r.s.query.text == "query A { a }" && r.s.body.text == "{\"query\": \"query A { a }\", \"variables\": {\"id\":}"
+        tell(mut r.s, .Send)
+        assert !r.s.sending && r.s.result is .Some(got) && got.error.starts_with("The GraphQL variables aren't")
+        r.type_text("1}")
+        // With a second operation, a menu says which one is sent.
+        r.click(400.0, 300.0)
+        r.does(.Key { key: .Enter })
+        r.type_text("query B { b }")
+        r.w.invalidate()
+        r.frame()
+        r.click(560.0, 156.0)
+        assert r.s.menu == .Some(.Op) && r.s.options(.Op) == (["A", "B"], 0)
+        r.does(.Key { key: .Down })
+        r.does(.Key { key: .Enter })
+        assert r.s.body.text.contains("\"operationName\": \"B\"")
+        // Command-Return sends from both panes.
+        r.click(400.0, 640.0)
+        r.does(.Key { key: .Enter, mods: ui.Mods { cmd: true } })
+        assert r.s.sending && r.s.outbox is .Some(q) && q.body.ends_with("\"variables\": {\"id\": 1}}")
+        r.s.arrived(sample())
+        tell(mut r.s, .CopyCurl)
+        assert r.s.copied is .Some(text) && text.contains("operationName") && !text.contains("@graphql")
+
+        // It opens the same again, from its file and from the history.
+        let again = App.start("/box")
+        tell(mut again, .Open(0))
+        assert again.query.text == "query A { a }\nquery B { b }" && again.query_vars.text == "{\"id\": 1}" && again.graph().op == "B"
+        again.past.push(transfuse.Sent.of("", again.request()))
+        tell(mut again, .New)
+        assert again.query.text == ""
+        again.saved = []
+        tell(mut again, .Again(0))
+        assert again.query_vars.text == "{\"id\": 1}"
+        // Without its line in the headers it is text, and as text it stays what it was.
+        tell(mut again, .Choose(.Shape, 0))
+        assert again.request().shape() == .Text && again.body.text.starts_with("{\"query\"") && !again.headers.text.contains("@graphql")
+        tell(mut again, .Choose(.Shape, 4))
+        assert again.query.text.starts_with("query A") && again.graph().op == "B"
+    }
+}

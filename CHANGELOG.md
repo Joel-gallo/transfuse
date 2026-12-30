@@ -6,6 +6,7 @@ Transfuse 0.9.2 fixes problems on Windows, 0.10.0 looks for updates, 0.11.0 adds
 
 ### Added
 
+- **Next version:** GraphQL. Choose it in the menu in the Body tab, then write the query and its variables in a pane each. `{{names}}` work in both. If the variables aren't JSON, the app says so and doesn't send them. GraphQL requests from Postman and Bruno are imported this way. Before, they came across as JSON text.
 - **Next version:** A light look. Under Appearance in Settings, choose System, Light or Dark. System is chosen at first, so the app is light if your computer is, and changes with it. Before, the app was always dark.
 - **0.12.0:** A history. Click History at the bottom of the list to see the last 200 requests you sent, with their status, and click one to open it again. It stays on your computer, and you can clear it or turn it off in Settings.
 - **0.12.0:** A Settings page, from the bottom of the list, the menu bar or Command-comma (Ctrl-comma on Windows and Linux). The switch for the update check is there now.
