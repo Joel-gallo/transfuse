@@ -40,7 +40,7 @@ Transfuse 0.9.2 fixes problems on Windows, 0.10.0 looks for updates, 0.11.0 adds
 
 ### Changed
 
-- **Next version:** The app is smaller. On Linux it takes about 5 MB in place of 9.7, because its graphics library now has only the parts that the app uses. On Mac and Windows it saves 0.13 MB, which is about what gRPC takes, so those apps stay as small as they were. Nothing was removed from the app.
+- **Next version:** The app is smaller. On Linux it takes about 5 MB in place of 9.7, because its graphics library now has only the parts that the app uses. On Mac and Windows it saves 0.13 MB, which is about what gRPC takes, so those apps stay about as small as they were. Nothing was removed from the app.
 - **0.15.0:** When you change a request after its reply came, the app says "Request changed. Send again to refresh." above the reply. Before, the old reply looked as if it belonged to the changed request. Thanks to vjymisal0.
 - **0.13.0:** Settings scrolls when the window is too small for it.
 - **0.13.0:** The red in the dark look is softer, on the Send button, in errors and in selected text. Before, it was harsh to look at for long.

@@ -157,12 +157,14 @@ Click 80 28; Click 600 66; Keys 'grpcs://demo.connectrpc.com/connectrpc.eliza.v1
 Shot grpc-encrypted
 if (!(Expect '"sentence": "')) { Fail 'calling a gRPC method with encryption' }
 # What carries that connection says no to these, and why.
-foreach ($try in @('localhost 8772', 'certificate: not trusted'), @('localhost 8771', 'encryption:'), @('localhost 9', 'refused'), @('nosuch.invalid 443', 'not known'), @('expired.badssl.com 443', 'certificate: expired'), @('wrong.host.badssl.com 443', 'certificate: name mismatch')) {
+$wrong = @()
+foreach ($try in @('localhost 8772', 'certificate: not trusted'), @('localhost 8766', 'certificate: not trusted'), @('localhost 8771', 'encryption:'), @('localhost 9', 'refused'), @('nosuch.invalid 443', 'not known'), @('expired.badssl.com 443', 'certificate: expired'), @('wrong.host.badssl.com 443', 'certificate: name mismatch')) {
     $pipe = Start-Process $App "h2-pipe $($try[0])" -Wait -PassThru -RedirectStandardError "$Out-pipe.txt"
     $said = Get-Content -Raw "$Out-pipe.txt"
     Write-Host "$($try[0]): $said"
-    if (!$pipe.ExitCode -or !"$said".Contains($try[1])) { Fail "refusing $($try[0])" }
+    if (!$pipe.ExitCode -or !"$said".Contains($try[1])) { $wrong += $try[0] }
 }
+if ($wrong) { Fail "refusing $($wrong -join ', ')" }
 
 Import collection.json import Shop\Teapot.http
 Get-ChildItem $box | ForEach-Object Name
