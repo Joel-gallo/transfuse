@@ -22,6 +22,15 @@ pub fn Picker.open(any: bool) -> Picker needs { std.sys.Process } fails { std.sy
     Picker { child: move child, out: std.bytes.Bytes.new() }
 }
 
+/// Asks a Linux desktop whether it is light or dark. GNOME, KDE and most others answer this.
+pub fn Picker.ask_theme() -> Picker needs { std.sys.Process } fails { std.sys.IoError } {
+    let words: Vec<str> = ["gdbus", "call", "--session", "--timeout", "5", "--dest", "org.freedesktop.portal.Desktop", "--object-path", "/org/freedesktop/portal/desktop", "--method", "org.freedesktop.portal.Settings.Read", "org.freedesktop.appearance", "color-scheme"]
+    let child = std.sys.spawn_io(std.sys.argv_command(words), std.sys.SpawnOptions {
+        stdin: .Null, stdout: .Capture, stderr: .Null, own_group: true, reset_sigpipe: true
+    })?
+    Picker { child: move child, out: std.bytes.Bytes.new() }
+}
+
 /// Says whether the dialog is closed.
 pub fn Picker.pump(mut p: Picker) -> bool {
     while true {

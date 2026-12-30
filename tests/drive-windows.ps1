@@ -164,7 +164,8 @@ if (!(Test-Path "$box\Old\Old ping.http")) { Fail 'importing .bru files' }
 Import postman-backup.zip backup Billing\Pay.http
 if (!(Test-Path "$box\Billing\Pay.http") -or !(Select-String -Quiet -SimpleMatch 'GET {{host}}/users' "$box\Shop 2\Users\List.http")) { Fail 'importing a Postman backup' }
 
-Keys '^,'; Click 945 312; Start-Sleep 3; Shot settings; Keys '{ESC}'   # Check now, in the settings
+Keys '^,'; Click 945 369; Start-Sleep 3; Shot settings   # Check now, in the settings
+Click 872 111; Shot light; Click 945 111; Shot dark; Keys '{ESC}'   # The light look, and then the dark one
 Click 600 66; Keys '{END}'; Keys '?changed=1'
 Keys '%{F4}'
 if (!(WaitFor { $p.HasExited })) { Fail 'closing' }

@@ -52,6 +52,8 @@ pub enum Msg {
     CheckNow
     /// Opens or closes the settings.
     Settings
+    /// Dark, light or like the system, by its place in `THEMES`.
+    Theme(u64)
     /// Shows the history in the list, or the saved requests again.
     History
     /// Opens a request from the history, by its place in it.
@@ -173,6 +175,9 @@ pub struct App {
     by_hand: bool = false
     update_url: str = transfuse.UPDATE_URL
     settings: bool = false
+    /// The colours that the user chose, and whether the system is light.
+    theme: transfuse.Theme = .System
+    light: bool = false
     /// The requests that were sent, the newest last, and whether they are kept.
     past: Vec<transfuse.Sent> = []
     keep_past: bool = true
@@ -193,6 +198,7 @@ pub fn App.start(folder: str) -> App needs { std.sys.Fs } {
     s.env = transfuse.chosen_env(folder)
     s.show_vars()
     if transfuse.past_in(folder) is .Some(list) { s.past = list.clone() } else { s.keep_past = false }
+    s.theme = transfuse.theme_in(folder)
     s.looked = transfuse.look_state(folder)
     // Before 0.11 there was no count of the requests, so someone who comes from there is told about it.
     s.explain = s.looked.is_empty() || s.looked == "seen" || (s.looked != "off" && transfuse.sent_count(folder) is .None)
@@ -201,6 +207,9 @@ pub fn App.start(folder: str) -> App needs { std.sys.Fs } {
     if s.looked.is_empty() { transfuse.keep_look(folder, "seen") }
     s
 }
+
+/// Whether the window is light.
+pub fn App.is_light(s: App) -> bool { match s.theme { .System => s.light, .Light => true, .Dark => false } }
 
 /// Whether the open request is a WebSocket.
 pub fn App.on_socket(s: App) -> bool { transfuse.is_socket(s.url) || !(s.talk.line is .Off) }
@@ -460,6 +469,10 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
         .GetNew => s.get_new = true
         .CheckNow => s.check = .Asking
         .Settings => s.settings = !s.settings
+        .Theme(i) => {
+            s.theme = transfuse.theme_at(i)
+            if !transfuse.keep_theme(s.folder, s.theme) { s.trouble = "Could not save to ${s.folder}" }
+        }
         .History => { s.on_past = !s.on_past; s.find = "" }
         .KeepHistory(on) => {
             transfuse.clear_past(s.folder, on)
@@ -1053,6 +1066,34 @@ fn look(mut s: App, mut asked: Option<transfuse.Wire>) -> bool needs { std.sys.F
     false
 }
 
+priv fn window_spec(s: App) -> ui.app.WindowSpec {
+    ui.app.WindowSpec {
+        kind: .Standard {
+            initial_size: ui.app.Size { w: 1180.0, h: 740.0 }
+            min: .Some(ui.app.Size { w: 820.0, h: 460.0 })
+        }
+        theme: s.paint().kit
+        capacity: 256
+    }
+}
+
+/// Learns whether the system is light. Linux has to be asked with a program, so that happens when the
+/// window opens and each time it comes to the front. Says whether that changed.
+fn see_system(mut s: App, front: bool, mut was_front: bool, mut asked: Option<transfuse.Picker>) -> bool needs { std.sys.Process, MacWindow } {
+    let before = s.light
+    if std.os.target() is .Linux {
+        if std.mem.replace(mut asked, .None) is .Some(a) {
+            if a.pump() { if transfuse.Picker.finish(move a) is .Some(text) { s.light = transfuse.says_light(text) } }
+            else if std.mem.replace(mut asked, .Some(move a)) is .Some(old) { transfuse.Picker.drop(move old) }
+        } else if front && !was_front {
+            let new: Option<transfuse.Picker> = try transfuse.Picker.ask_theme()
+            if std.mem.replace(mut asked, move new) is .Some(old) { transfuse.Picker.drop(move old) }
+        }
+        was_front = front
+    } else { s.light = MacWindow.light() }
+    s.light != before
+}
+
 pub fn main() -> u8 {
     provide { std.sys.Host, ui.WindowHost, MacWindow } {
         if std.sys.Env.arg(0) == .Some("mcp") {
@@ -1062,13 +1103,6 @@ pub fn main() -> u8 {
         let s = App.start(folder())
         let r = ui.app.Runner.open<ui.app.Main, Msg>()
         defer r.close()
-        let spec = ui.app.WindowSpec {
-            kind: .Standard {
-                initial_size: ui.app.Size { w: 1180.0, h: 740.0 }
-                min: .Some(ui.app.Size { w: 820.0, h: 460.0 })
-            }
-            capacity: 256
-        }
         let wire: Option<transfuse.Wire> = .None
         defer if move wire is .Some(w) { transfuse.Wire.drop(move w) }
         let sign: Option<transfuse.SignIn> = .None
@@ -1079,16 +1113,20 @@ pub fn main() -> u8 {
         defer if move asked is .Some(w) { transfuse.Wire.drop(move w) }
         let picker: Option<transfuse.Picker> = .None
         defer if move picker is .Some(p) { transfuse.Picker.drop(move p) }
+        let theme: Option<transfuse.Picker> = .None
+        defer if move theme is .Some(p) { transfuse.Picker.drop(move p) }
+        let front = false
+        let _ = see_system(mut s, true, mut front, mut theme)
         let first = true
         let running = true
         while running {
             let host = r.window_handle(ui.app.MAIN)
             s.today = transfuse.local_s() / 86_400
-            r.set_idle_wait_ms(if wire is .Some(_) || s.run.on { LOOK_MS } else if socket is .Some(_) { talk_wait(s) } else if sign is .Some(_) { 20 } else if picker is .Some(_) || asked is .Some(_) { 50 } else { ui.app.DEFAULT_IDLE_WAIT_MS })
+            r.set_idle_wait_ms(if wire is .Some(_) || s.run.on { LOOK_MS } else if socket is .Some(_) { talk_wait(s) } else if sign is .Some(_) { 20 } else if picker is .Some(_) || asked is .Some(_) || theme is .Some(_) { 50 } else { ui.app.DEFAULT_IDLE_WAIT_MS })
             running = r.next(
                 mut s,
-                { _s, mut sh =>
-                    sh.window_with(ui.app.MAIN, "Transfuse", spec)
+                { s, mut sh =>
+                    sh.window_with(ui.app.MAIN, "Transfuse", window_spec(s))
                     sh.on_quit(.Quit)
                     sh.at("start", 0, .Start)
                 },
@@ -1114,6 +1152,8 @@ pub fn main() -> u8 {
             if MacWindow.settings() { s.settings = !s.settings; s.menu = .None; r.invalidate(ui.app.MAIN) }
             let (x, y, w): (f32, f32, f32) = (0.0, 0.0, 0.0)
             if MacWindow.doubled(mut x, mut y, mut w) && on_bar(s, x, y, w) { MacWindow.zoom() }
+            let info = r.window(ui.app.MAIN) ?? ui.WindowInfo {}
+            if see_system(mut s, info.focused, mut front, mut theme) { r.invalidate(ui.app.MAIN) }
             if s.show_folder { s.show_folder = false; let _ = transfuse.open_page(s.folder) }
             if choose(mut s, mut picker) { r.invalidate(ui.app.MAIN) }
             if exchange(mut s, mut wire, mut sign) { r.invalidate(ui.app.MAIN) }

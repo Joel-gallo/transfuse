@@ -20,6 +20,7 @@ printf 'GET http://127.0.0.1:8765/users\n' > "$box/Shop/List.http"
 printf 'GET http://127.0.0.1:8765/teapot\n' > "$box/Shop/Teapot.http"
 echo off > "$box/.updates"
 cat > "$home/steps" <<STEPS
+system dark
 mark $home/open
 click 75 163
 click 1124 66
@@ -56,6 +57,18 @@ mark $home/history
 key 43 , cmd
 wait .3
 mark $home/settings
+click 872 111
+wait .3
+mark $home/light-settings
+click 945 111
+system light
+click 800 111
+key 43 , cmd
+click 40 716
+wait .3
+mark $home/light
+key 43 , cmd
+click 945 111
 key 43 , cmd
 frame $home/size1
 double 120 20
@@ -71,7 +84,7 @@ STEPS
 open -g -n --env HOME="$home" --env STEPS="$home/steps" --env DYLD_INSERT_LIBRARIES="$home/inside.dylib" "$app"
 wait_for pgrep -f "$app/Contents/MacOS/transfuse" || fail opening
 pid=$(pgrep -nf "$app/Contents/MacOS/transfuse")
-for name in open sent run typed live closed history settings; do
+for name in open sent run typed live closed history settings light-settings light; do
     wait_for test -f "$home/$name" || fail "reaching $name"
     # Only the app's own window. It needs the Screen Recording permission, and the test goes on without it.
     # macOS doesn't redraw a window behind others until it is pictured, so the first picture can be old.
@@ -83,6 +96,7 @@ wait_for closed || fail closing
 echo "$(seen)"
 [ "$(seen)" = '["GET /users", "GET /users", "GET /teapot", "POST /typed", "WS 1 {\"type\":\"subscribe\",\"channel\":\"orders\"}", "WS 8 \u0003\u00e8"]' ] || fail 'sending, running a folder, picking a method and using a WebSocket'
 [ "$(cat "$home/size1")" = "$(cat "$home/size3")" ] && [ "$(cat "$home/size1")" != "$(cat "$home/size2")" ] || fail 'a double-click on the top of the window'
+[ "$(cat "$box/.theme")" = Dark ] || fail 'keeping the appearance'
 [ "$(wc -l < "$box/.history")" -eq 5 ] || fail 'keeping the history'
 grep -rq 'changed=1' "$box" || fail 'saving on close'
 echo "RESULT everything worked"

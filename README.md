@@ -34,7 +34,8 @@ Transfuse is free and open source, for personal and commercial use.
 10. Imports Postman collections, in the v2.0 and v2.1 formats, and Bruno collections, in the YAML and `.bru` formats.
 11. Opens [WebSockets](#websockets).
 12. Keeps a [history](#history) of what you sent.
-13. Lets AI tools send your saved requests, [through MCP](#use-it-from-ai-tools).
+13. Is [light or dark](#light-and-dark), or follows your system.
+14. Lets AI tools send your saved requests, [through MCP](#use-it-from-ai-tools).
 
 On Windows and Linux, press Ctrl instead of Command.
 
@@ -61,6 +62,13 @@ Folders are real folders in `~/Transfuse`. To rename, move or delete a whole fol
 3. To clear the history or turn it off, open Settings.
 
 The history is one file on your computer, `~/Transfuse/.history`, in plain text. It holds requests as you typed them, so `{{names}}` stay names, but a token typed into a header is in it. Deleting a saved request doesn't remove it from the history. Replies and requests from AI tools aren't kept there, and neither is a body over 100 KB.
+
+## Light and dark
+
+1. Open Settings.
+2. Beside Appearance, choose System, Light or Dark.
+
+System is chosen at first. The app then follows your computer, also while it is open. On Linux, the app asks the desktop when its window opens and each time you come back to it. If the desktop doesn't answer, the app is dark.
 
 ## Run a folder
 
@@ -264,7 +272,7 @@ The app's own code is Blood. It relies on three things that are not:
 
 - The system's `curl` program sends the requests. Blood's own TLS is early and unaudited, so it isn't used. The address, headers and body go to curl through a pipe, so they don't show in the list of running programs.
 - For WebSockets, Blood packs and unpacks the messages. A short script in [src/pipe.blood](src/pipe.blood) carries them over the encrypted connection, in Perl on a Mac and PowerShell on Windows. On Linux, `openssl` and `bash` do it.
-- Blood's `ui` package draws the window. Its lowest layer is Objective-C on the Mac and C on Windows and Linux. [src/window_mac.m](src/window_mac.m) adds the Settings menu and the double-click on a Mac.
+- Blood's `ui` package draws the window. Its lowest layer is Objective-C on the Mac and C on Windows and Linux. [src/window_mac.m](src/window_mac.m) adds the Settings menu and the double-click on a Mac, and sees when the system goes light or dark.
 
 ## Build and test
 

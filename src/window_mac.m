@@ -9,6 +9,11 @@ static CGFloat width;
 @end
 @implementation TransfuseMenu
 - (void)settings:(id)sender { asked = true; }
+// The system went light or dark. An event of its own wakes the app, which then asks for it.
+- (void)observeValueForKeyPath:(NSString *)path ofObject:(id)object change:(NSDictionary *)change context:(void *)context {
+    [NSApp postEvent:[NSEvent otherEventWithType:NSEventTypeApplicationDefined location:NSZeroPoint modifierFlags:0 timestamp:0
+        windowNumber:0 context:nil subtype:0 data1:0 data2:0] atStart:NO];
+}
 @end
 
 static NSWindow *window(void) {
@@ -44,17 +49,24 @@ bool transfuse_window_doubled(float *x, float *y, float *w) {
     return true;
 }
 
-// Puts Settings at the top of the app's menu, and looks for double-clicks.
+// Puts Settings at the top of the app's menu, and looks for double-clicks and for a change to light or dark.
 void transfuse_window_start(void) {
     static TransfuseMenu *target;
     NSMenu *menu = NSApp.mainMenu.itemArray.firstObject.submenu;
     if (target || !menu) return;
     target = [TransfuseMenu new];
+    [NSApp addObserver:target forKeyPath:@"effectiveAppearance" options:0 context:NULL];
     [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskLeftMouseDown handler:^(NSEvent *e) { look(e); return e; }];
     NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:@"Settings…" action:@selector(settings:) keyEquivalent:@","];
     item.target = target;
     [menu insertItem:item atIndex:0];
     [menu insertItem:NSMenuItem.separatorItem atIndex:1];
+}
+
+// Whether the system is light. The window has an appearance of its own, so this one is the system's.
+bool transfuse_window_light(void) {
+    NSAppearance *now = [NSApplication sharedApplication].effectiveAppearance;
+    return [[now bestMatchFromAppearancesWithNames:@[NSAppearanceNameAqua, NSAppearanceNameDarkAqua]] isEqualToString:NSAppearanceNameAqua];
 }
 
 // Whether Settings was picked since the last time.

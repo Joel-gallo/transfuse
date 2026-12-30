@@ -1,5 +1,5 @@
 // Clicks and types inside the app, for tests/use-mac.sh. The app stays in the background.
-// $STEPS is a file with a step on each line: click X Y | double X Y | type TEXT | key CODE CHARACTER [cmd] | wait SECONDS | mark FILE | frame FILE
+// $STEPS is a file with a step on each line: click X Y | double X Y | type TEXT | key CODE CHARACTER [cmd] | wait SECONDS | mark FILE | frame FILE | system light or dark
 #import <Cocoa/Cocoa.h>
 
 static void on(void (^b)(void)) { dispatch_sync(dispatch_get_main_queue(), b); }
@@ -37,6 +37,8 @@ static void run(void) {
         NSArray<NSString *> *p = [line componentsSeparatedByString:@" "];
         if ([p[0] isEqual:@"click"]) click(p[1].doubleValue, p[2].doubleValue, 1);
         else if ([p[0] isEqual:@"double"]) for (int i = 1; i < 3; i++) click(p[1].doubleValue, p[2].doubleValue, i);
+        // As if the system went light or dark. Only this app sees it.
+        else if ([p[0] isEqual:@"system"]) { on(^{ NSApp.appearance = [NSAppearance appearanceNamed:[p[1] isEqual:@"light"] ? NSAppearanceNameAqua : NSAppearanceNameDarkAqua]; }); usleep(300000); }
         // The size of the window.
         else if ([p[0] isEqual:@"frame"]) on(^{ [NSStringFromSize(window().frame.size) writeToFile:p[1] atomically:YES encoding:NSUTF8StringEncoding error:nil]; });
         else if ([p[0] isEqual:@"wait"]) usleep(p[1].doubleValue * 1e6);

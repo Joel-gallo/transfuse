@@ -1,4 +1,4 @@
-/// What Blood's ui package doesn't do for a Mac window. It does nothing on Windows and Linux.
+/// What Blood's ui package doesn't do for a Mac window. Only `light` does something on Windows, and nothing does on Linux.
 namespace transfuse.app
 
 extern service MacWindow {
@@ -10,4 +10,6 @@ extern service MacWindow {
     fn doubled(mut x: f32, mut y: f32, mut w: f32) -> bool = "transfuse_window_doubled"
     /// Whether Settings was picked there since the last time.
     fn settings() -> bool = "transfuse_window_settings"
+    /// Whether the system is set to light.
+    fn light() -> bool = "transfuse_window_light"
 }
