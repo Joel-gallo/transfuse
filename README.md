@@ -1,6 +1,6 @@
 # Transfuse
 
-A 2 MB API client for Mac, Windows and Linux. It imports your Postman and Bruno collections and OpenAPI files, and needs no account. Written in [Blood](https://blood-lang.org).
+A 1.98 MB API client for Mac, Windows and Linux. It imports your Postman and Bruno collections and OpenAPI files, and needs no account. Written in [Blood](https://blood-lang.org).
 
 > **Transfuse is new.** Version 0.1.0 came out in December 2026, and it's built with Blood, a language that is still in early development. Expect some bugs, and keep a backup of requests you can't lose. Your requests are sent by your system's own `curl`, and [WebSockets](#websockets) and encrypted [gRPC](#grpc) calls use other parts of your system for the connection. Blood's own encryption isn't used.
 
@@ -497,7 +497,7 @@ Postman 12.42.3 and Transfuse, on the same machine for each system. The sizes ar
 
 | | Transfuse | Postman |
 |---|---|---|
-| **Mac**, installed | 2.0 MB | 479 MB |
+| **Mac**, installed | 1.98 MB | 479 MB |
 | **Mac**, memory when idle | 59 MB | about 400 MB |
 | **Windows**, installed | 2.5 MB | 583 MB |
 | **Windows**, memory when idle | 82 MB | 361 MB |
