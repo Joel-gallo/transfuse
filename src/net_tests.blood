@@ -9,6 +9,12 @@ test "curl's settings can't be broken out of" {
     assert text.contains("\nrequest = \"PUT\"\n") && !text.contains("\nlocation")
 }
 
+test "a query is sent with its body and the type of it" {
+    let text = Request { method: "QUERY", url: "a.test", body: "{}" }.curl_config()
+    assert text.contains("\nrequest = \"QUERY\"\n") && text.contains("\ndata-raw = \"{}\"\n")
+    assert text.contains("\nheader = \"Content-Type: application/json\"\n") && !text.contains("\nlocation")
+}
+
 test "what curl says becomes a reply" {
     let notes = "HTTP/1.1 302 Found\r\nLocation: /b\r\n\r\nHTTP/2 200 \r\nA: b\r\n\r\n\n200 0.012345 60"
     let r = Reply.of(true, notes, [104u8, 105])

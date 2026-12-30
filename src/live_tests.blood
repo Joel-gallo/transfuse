@@ -21,7 +21,7 @@ test "real requests and replies" {
         assert text.starts_with("{\n  \"method\": \"GET\",\n  \"path\": \"/a?x=[1]\",")
 
         let body = "{\"a\": \"日本 \\\\ \\\"\",\n\t\"b\": 1}\r\n"
-        for method in ["POST", "PUT", "PATCH", "DELETE"] {
+        for method in ["POST", "PUT", "PATCH", "DELETE", "QUERY"] {
             let r = send(Request { method: method.clone(), url: "$AT/x", body: body.clone() })?
             let got = std.json.decode_value_bytes(r.body, 9)?
             assert text_of(got, "method") == method && text_of(got, "body") == body

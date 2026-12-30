@@ -22,7 +22,7 @@ Transfuse is free and open source, for personal and commercial use.
 
 ## What it does
 
-1. Sends a request with a method, an address, headers and a body.
+1. Sends a request with a method, an address, headers and a body. The methods include `QUERY`, which asks for something with a body.
 2. Edits the query and forms as tables, and [uploads files](#queries-forms-and-files).
 3. Makes a request from a pasted [curl command](#curl-commands), and copies one as curl.
 4. [Runs a whole folder](#run-a-folder) of requests, also [from the command line](#run-from-the-command-line) and [once for each row of a file](#run-a-folder-with-a-data-file), and [uses a value from one reply](#use-a-value-from-a-reply) in the next request.
@@ -121,6 +121,13 @@ To make a `.p12` file from PEM files, run `openssl pkcs12 -export -in cert.pem -
 2. Beside Appearance, choose System, Light or Dark.
 
 System is chosen at first. The app then follows your computer, also while it is open. On Linux, the app asks the desktop when its window opens and each time you come back to it. If the desktop doesn't answer, the app is dark.
+
+## Resize the parts of the window
+
+- To make the list wider or narrower, drag the line to its right.
+- To give the request or the reply more room, drag the line between them.
+
+Each part has a smallest size. The app remembers the sizes in `~/Transfuse/.layout`. To go back to the first ones, close the app and delete that file.
 
 ## Run a folder
 

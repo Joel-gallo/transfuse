@@ -125,6 +125,36 @@ test "the mouse and the keyboard work every part of the window" {
     }
 }
 
+test "the lines between the parts of the window can be moved" {
+    provide { std.sys.MemFs } {
+        let r = rig()
+        // The list ends at 232 and the request at 630.
+        r.does(.Move { x: 233.0, y: 400.0 })
+        assert r.s.near
+        r.does(.Down { x: 233.0, y: 400.0 })
+        r.does(.Move { x: 283.0, y: 400.0 })
+        assert r.s.sizing && r.s.layout.side_in(1180.0) == 282.0
+        r.does(.Up { x: 283.0, y: 400.0 })
+        assert !r.s.sizing && transfuse.layout_in("/box").side == 282.0
+
+        let ask = r.s.layout.ask_in(1180.0)
+        let x = 282.0 + ask + 2.0
+        r.does(.Move { x, y: 400.0 })
+        r.does(.Down { x, y: 400.0 })
+        r.does(.Move { x: x + 100.0, y: 400.0 })
+        r.does(.Up { x: x + 100.0, y: 400.0 })
+        assert r.s.layout.ask_in(1180.0) == ask + 100.0
+        assert App.start("/box").layout.ask_in(1180.0) == ask + 100.0
+
+        r.does(.Move { x: 400.0, y: 400.0 })
+        assert !r.s.near
+        // The parts still work where they are now.
+        r.click(400.0, 400.0)
+        r.type_text("A: b")
+        assert r.s.headers.text == "A: b"
+    }
+}
+
 test "an import brings its environments, and one of them is used" {
     provide { std.sys.MemFs } {
         transfuse.old_shop()?

@@ -1,7 +1,7 @@
 /// One saved request, and the `.http` text it is kept as.
 namespace transfuse
 
-pub const METHODS: [str; 7] = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]
+pub const METHODS: [str; 8] = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "QUERY"]
 
 /// `headers` is what the user typed, one `Name: value` a line.
 @derive(Eq)
