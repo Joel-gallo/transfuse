@@ -49,6 +49,16 @@ pub enum Msg {
     Updates(bool)
     /// Opens the page of the new version.
     GetNew
+    /// Opens or closes the settings.
+    Settings
+    /// Shows the history in the list, or the saved requests again.
+    History
+    /// Opens a request from the history, by its place in it.
+    Again(u64)
+    /// Turns the history on or off, which also empties it.
+    KeepHistory(bool)
+    /// Shows the folder with the saved requests.
+    ShowFolder
     Url(str)
     Tab(Which)
     Act { which: Which, act: transfuse.Act, pane: transfuse.Pane }
@@ -155,6 +165,15 @@ pub struct App {
     newer: str = ""
     get_new: bool = false
     update_url: str = transfuse.UPDATE_URL
+    settings: bool = false
+    /// The requests that were sent, the newest last, and whether they are kept.
+    past: Vec<transfuse.Sent> = []
+    keep_past: bool = true
+    /// Whether the list shows them, the one that is being sent, and the day it is.
+    on_past: bool = false
+    now_past: Option<transfuse.Sent> = .None
+    today: i64 = 0
+    show_folder: bool = false
 }
 
 pub fn App.start(folder: str) -> App needs { std.sys.Fs } {
@@ -166,6 +185,7 @@ pub fn App.start(folder: str) -> App needs { std.sys.Fs } {
     s.envs = transfuse.envs_in(folder)
     s.env = transfuse.chosen_env(folder)
     s.show_vars()
+    if transfuse.past_in(folder) is .Some(list) { s.past = list.clone() } else { s.keep_past = false }
     s.looked = transfuse.look_state(folder)
     // Before 0.11 there was no count of the requests, so someone who comes from there is told about it.
     s.explain = s.looked.is_empty() || s.looked == "seen" || (s.looked != "off" && transfuse.sent_count(folder) is .None)
@@ -418,6 +438,8 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
     let listed = s.menu
     // Doing anything else closes the menu.
     if !(msg is .Autosave || msg is .Start) { s.menu = .None }
+    // These show something where the settings are.
+    if msg is .New || msg is .NewIn(_) || msg is .Open(_) || msg is .Again(_) || msg is .Send || msg is .Run(_) || msg is .Import { s.settings = false }
     match move msg {
         .Start => cmds.focus(url_id())
         .Updates(on) => {
@@ -429,6 +451,29 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
             transfuse.keep_sent(s.folder, on, 0)
         }
         .GetNew => s.get_new = true
+        .Settings => s.settings = !s.settings
+        .History => { s.on_past = !s.on_past; s.find = "" }
+        .KeepHistory(on) => {
+            transfuse.clear_past(s.folder, on)
+            s.past = []
+            s.keep_past = on
+            s.now_past = .None
+        }
+        .ShowFolder => s.show_folder = true
+        .Again(i) => {
+            if i >= s.past.len() { return }
+            let p = s.past[i].clone()
+            if !s.leave() { return }
+            for k in 0..s.saved.len() {
+                if s.saved[k].name == p.name && s.saved[k].request.to_file() == p.request().to_file() { s.open_saved(k); return }
+            }
+            // The saved one is different now or gone, so this is a new one. Its name says which folder's values it uses.
+            s.show(p.request())
+            s.open = .None
+            s.name = p.name.clone()
+            s.show_vars()
+            if p.cut { s.trouble = "The body was too long for the history" }
+        }
         .New => { if s.leave() { s.fresh("", mut cmds) } }
         .NewIn(dir) => { if s.leave() { s.fresh("$dir/", mut cmds) } }
         .Fold(dir) => {
@@ -443,13 +488,7 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
             let name = s.saved[i].name.clone()
             if !s.leave() { return }
             for k in 0..s.saved.len() {
-                if s.saved[k].name != name { continue }
-                let r = s.saved[k].request.clone()
-                s.name = name
-                s.open = .Some(k)
-                s.show(r)
-                s.show_vars()
-                break
+                if s.saved[k].name == name { s.open_saved(k); break }
             }
         }
         .Delete => {
@@ -576,7 +615,9 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
             s.run = Run {}
             if s.open is .None { s.dirty = true }
             let _ = s.store()
-            let (full, missing) = transfuse.filled(s.folder, if s.open is .Some(i) { s.saved[i].name } else { s.name }, s.env, r)
+            let name = if s.open is .Some(i) { s.saved[i].name.clone() } else { s.name.clone() }
+            s.now_past = .Some(transfuse.Sent.of(name, r))
+            let (full, missing) = transfuse.filled(s.folder, name, s.env, r)
             if missing is .Some(name) {
                 let where_ = if s.env.is_empty() { ". Choose an environment at the top right, or add it" } else { " in the ${s.env} environment. Add it" }
                 s.stop()
@@ -590,7 +631,7 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
             s.outbox = .Some(move full)
         }
         // Escape is easy to press, so it leaves an open WebSocket alone.
-        .Cancel => if listed is .None && !(s.talk.line is .Open) { s.stop() }
+        .Cancel => if s.settings { s.settings = false } else if listed is .None && !(s.talk.line is .Open) { s.stop() }
         .HangUp => if s.talk.line is .Open { s.talk.line = .Closing }
         .CopyReply => s.copied = .Some(s.code(s.answer).text.clone())
         .Save => { s.dirty = true; let _ = s.store() }
@@ -622,6 +663,20 @@ pub fn App.take_curl(mut s: App, clip: str) needs { std.sys.Fs } {
     let report = "Made from a curl command. Left out:\n\n"
     for line in notes { report.push("- $line\n") }
     s.reply = transfuse.Code.of(report, "", false)
+}
+
+priv fn App.open_saved(mut s: App, k: u64) needs { std.sys.Fs } {
+    let r = s.saved[k].request.clone()
+    s.name = s.saved[k].name.clone()
+    s.open = .Some(k)
+    s.show(r)
+    s.show_vars()
+}
+
+/// Puts the request that was sent in the history.
+fn App.remember(mut s: App, status: i64, micros: i64) needs { std.sys.Fs, std.sys.Clock } {
+    let .Some(p) = std.mem.replace(mut s.now_past, .None) else { return }
+    if s.keep_past { transfuse.add_past(s.folder, mut s.past, transfuse.Sent { at: transfuse.local_s(), status, micros, ..p }) }
 }
 
 /// Starts a new request, whose name begins with the folder it goes into.
@@ -857,6 +912,7 @@ fn App.step(mut s: App) needs { std.sys.Fs } {
     let found: Option<transfuse.Request> = .None
     for item in s.saved { if item.name == name { found = .Some(item.request.clone()) } }
     let .Some(r) = found else { s.arrived(transfuse.Reply { error: "It was renamed or deleted" }); return }
+    s.now_past = .Some(transfuse.Sent.of(name, r))
     let (full, missing) = transfuse.filled(s.folder, name, s.env, r)
     if missing is .Some(what) { s.arrived(transfuse.Reply { error: "{{$what}} has no value" }); return }
     if full.lost_file() is .Some(why) { s.arrived(transfuse.Reply { error: why }); return }
@@ -904,12 +960,14 @@ fn exchange(mut s: App, mut wire: Option<transfuse.Wire>, mut sign: Option<trans
         if w.pump() {
             let got = transfuse.Wire.finish(move w)
             if got.status == 401 && s.held is .Some(r) { transfuse.expire_token(s.folder, r) }
+            s.remember(got.status, got.micros)
             s.arrived(got)
             return true
         }
         // One request that never ends would hold up the others.
         if s.run.on && transfuse.now_ms() > s.sent_ms + RUN_WAIT_MS {
             transfuse.Wire.drop(move w)
+            s.remember(0, 0)
             s.arrived(transfuse.Reply { error: "There was no complete reply within a minute" })
             return true
         }
@@ -925,7 +983,7 @@ fn exchange(mut s: App, mut wire: Option<transfuse.Wire>, mut sign: Option<trans
     }
     if transfuse.is_socket(r.url) {
         s.sending = false
-        if s.run.on { s.sending = true; s.arrived(transfuse.Reply { error: "A WebSocket can't be part of a run" }) } else { transfuse.count_sent(s.folder); s.talk.dial = .Some(r) }
+        if s.run.on { s.sending = true; s.arrived(transfuse.Reply { error: "A WebSocket can't be part of a run" }) } else { transfuse.count_sent(s.folder); s.remember(0, 0); s.talk.dial = .Some(r) }
         return true
     }
     // Curl reads settings of up to 10 MB.
@@ -971,7 +1029,7 @@ fn look(mut s: App, mut asked: Option<transfuse.Wire>) -> bool needs { std.sys.F
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, ui.WindowHost } {
+    provide { std.sys.Host, ui.WindowHost, MacWindow } {
         if std.sys.Env.arg(0) == .Some("mcp") {
             let ended: Option<()> = try transfuse.serve(folder())
             return if ended is .Some(_) { 0 } else { 1 }
@@ -1000,6 +1058,7 @@ pub fn main() -> u8 {
         let running = true
         while running {
             let host = r.window_handle(ui.app.MAIN)
+            s.today = transfuse.local_s() / 86_400
             r.set_idle_wait_ms(if wire is .Some(_) || s.run.on { LOOK_MS } else if socket is .Some(_) { talk_wait(s) } else if sign is .Some(_) { 20 } else if picker is .Some(_) || asked is .Some(_) { 50 } else { ui.app.DEFAULT_IDLE_WAIT_MS })
             running = r.next(
                 mut s,
@@ -1025,7 +1084,12 @@ pub fn main() -> u8 {
                 let _ = r.with_window(ui.app.MAIN, { mut w => found = w.font(ui.FACE_USER, "Noto Sans Mono CJK SC", 0) })
                 if found { s.code_face = ui.FACE_USER; r.invalidate(ui.app.MAIN) }
             }
+            if first { MacWindow.start() }
             first = false
+            if MacWindow.settings() { s.settings = !s.settings; s.menu = .None; r.invalidate(ui.app.MAIN) }
+            let (x, y, w): (f32, f32, f32) = (0.0, 0.0, 0.0)
+            if MacWindow.doubled(mut x, mut y, mut w) && on_bar(s, x, y, w) { MacWindow.zoom() }
+            if s.show_folder { s.show_folder = false; let _ = transfuse.open_page(s.folder) }
             if choose(mut s, mut picker) { r.invalidate(ui.app.MAIN) }
             if exchange(mut s, mut wire, mut sign) { r.invalidate(ui.app.MAIN) }
             if converse(mut s, mut socket) { r.invalidate(ui.app.MAIN) }

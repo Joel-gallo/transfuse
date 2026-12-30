@@ -20,5 +20,10 @@ Package {
     ]
     windows: Windows { icon: "assets/transfuse.ico", product: "Transfuse", description: "Transfuse" }
     // Without this, Windows opens a black console window beside the app.
-    ffi: Ffi { windows: Link { ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"] } }
+    ffi: Ffi {
+        symbols: ["transfuse_window_*"]
+        macos: Link { c_sources: ["src/window_mac.m"], c_flags: ["-fobjc-arc"], frameworks: ["AppKit"] }
+        linux: Link { c_sources: ["src/window_other.c"] }
+        windows: Link { c_sources: ["src/window_other.c"], ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"] }
+    }
 }

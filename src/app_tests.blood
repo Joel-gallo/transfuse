@@ -176,3 +176,70 @@ test "the list shows folders, and a search opens them" {
     s.find = "nothing"
     assert lines(s).is_empty()
 }
+
+/// Sends what is open, and lets it get a reply.
+priv fn sent(mut s: App, status: i64) needs { std.sys.Fs, std.sys.Clock } {
+    tell(mut s, .Send)
+    s.remember(status, 1500)
+    s.arrived(sample())
+}
+
+test "requests that were sent are in the history, and open again" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed } {
+        let s = App.start("/box")
+        assert s.keep_past && s.past.is_empty()
+        tell(mut s, .Url("{{host}}/x"))
+        tell(mut s, .Name("Shop/One"))
+        std.sys.Fs.write("/box/variables.env", std.bytes.of_str("host=a.test"))?
+        sent(mut s, 200)
+        tell(mut s, .Url("b.test/{\"q\"}\n"))
+        sent(mut s, 0)
+        assert s.past.len() == 2 && s.past[0].url == "{{host}}/x" && s.past[1].status == 0
+
+        // The last one is the same as the saved one. The first isn't any more, so it opens as a new one.
+        tell(mut s, .New)
+        tell(mut s, .Settings)
+        tell(mut s, .Again(1))
+        assert s.open == .Some(0) && s.name == "Shop/One" && !s.settings
+        tell(mut s, .Again(0))
+        assert s.open is .None && s.url == "{{host}}/x" && s.name == "Shop/One"
+        sent(mut s, 200)
+        assert s.saved.len() == 2 && s.saved[1].name == "Shop/One 2" && s.past[2].name == "Shop/One 2"
+
+        // A half-written line and a request with a long body.
+        std.sys.Fs.write("/box/.history", std.bytes.of_str("${std.sys.Fs.read_text("/box/.history")?}{\"at\":1"))?
+        let again = App.start("/box")
+        assert again.past == s.past
+        assert std.sys.Fs.read_text("/box/.history")?.split("\n").len() == 4
+        tell(mut again, .New)
+        tell(mut again, .Url("c.test"))
+        again.body = transfuse.Code.of(std.text.repeat("x", 200_000), "json", true)
+        sent(mut again, 200)
+        tell(mut again, .New)
+        tell(mut again, .Delete)
+        tell(mut again, .Delete)
+        again.saved = []
+        tell(mut again, .Again(3))
+        assert again.url == "c.test" && again.body.text == "" && again.trouble.contains("too long")
+
+        // Only the last ones stay.
+        for i in 0..transfuse.HISTORY_MAX { transfuse.add_past("/box", mut again.past, transfuse.Sent.of("$i", transfuse.Request { url: "u" })) }
+        assert again.past.len() == transfuse.HISTORY_MAX && again.past[0].name == "0"
+        assert App.start("/box").past == again.past
+
+        // Turning it off empties it and stays that way.
+        tell(mut again, .KeepHistory(false))
+        assert again.past.is_empty() && std.sys.Fs.read_text("/box/.history")? == "off\n"
+        tell(mut again, .New)
+        tell(mut again, .Url("d.test"))
+        sent(mut again, 200)
+        assert again.past.is_empty() && !App.start("/box").keep_past
+        tell(mut again, .KeepHistory(true))
+        assert App.start("/box").keep_past
+    }
+}
+
+test "days have names" {
+    assert transfuse.day_text(20_817, 20_817) == "Today" && transfuse.day_text(20_816, 20_817) == "Yesterday"
+    assert transfuse.day_text(0, 20_817) == "1 January 1970" && transfuse.day_text(19_782, 20_817) == "29 February 2024"
+}

@@ -33,7 +33,8 @@ Transfuse is free and open source, for personal and commercial use.
 9. [Signs in](#sign-ins) with a token, a password, Digest, NTLM, an AWS signature or OAuth 2.0.
 10. Imports Postman collections, in the v2.0 and v2.1 formats, and Bruno collections, in the YAML and `.bru` formats.
 11. Opens [WebSockets](#websockets).
-12. Lets AI tools send your saved requests, [through MCP](#use-it-from-ai-tools).
+12. Keeps a [history](#history) of what you sent.
+13. Lets AI tools send your saved requests, [through MCP](#use-it-from-ai-tools).
 
 On Windows and Linux, press Ctrl instead of Command.
 
@@ -42,6 +43,7 @@ On Windows and Linux, press Ctrl instead of Command.
 | Return in the address, or Command-Return anywhere | Sends |
 | Command-N | Starts a new request |
 | Command-S | Saves now. Changes to a saved request are also saved by themselves. |
+| Command-comma | Opens Settings |
 | Escape | Cancels the request. It leaves an open WebSocket alone. |
 
 ## Folders
@@ -51,6 +53,14 @@ On Windows and Linux, press Ctrl instead of Command.
 3. To find a request, type part of its name, folder or address in Search.
 
 Folders are real folders in `~/Transfuse`. To rename, move or delete a whole folder, do it in Finder or your file manager, then open Transfuse again.
+
+## History
+
+1. Click History at the bottom of the list. It shows the last 200 requests you sent from the window, the newest first, with their status.
+2. Click one to open it as it was when you sent it. If the saved request has changed since, it opens as a new request.
+3. To clear the history or turn it off, open Settings.
+
+The history is one file on your computer, `~/Transfuse/.history`, in plain text. It holds requests as you typed them, so `{{names}}` stay names, but a token typed into a header is in it. Deleting a saved request doesn't remove it from the history. Replies and requests from AI tools aren't kept there, and neither is a body over 100 KB.
 
 ## Run a folder
 
@@ -231,7 +241,7 @@ Once a day, the app asks `transfuseapp.com` if there is a new version. If there 
 
 - **What it sends:** the version of the app, the system (`mac`, `windows` or `linux`), whether this is its first check of the day, the week or the last four weeks, and how many requests were sent since the last check. It never says what the requests were or where they went. There is no number or name that stands for you or your computer.
 - **What we keep:** how many checks came in each day, and the total of the requests. That tells us how much Transfuse is used. We don't store your internet address.
-- **Turning it off:** click "Updates: on" at the bottom of the list. The app explains the check the first time it opens, and doesn't check before you have had a chance to turn it off.
+- **Turning it off:** open Settings and click Turn off beside "Look for updates". The app explains the check the first time it opens, and doesn't check before you have had a chance to turn it off.
 - **AI tools:** the MCP server never checks.
 
 The code of both sides is in [src/update.blood](src/update.blood) and [updates/worker.js](updates/worker.js).
@@ -253,7 +263,7 @@ The app's own code is Blood. It relies on three things that are not:
 
 - The system's `curl` program sends the requests. Blood's own TLS is early and unaudited, so it isn't used. The address, headers and body go to curl through a pipe, so they don't show in the list of running programs.
 - For WebSockets, Blood packs and unpacks the messages. A short script in [src/pipe.blood](src/pipe.blood) carries them over the encrypted connection, in Perl on a Mac and PowerShell on Windows. On Linux, `openssl` and `bash` do it.
-- Blood's `ui` package draws the window. Its lowest layer is Objective-C on the Mac and C on Windows and Linux.
+- Blood's `ui` package draws the window. Its lowest layer is Objective-C on the Mac and C on Windows and Linux. [src/window_mac.m](src/window_mac.m) adds the Settings menu and the double-click on a Mac.
 
 ## Build and test
 
