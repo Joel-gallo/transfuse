@@ -11,7 +11,7 @@ pub struct Reply {
     body: Vec<u8> = []
 }
 
-const AGENT: str = "Transfuse/0.11"
+const AGENT: str = "Transfuse/0.13"
 
 /// Macs and Windows come with curl. The full path keeps another program with that name out.
 fn curl_path() -> str {
@@ -23,6 +23,8 @@ fn curl_path() -> str {
 }
 
 const WINDOWS: bool = std.os.target() == .Windows
+/// Its letters are wider.
+const LINUX: bool = std.os.target() == .Linux
 const MAC: bool = std.os.target() == .MacOs
 priv const MAX_REPLY: u64 = 268_435_456
 

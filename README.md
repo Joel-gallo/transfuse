@@ -1,6 +1,6 @@
 # Transfuse
 
-A 1.8 MB API client for Mac, Windows and Linux. It imports your Postman and Bruno collections and OpenAPI files, and needs no account. Written in [Blood](https://blood-lang.org).
+A 1.9 MB API client for Mac, Windows and Linux. It imports your Postman and Bruno collections and OpenAPI files, and needs no account. Written in [Blood](https://blood-lang.org).
 
 > **Transfuse is new.** Version 0.1.0 came out in December 2026, and it's built with Blood, a language that is still in early development. Expect some bugs, and keep a backup of requests you can't lose. Your requests are sent by your system's own `curl`, and [WebSockets](#websockets) use other programs of your system. Blood's own networking code isn't used for them.
 
@@ -38,7 +38,7 @@ Transfuse is free and open source, for personal and commercial use.
 14. Keeps a [history](#history) of what you sent.
 15. Keeps [cookies](#cookies) between requests.
 16. Sends requests through a [proxy](#proxy).
-17. Shows a [client certificate](#client-certificates) to servers that ask for one.
+17. Shows a [client certificate](#client-certificates) to servers that ask for one, on a Mac and on Linux.
 18. Is [light or dark](#light-and-dark), or follows your system.
 19. Lets AI tools send your saved requests, [through MCP](#use-it-from-ai-tools).
 
@@ -94,19 +94,14 @@ The cookies are in one file, `~/Transfuse/.cookies`, in plain text. They can sig
 
 ## Client certificates
 
-Some servers only talk to someone who has a certificate. To use yours:
+Some servers only talk to someone who has a certificate. This works on a Mac and on Linux, and not on Windows yet. To use yours:
 
 1. Open Settings and click Add beside Client certificates.
 2. Type the host, such as `api.example.com`. Add a port, such as `api.example.com:8443`, to use the certificate only there.
 3. Choose the certificate file. If the key is in a file of its own, choose that too.
 4. If the file has a passphrase, type it.
 
-| | Certificate files that work |
-|---|---|
-| **Mac** and **Linux** | `.p12` or `.pfx`, or a PEM file with its key in the same file or in another one |
-| **Windows** | `.p12` or `.pfx` only |
-
-To make a `.p12` file from PEM files, run `openssl pkcs12 -export -in cert.pem -inkey key.pem -out cert.p12`.
+The file can be a `.p12` or `.pfx`, or a PEM file with its key in the same file or in another one.
 
 - The certificate is used only for the host you typed, also when that host gives out OAuth 2.0 tokens. Subdomains need their own.
 - Redirects from that host aren't followed, because `curl` would show the certificate to the next server too. You see the redirect as the reply.

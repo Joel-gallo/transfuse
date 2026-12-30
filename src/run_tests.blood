@@ -154,18 +154,16 @@ test "real requests, tokens and update checks go through the proxy" {
 
 test "a real server that wants a client certificate gets it, and no other server does" {
     provide { std.sys.Host } {
-        if std.sys.Env.var("TRANSFUSE_LIVE") is .None { return }
+        if transfuse.WINDOWS || std.sys.Env.var("TRANSFUSE_LIVE") is .None { return }
         // Curl gives a colon and a backslash a meaning of their own.
-        let dir = box(if transfuse.WINDOWS { "transfuse certs" } else { "transfuse: a\\b certs" })
+        let dir = box("transfuse: a\\b certs")
         clean(dir)
         let s = App.start(dir)
-        // The other formats don't work on Windows.
-        let names: Vec<str> = if transfuse.WINDOWS { ["client.p12"] } else { ["client.p12", "client.pem", "client.key"] }
-        for name in names {
+        for name in ["client.p12", "client.pem", "client.key"] {
             assert send_to(mut s, "127.0.0.1:8765/$name") == 200
             s.save_reply(s.replies, std.path.join(dir, name))
         }
-        let kinds: Vec<(str, str)> = if transfuse.WINDOWS { [("client.p12", "")] } else { [("client.p12", ""), ("client.pem", "client.key")] }
+        let kinds: Vec<(str, str)> = [("client.p12", ""), ("client.pem", "client.key")]
         for (file, key) in kinds {
             tell(mut s, .Cert { i: 0, cert: .Some(transfuse.Cert { host: "localhost:8767", file: std.path.join(dir, file), key: if key.is_empty() { "" } else { std.path.join(dir, key) }, pass: "p w" }) })
             let get = transfuse.Request { url: "https://localhost:8767/" }

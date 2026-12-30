@@ -144,14 +144,6 @@ jobs:
           blood test
           if ($LASTEXITCODE) { exit 1 }
           Stop-Process $s
-      - name: Say why a client certificate doesn't work
-        if: failure() && matrix.part == 'test'
-        run: |
-          curl.exe -V
-          curl.exe -s localhost:8765/client.p12 -o client.p12
-          foreach ($more in @(@(), @('--tls-max', '1.2'))) { curl.exe -q -v -k -m 10 --cert-type P12 --cert client.p12 --pass 'p w' @more https://localhost:8767/ 2>&1 | Out-String }
-          certutil -p 'p w' -dump client.p12
-          exit 0
       - name: Build
         if: matrix.part == 'app'
         run: |
