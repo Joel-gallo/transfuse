@@ -691,3 +691,28 @@ test "checks are typed in their tab, and show how the reply was" {
         assert r.s.run.bad == 1 && r.s.run.steps[0].error == "Check failed: status is 418. It is 200."
     }
 }
+
+test "someone without requests sees how to start" {
+    provide { std.sys.MemFs } {
+        let r = rig()
+        let welcome = ui.key("root").child("main").child("panes").child("answer").child("welcome")
+        assert r.s.is_new()
+        r.does(.Activate { id: welcome.child("import").child("action") })
+        assert r.s.choosing == .Some(.Import)
+        r.does(.Activate { id: welcome.child("curl").child("action") })
+        assert r.s.curling
+        r.s.paste_curl("hello")
+        assert !r.s.curling && r.s.no_curl && r.s.is_new()
+        r.w.invalidate()
+        r.frame()
+        r.s.paste_curl("curl https://a.test/x \\\n  -H 'A: b'")
+        assert !r.s.no_curl && !r.s.is_new() && r.s.url == "https://a.test/x" && r.s.headers.text == "A: b"
+        // It is gone as soon as there is an address, and for good once something is saved.
+        tell(mut r.s, .New)
+        assert r.s.is_new() == r.s.saved.is_empty()
+        tell(mut r.s, .Url("b.test"))
+        assert !r.s.is_new()
+        transfuse.save("/box", "One", transfuse.Request { url: "a.test" })?
+        assert !App.start("/box").is_new()
+    }
+}

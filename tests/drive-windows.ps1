@@ -77,7 +77,9 @@ function Memory {
 
 Front
 "RESULT memory idle: $(Memory) KB"
-Click 600 66; Keys 'localhost:8765/users'; Keys '{ENTER}'; Sent 'GET /users'
+Set-Clipboard 'nothing'; Click 750 338; Shot welcome   # Paste a curl command, on the first screen
+Set-Clipboard 'curl localhost:8765/users'; Click 750 338
+Click 600 66; Keys '{ENTER}'; Sent 'GET /users'
 Shot reply
 "RESULT memory with a reply: $(Memory) KB"
 if (!(Expect 'Ada Lovelace')) { Fail 'copying a reply' }

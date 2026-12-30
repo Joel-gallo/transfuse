@@ -2,11 +2,12 @@
 
 ## 2026-12-30
 
-Transfuse 0.9.2 fixes problems on Windows, 0.10.0 looks for updates, 0.11.0 adds WebSockets, 0.12.0 adds a history and settings, and 0.13.0 adds GraphQL, event streams, checks, cookies and a command line.
+Transfuse 0.9.2 fixes problems on Windows, 0.10.0 looks for updates, 0.11.0 adds WebSockets, 0.12.0 adds a history and settings, 0.13.0 adds GraphQL, event streams, checks, cookies and a command line, and 0.14.0 adds a first screen and client certificates on Windows.
 
 ### Added
 
-- **Next version:** Client certificates work on Windows too, from a `.p12` or `.pfx` file. While it is in Settings, Windows keeps a copy in a certificate store of its own, called Transfuse, because `curl` can only use the key from there.
+- **0.14.0:** A first screen for new users. It says how to send a request, and has buttons to import a collection and to paste a curl command. It goes away when you type an address, and stays away once a request is saved.
+- **0.14.0:** Client certificates work on Windows too, from a `.p12` or `.pfx` file. While it is in Settings, Windows keeps a copy in a certificate store of its own, called Transfuse, because `curl` can only use the key from there.
 - **0.13.0:** Checks. In the new Checks tab, write what a reply has to be like, such as `status is 200` or `data.id exists`. The app says above the reply which ones failed. In a run of a folder and with `transfuse run`, a failed check makes the request fail. A request that should give an error can say so with `status is 404`, and then counts as good.
 - **0.13.0:** Live event streams (server-sent events), which many AI services use for their replies. Each event shows when it comes, with the time in front, until the stream ends or you click Stop. Before, nothing showed until the stream ended, and one that didn't end never showed.
 - **0.13.0:** Save a reply as a file. Click Save beside Copy and choose where. It writes the exact bytes the server sent, also for pictures and other replies that aren't text. Before, those couldn't be used at all.

@@ -93,6 +93,7 @@ pub enum Msg {
     Save
     Autosave
     Import
+    PasteCurl
     Quit
 }
 
@@ -225,6 +226,9 @@ pub struct App {
     pasting: Option<Which> = .None
     /// A `curl` command that was pasted into the address, with its line ends gone.
     curled: Option<str> = .None
+    /// The first screen wants the `curl` command that is on the clipboard, and whether there was none.
+    curling: bool = false
+    no_curl: bool = false
     /// The user wants to pick a file, and what the open dialog is for.
     choosing: Option<Want> = .None
     wants: Option<Want> = .None
@@ -844,8 +848,21 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
             let _ = if s.open is .Some(_) { s.store() } else { s.store_vars() }
         }
         .Import => s.choosing = .Some(.Import)
+        .PasteCurl => s.curling = true
         .Quit => { let _ = s.store(); cmds.quit() }
     }
+}
+
+/// Whether nothing was saved, typed or sent yet, so the app says how to start.
+pub fn App.is_new(s: App) -> bool {
+    s.saved.is_empty() && s.url.trim().is_empty() && s.headers.text.trim().is_empty() && s.body.text.is_empty() && s.result is .None && !s.sending && !s.imported && s.run.dir.is_empty()
+}
+
+/// Makes a request from the command on the clipboard, for the button of the first screen.
+pub fn App.paste_curl(mut s: App, clip: str) needs { std.sys.Fs } {
+    s.curling = false
+    s.no_curl = transfuse.from_curl(clip) is .None
+    if !s.no_curl { s.curled = .Some(clip.clone()); s.take_curl(clip) }
 }
 
 /// Makes a new request from a pasted command. `clip` is what is on the clipboard, which still has its line ends.
@@ -1424,6 +1441,7 @@ pub fn main() -> u8 {
                         let _ = ui.engine.host_clipboard_write(host, text)
                         s.copied = .None
                     }
+                    if s.curling { s.paste_curl(ui.engine.host_clipboard_read(host) ?? "") }
                     if s.curled is .Some(_) { s.take_curl(ui.engine.host_clipboard_read(host) ?? "") }
                     if s.pasting is .Some(_) { s.paste(ui.engine.host_clipboard_read(host) ?? "", mut cmds) }
                 },

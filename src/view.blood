@@ -552,6 +552,7 @@ priv fn answer(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
         pane(p, mut v, "code", s.code(s.answer), s.answer, w, h, s.code_face)
         return
     }
+    if s.is_new() { welcome(s, mut v, w, h); return }
     let .Some(r) = s.result else {
         v.text("none", "Press ${if transfuse.MAC { "Return in the address or Command-Return" } else { "Enter in the address or Ctrl-Enter" }} anywhere to ${if s.on_socket() { "connect" } else { "send" }}.", v.style(quiet))
         return
@@ -566,6 +567,34 @@ priv fn answer(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
         return
     }
     pane(p, mut v, "code", s.code(s.answer), s.answer, w, h - notice, s.code_face)
+}
+
+/// What someone sees who has no requests yet, in place of a reply.
+priv fn welcome(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
+    let p = s.paint()
+    let quiet = v.style(ui.Style { color: .Some(rgb(p.quiet)), font: ui.Font.sized(13.0, ui.FACE_REGULAR) })
+    v.scroll("welcome", ui.Box { w: .Fixed(w), h: .Fixed(h), gap: 10.0, style: v.style(ui.Style { pad: ui.Insets.xy(24.0, 28.0) }) }) { mut v =>
+        v.text("title", "Send your first request", v.style(ui.Style { color: .Some(rgb(p.ink)), font: ui.Font.sized(17.0, ui.FACE_SEMIBOLD) }))
+        v.text("how", "Type an address above and press ${if transfuse.MAC { "Return" } else { "Enter" }}. You don't need an account.", quiet)
+        v.text("or", "Or start with what you have:", quiet)
+        choice(p, mut v, "import", "Import a collection", "From Postman, Bruno or an OpenAPI file.", .Import)
+        choice(p, mut v, "curl", "Paste a curl command", "Copy one first, from your browser or from the docs of an API.", .PasteCurl)
+        if s.no_curl { v.text("trouble", "There is no curl command on the clipboard. Copy one and try again.", v.style(ui.Style { color: .Some(rgb(p.red)), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })) }
+    }
+}
+
+priv fn choice(p: Paint, mut v: ui.View<Msg>, key: str, name: str, about: str, move msg: Msg) {
+    let look = v.style(ui.Style {
+        font: ui.Font.sized(13.0, ui.FACE_MEDIUM), color: .Some(rgb(p.ink)), bg: .Some(rgb(p.panel)), hover_bg: .Some(rgb(p.edge)), pressed_bg: .Some(rgb(p.edge))
+        border: .Some(rgb(p.edge)), border_w: 1.0, radius: 8.0, pad: ui.Insets { left: 14.0, top: 10.0, right: 14.0, bottom: 28.0 }
+    })
+    v.stack(key, ui.Box { h: .Fixed(56.0), max_w: 460.0 }) { mut v =>
+        v.button_box("action", name, .Fill, .Fill, look, move msg)
+        v.row("about", ui.Box { h: .Fill, align: .End, style: v.style(ui.Style { pad: ui.Insets { left: 14.0, top: 0.0, right: 14.0, bottom: 10.0 } }) }) { mut v =>
+            v.decorative()
+            v.text("line", about, v.style(ui.Style { color: .Some(rgb(p.quiet)), font: ui.Font.sized(12.0, ui.FACE_REGULAR) }))
+        }
+    }
 }
 
 /// A run of a folder: what it will send, and then how each request went. A click opens a request.
