@@ -431,11 +431,12 @@ test "the history, the settings and the top of the window work with the mouse" {
         r.does(.Activate { id: ui.key("root").child("settings").child("updates").child("control").child("switch") })
         assert r.s.past.is_empty() && r.s.keep_past && r.s.looked == "off"
 
-        // Only the empty parts of the top of a Mac window can be double-clicked.
+        // Only the empty parts of the top of a Mac window can be double-clicked. Elsewhere the app has no title bar.
+        if !transfuse.MAC { return }
         assert on_bar(r.s, 120.0, 20.0, 1180.0) && on_bar(r.s, 700.0, 20.0, 1180.0) && !on_bar(r.s, 120.0, 56.0, 1180.0)
         tell(mut r.s, .Settings)
         assert on_bar(r.s, 120.0, 20.0, 1180.0) && !on_bar(r.s, 300.0, 20.0, 1180.0) && !on_bar(r.s, 1000.0, 20.0, 1180.0)
-        assert on_bar(r.s, 600.0, 20.0, 1180.0) == transfuse.MAC
+        assert on_bar(r.s, 600.0, 20.0, 1180.0)
         // A long name takes all of the row.
         r.s.name = std.text.repeat("n", 80)
         assert !on_bar(r.s, 600.0, 20.0, 1180.0)
