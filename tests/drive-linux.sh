@@ -125,10 +125,10 @@ click 90 28; click 700 66; say 'grpc://localhost:8771'   # gRPC: finds the metho
 click 343 116; click 300 152; sleep 1; shot grpc-menu; key Down; key Return; click 1120 66; sleep .5
 shot grpc
 expect '"all": {' '"maybe": 0' || fail 'calling a gRPC method'
-click 700 66; key ctrl+a; say 'grpc://localhost:8771/shop.Orders/Chat'; key Return; sleep 1; click 1120 66
-expect '> {' '< {' '  0 OK' || fail 'using a gRPC stream'
+click 90 28; click 700 66; say 'grpc://localhost:8771/shop.Orders/Chat'; click 400 300; say '{"text": "hi"}'; key ctrl+Return; sleep 1; click 1120 66
+expect '> {"text": "hi"}' '"got hi"' '  0 OK' || fail 'using a gRPC stream'
 shot grpc-stream
-click 700 66; key ctrl+a; say 'grpcs://demo.connectrpc.com/connectrpc.eliza.v1.ElizaService/Say'; key Return; sleep 2
+click 90 28; click 700 66; say 'grpcs://demo.connectrpc.com/connectrpc.eliza.v1.ElizaService/Say'; key Return; sleep 2
 shot grpc-encrypted
 expect '"sentence": "' || fail 'calling a gRPC method with encryption'
 
