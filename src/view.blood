@@ -242,7 +242,7 @@ priv fn settings(s: App, mut v: ui.View<Msg>, w: f32) {
     let ink = v.style(ui.Style { color: .Some(rgb(p.ink)), font: ui.Font.sized(13.0, ui.FACE_MEDIUM) })
     let quiet = v.style(ui.Style { color: .Some(rgb(p.quiet)), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
     let small = ui.kit.ButtonStyle { size: .Sm }
-    v.col("settings", ui.Box { w: .Fixed(w), h: .Fill, gap: 24.0, style: v.style(ui.Style { pad: ui.Insets { left: 32.0, top: 40.0, right: 32.0, bottom: 24.0 } }) }) { mut v =>
+    v.scroll("settings", ui.Box { w: .Fixed(w), h: .Fill, gap: 24.0, style: v.style(ui.Style { pad: ui.Insets { left: 32.0, top: 40.0, right: 32.0, bottom: 24.0 } }) }) { mut v =>
         v.row("head", ui.Box { h: .Fixed(30.0), align: .Center }) { mut v =>
             v.text_box("title", "Settings", .Fill, .Fixed(26.0), v.style(ui.Style { color: .Some(rgb(p.ink)), font: ui.Font.sized(18.0, ui.FACE_SEMIBOLD) }))
             ui.kit.button(mut v, "done", "Done", small, p.kit, .Settings)
@@ -261,6 +261,12 @@ priv fn settings(s: App, mut v: ui.View<Msg>, w: f32) {
         setting(mut v, "history", "Keep a history", "Lists the last ${transfuse.HISTORY_MAX} requests you sent. It is kept only on this computer, as plain text. Turning it off also clears it.", ink, quiet) { mut v =>
             if !s.past.is_empty() { ui.kit.button(mut v, "clear", "Clear", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .KeepHistory(true)) }
             ui.kit.button(mut v, "switch", if kept { "Turn off" } else { "Turn on" }, small, p.kit, .KeepHistory(!kept))
+        }
+        let jar = s.cookies
+        let count = if jar is .Some(n) && n > 0 { " There ${if n == 1 { "is 1" } else { "are $n" }} now." } else { "" }
+        setting(mut v, "cookies", "Cookies", "Keeps the cookies that servers set and sends them back. They are kept only on this computer, as plain text.$count", ink, quiet) { mut v =>
+            if jar is .Some(n) && n > 0 { ui.kit.button(mut v, "clear", "Clear", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .KeepCookies(true)) }
+            ui.kit.button(mut v, "switch", if jar is .Some(_) { "Turn off" } else { "Turn on" }, small, p.kit, .KeepCookies(jar is .None))
         }
         setting(mut v, "folder", "Saved requests", s.folder, ink, quiet) { mut v => ui.kit.button(mut v, "show", "Open folder", small, p.kit, .ShowFolder) }
         let about = match s.check {

@@ -34,8 +34,9 @@ Transfuse is free and open source, for personal and commercial use.
 10. Imports Postman collections, in the v2.0 and v2.1 formats, and Bruno collections, in the YAML and `.bru` formats.
 11. Opens [WebSockets](#websockets).
 12. Keeps a [history](#history) of what you sent.
-13. Is [light or dark](#light-and-dark), or follows your system.
-14. Lets AI tools send your saved requests, [through MCP](#use-it-from-ai-tools).
+13. Keeps [cookies](#cookies) between requests.
+14. Is [light or dark](#light-and-dark), or follows your system.
+15. Lets AI tools send your saved requests, [through MCP](#use-it-from-ai-tools).
 
 On Windows and Linux, press Ctrl instead of Command.
 
@@ -62,6 +63,16 @@ Folders are real folders in `~/Transfuse`. To rename, move or delete a whole fol
 3. To clear the history or turn it off, open Settings.
 
 The history is one file on your computer, `~/Transfuse/.history`, in plain text. It holds requests as you typed them, so `{{names}}` stay names, but a token typed into a header is in it. Deleting a saved request doesn't remove it from the history. Replies and requests from AI tools aren't kept there, and neither is a body over 100 KB.
+
+## Cookies
+
+When a server sets a cookie, Transfuse keeps it and sends it back to that server with your next requests. This also works in a run of a folder, so a request that signs in can come first.
+
+1. To remove all cookies, open Settings and click Clear beside Cookies.
+2. To stop keeping cookies, click Turn off. This also removes them.
+3. To send a cookie of your own, add a `Cookie` header to the request. Then only that one is sent, and cookies from the reply aren't kept.
+
+The cookies are in one file, `~/Transfuse/.cookies`, in plain text. They can sign someone in as you, so don't share that file. Only your user account can read it on Mac and Linux. [AI tools](#use-it-from-ai-tools) and [WebSockets](#websockets) don't use these cookies.
 
 ## Light and dark
 
@@ -237,6 +248,7 @@ For other tools, add this to their MCP settings. On Windows and Linux, use the p
 - **Checking an API:** ask for it in your own words, such as "I changed the users API. Run the Shop folder in Transfuse and tell me what broke." The AI tool sends the whole folder, reads the start of each reply and judges it. A long run is split into parts.
 - **Environments:** requests are sent with the environment you chose in the window. The AI tool sees its name and can't switch it.
 - **Your sign-ins:** the AI tool can send a saved request with its sign-in, but Transfuse hides the values of headers and address parts that look like tokens or passwords. It doesn't hide secrets in a body, or ones the server repeats in its reply. The AI tool can't save a request that uses a variable whose name looks like a token or password.
+- **Cookies:** requests from the AI tool never use the cookies that Transfuse keeps, and don't add any. The values of `Cookie` and `Set-Cookie` headers are hidden.
 - **Requests can change data.** A saved `DELETE` really deletes, also in a run of a folder. Let your AI tool ask you before it sends.
 - **Uploads:** the AI tool can send a saved request that has a file you chose. It can't add a file itself.
 - **Files:** the AI tool could still open `~/Transfuse` itself if you let it read your files.
@@ -258,7 +270,7 @@ The code of both sides is in [src/update.blood](src/update.blood) and [updates/w
 ## Good to know
 
 - **No tracking.** The app goes online only for requests that you or your AI tools send, for the sign-ins you set up, and for a daily [update check](#updates) that you can turn off. The daily check reports how many requests were sent, and nothing about them.
-- Files in `~/Transfuse` are plain text. A token in a header or an environment is stored as you typed it.
+- Files in `~/Transfuse` are plain text. A token in a header or an environment is stored as you typed it, and so are [cookies](#cookies).
 - An address without `http://` or `https://` uses `https`, or `http` for this Mac.
 - A body without a `Content-Type` header is sent as JSON if it starts with `{` or `[`, and as plain text otherwise.
 - Redirects are followed for GET, HEAD and POST. Other methods show the redirect.

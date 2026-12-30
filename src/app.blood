@@ -64,6 +64,8 @@ pub enum Msg {
     Again(u64)
     /// Turns the history on or off, which also empties it.
     KeepHistory(bool)
+    /// Turns cookies on or off, which also removes them.
+    KeepCookies(bool)
     /// Shows the folder with the saved requests.
     ShowFolder
     Url(str)
@@ -194,6 +196,10 @@ pub struct App {
     now_past: Option<transfuse.Sent> = .None
     today: i64 = 0
     show_folder: bool = false
+    /// How many cookies there are, or nothing if they are off.
+    cookies: Option<u64> = .Some(0)
+    /// Curl writes the cookies when a request ends. So they are cleared once more after that, and are then on or off.
+    wipe: Option<bool> = .None
 }
 
 pub fn App.start(folder: str) -> App needs { std.sys.Fs } {
@@ -207,6 +213,7 @@ pub fn App.start(folder: str) -> App needs { std.sys.Fs } {
     s.show_vars()
     if transfuse.past_in(folder) is .Some(list) { s.past = list.clone() } else { s.keep_past = false }
     s.theme = transfuse.theme_in(folder)
+    s.cookies = transfuse.cookies_in(folder)
     s.looked = transfuse.look_state(folder)
     // Before 0.11 there was no count of the requests, so someone who comes from there is told about it.
     s.explain = s.looked.is_empty() || s.looked == "seen" || (s.looked != "off" && transfuse.sent_count(folder) is .None)
@@ -489,6 +496,11 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
             s.past = []
             s.keep_past = on
             s.now_past = .None
+        }
+        .KeepCookies(on) => {
+            if !transfuse.clear_cookies(s.folder, on) { s.trouble = "Could not save to ${s.folder}"; return }
+            s.cookies = if on { .Some(0) } else { .None }
+            if s.sending { s.wipe = .Some(on) }
         }
         .ShowFolder => s.show_folder = true
         .Again(i) => {
@@ -979,6 +991,7 @@ priv fn keep(mut wire: Option<transfuse.Wire>, move w: transfuse.Wire) needs { s
 
 /// Sends what is waiting and takes in what came back. Says whether there is something new to show.
 fn exchange(mut s: App, mut wire: Option<transfuse.Wire>, mut sign: Option<transfuse.SignIn>) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Random, std.sys.Clock } {
+    if wire is .None && s.wipe is .Some(on) { let _ = transfuse.clear_cookies(s.folder, on); s.wipe = .None }
     // Only what a run did since the last look is new.
     let before = s.run.at
     s.step()
@@ -1008,6 +1021,7 @@ fn exchange(mut s: App, mut wire: Option<transfuse.Wire>, mut sign: Option<trans
             let got = transfuse.Wire.finish(move w)
             if got.status == 401 && s.held is .Some(r) { transfuse.expire_token(s.folder, r) }
             s.remember(got.status, got.micros)
+            if s.wipe is .None { s.cookies = transfuse.cookies_in(s.folder) }
             let in_run = s.run.on
             s.arrived(got)
             if !in_run { s.keep_raw(move got.body) }
@@ -1040,7 +1054,7 @@ fn exchange(mut s: App, mut wire: Option<transfuse.Wire>, mut sign: Option<trans
         s.arrived(transfuse.Reply { error: "The body is too large. It can be up to 9 MB." })
         return true
     }
-    match try transfuse.Wire.start(r) {
+    match try transfuse.Wire.start_with(r, transfuse.cookie_config(s.folder, r)) {
         .Ok(w) => { transfuse.count_sent(s.folder); keep(mut wire, move w); s.sent_ms = transfuse.now_ms(); false }
         .Err(_) => { s.arrived(transfuse.Reply { error: "Could not start curl" }); true }
     }

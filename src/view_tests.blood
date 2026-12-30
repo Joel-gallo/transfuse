@@ -442,3 +442,25 @@ test "the history, the settings and the top of the window work with the mouse" {
         assert !on_bar(r.s, 600.0, 20.0, 1180.0)
     }
 }
+
+test "the settings scroll in the smallest window" {
+    provide { std.sys.MemFs } {
+        let r = Rig { s: App.start("/box"), w: ui.Scene.open<Msg>(2048, 820.0, 460.0), sh: ui.FakeShell {} }
+        r.w.prefer(.Instant)
+        tell(mut r.s, .Settings)
+        r.frame()
+        r.does(.Move { x: 600.0, y: 300.0 })
+        r.does(.Wheel { x: 600.0, y: 300.0, dy: 5000.0, precise: true })
+        // Check now is in the last row, so it is just above the bottom.
+        r.click(740.0, 428.0)
+        assert r.s.check is .Asking && r.s.settings
+        r.does(.Wheel { x: 600.0, y: 300.0, dy: -5000.0, precise: true })
+        r.click(765.0, 56.0)
+        assert !r.s.settings
+        tell(mut r.s, .Settings)
+        r.w.invalidate()
+        r.frame()
+        r.does(.Activate { id: ui.key("root").child("settings").child("cookies").child("control").child("switch") })
+        assert r.s.cookies is .None && transfuse.cookies_in("/box") is .None
+    }
+}

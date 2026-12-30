@@ -34,23 +34,70 @@ priv fn finish(mut s: App) needs { std.sys.Fs, std.sys.Process, std.sys.Net, std
 
 priv fn box(name: str) -> str needs { std.sys.Env } { std.path.join(std.sys.Env.var("RUNNER_TEMP") ?? std.sys.Env.var("TMPDIR") ?? "/tmp", name) }
 
+priv fn send_to(mut s: App, url: str) -> i64 needs { std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Random, std.sys.Clock } {
+    tell(mut s, .Url(url.clone()))
+    tell(mut s, .Send)
+    finish(mut s)
+    if s.result is .Some(r) { r.status } else { -1 }
+}
+
+/// Removes what a test made in its own folder.
+priv fn clean(dir: str) needs { std.sys.Fs } {
+    let all: Option<Vec<std.sys.DirEntry>> = try std.sys.Fs.list(dir)
+    for e in all ?? [] {
+        if e.kind == .Dir { clean(std.path.join(dir, e.name)) } else { let _ = try std.sys.Fs.remove(std.path.join(dir, e.name)) }
+    }
+    let _ = try std.sys.Fs.remove(dir)
+}
+
+test "real cookies are kept and sent back, also in a run, but not by AI tools" {
+    provide { std.sys.Host } {
+        if std.sys.Env.var("TRANSFUSE_LIVE") is .None { return }
+        let dir = box("transfuse-cookies")
+        clean(dir)
+        for (name, path) in [("R/1", "/login"), ("R/2", "/account")] { transfuse.save(dir, name, transfuse.Request { url: "127.0.0.1:8765$path" })? }
+        let s = App.start(dir)
+        assert send_to(mut s, "127.0.0.1:8765/account") == 401
+        tell(mut s, .Run("R"))
+        tell(mut s, .StartRun)
+        finish(mut s)
+        assert s.run.steps[0].status == 200 && s.run.steps[1].status == 200 && s.cookies == .Some(1)
+        assert send_to(mut s, "127.0.0.1:8765/account") == 200 && send_to(mut s, "localhost:8765/account") == 401
+        // Another start of the app still has them, and an AI tool doesn't.
+        assert App.start(dir).cookies == .Some(1)
+        let ask = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"send_saved_request\",\"arguments\":{\"name\":\"R/2\"}}}"
+        assert transfuse.reply_to(ask, dir) is .Some(text) && text.contains("Status 401") && !text.contains("c1")
+        assert transfuse.reply_to(ask.replace("R/2", "R/1"), dir) is .Some(text) && text.contains("Status 200") && !text.contains("c1") && text.contains("Set-Cookie: (hidden)")
+        // Cleared while a request is on its way, which has the old ones and writes them when it ends.
+        tell(mut s, .Send)
+        let wire: Option<transfuse.Wire> = .None
+        defer if move wire is .Some(w) { transfuse.Wire.drop(move w) }
+        let sign: Option<transfuse.SignIn> = .None
+        defer if move sign is .Some(i) { transfuse.SignIn.drop(move i) }
+        let _ = exchange(mut s, mut wire, mut sign)
+        tell(mut s, .KeepCookies(false))
+        let end = transfuse.now_ms() + 20_000
+        while s.sending && transfuse.now_ms() < end { let _ = exchange(mut s, mut wire, mut sign); std.sys.Clock.sleep(std.time.millis(1)) }
+        let _ = exchange(mut s, mut wire, mut sign)
+        assert s.cookies is .None && transfuse.cookies_in(dir) is .None
+        assert send_to(mut s, "127.0.0.1:8765/login") == 200 && send_to(mut s, "127.0.0.1:8765/account") == 401
+        tell(mut s, .KeepCookies(true))
+        assert send_to(mut s, "127.0.0.1:8765/login") == 200 && send_to(mut s, "127.0.0.1:8765/account") == 200
+        clean(dir)
+    }
+}
+
 test "a real reply that isn't text is saved byte for byte" {
     provide { std.sys.Host } {
         if std.sys.Env.var("TRANSFUSE_LIVE") is .None { return }
         let dir = box("transfuse-save")
         let s = App.start(dir)
-        tell(mut s, .Url("127.0.0.1:8765/binary"))
-        tell(mut s, .Send)
-        finish(mut s)
-        assert s.result is .Some(r) && r.status == 200 && s.reply.text.starts_with("This reply isn't text.")
+        assert send_to(mut s, "127.0.0.1:8765/binary") == 200 && s.reply.text.starts_with("This reply isn't text.")
         let path = std.path.join(dir, "out.png")
         s.save_reply(s.replies, path)
         let got = std.sys.Fs.read(path)?
         assert got.len() == 256
         for i in 0..256 { assert got[i].to_u64() == i }
-        for name in ["out.png", ".history", ".updates", ".sent"] { let _ = try std.sys.Fs.remove(std.path.join(dir, name)) }
-        tell(mut s, .Delete)
-        tell(mut s, .Delete)
-        let _ = try std.sys.Fs.remove(dir)
+        clean(dir)
     }
 }

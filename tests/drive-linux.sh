@@ -142,7 +142,7 @@ pick "$here/bru/bruno.json" bru "Old/Old ping.http"
 pick "$here/postman-backup.zip" backup Billing/Pay.http
 [ -f "$box/Billing/Pay.http" ] && wait_for grep -q 'GET {{host}}/users' "$box/Shop 2/Users/List.http" || fail 'importing a Postman backup'
 
-key ctrl+comma; click 945 369; sleep 3; shot settings   # Check now, in the settings
+key ctrl+comma; click 945 440; sleep 3; shot settings   # Check now, in the settings
 click 872 111; shot light; click 945 111; key Escape   # The light look, and then the dark one
 click 700 66; key End; say '?changed=1'
 xdotool key --clearmodifiers alt+F4

@@ -115,6 +115,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             out = b"[" + b'"0123456789",' * 300_000 + b"0]"
         elif self.path == "/teapot":
             status = 418
+        elif self.path == "/login":
+            extra["Set-Cookie"] = "sid=c1; Path=/; HttpOnly"
+        elif self.path == "/account":
+            status = 200 if "sid=c1" in (self.headers.get("Cookie") or "") else 401
         elif self.path == "/digest":
             sent = dict((a, b or c) for a, b, c in re.findall(r'(\w+)=(?:"([^"]*)"|([^\s,]+))', self.headers.get("Authorization") or ""))
             want = md5(":".join([md5("ann:test:p w"), "n1", sent.get("nc", ""), sent.get("cnonce", ""), "auth", md5(self.command + ":/digest")]))
