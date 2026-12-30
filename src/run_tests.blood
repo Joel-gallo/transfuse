@@ -21,3 +21,36 @@ test "a real run sends every request in its folder in order" {
         for name in ["R/1", "R/2", "R/S/3", "4"] { std.sys.Fs.remove(transfuse.path_of(dir, name))? }
     }
 }
+
+/// Sends what is waiting in the outbox and waits for the reply.
+priv fn finish(mut s: App) needs { std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Random, std.sys.Clock } {
+    let wire: Option<transfuse.Wire> = .None
+    defer if move wire is .Some(w) { transfuse.Wire.drop(move w) }
+    let sign: Option<transfuse.SignIn> = .None
+    defer if move sign is .Some(i) { transfuse.SignIn.drop(move i) }
+    let end = transfuse.now_ms() + 20_000
+    while (s.sending || s.run.on) && transfuse.now_ms() < end { let _ = exchange(mut s, mut wire, mut sign); std.sys.Clock.sleep(std.time.millis(1)) }
+}
+
+priv fn box(name: str) -> str needs { std.sys.Env } { std.path.join(std.sys.Env.var("RUNNER_TEMP") ?? std.sys.Env.var("TMPDIR") ?? "/tmp", name) }
+
+test "a real reply that isn't text is saved byte for byte" {
+    provide { std.sys.Host } {
+        if std.sys.Env.var("TRANSFUSE_LIVE") is .None { return }
+        let dir = box("transfuse-save")
+        let s = App.start(dir)
+        tell(mut s, .Url("127.0.0.1:8765/binary"))
+        tell(mut s, .Send)
+        finish(mut s)
+        assert s.result is .Some(r) && r.status == 200 && s.reply.text.starts_with("This reply isn't text.")
+        let path = std.path.join(dir, "out.png")
+        s.save_reply(s.replies, path)
+        let got = std.sys.Fs.read(path)?
+        assert got.len() == 256
+        for i in 0..256 { assert got[i].to_u64() == i }
+        for name in ["out.png", ".history", ".updates", ".sent"] { let _ = try std.sys.Fs.remove(std.path.join(dir, name)) }
+        tell(mut s, .Delete)
+        tell(mut s, .Delete)
+        let _ = try std.sys.Fs.remove(dir)
+    }
+}

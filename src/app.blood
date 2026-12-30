@@ -8,9 +8,13 @@ pub enum Which { Query, Headers, Body, Auth, Vars, Reply, ReplyHead }
 @derive(Copy, Eq)
 pub enum Pick { Method, Env, Scope, Auth, Grant, Shape }
 
-/// What a file that is being picked is for: an import, a row of the form, or the whole body.
+/// What a file that is being picked is for: an import, a row of the form, the whole body, or the reply.
 @derive(Copy, Eq)
-pub enum Want { Import, Row(u64), Body }
+pub enum Want {
+    Import, Row(u64), Body
+    /// Where to save the reply that has this number.
+    Reply(u64)
+}
 
 pub enum Msg {
     Start
@@ -69,6 +73,7 @@ pub enum Msg {
     Cancel
     HangUp
     CopyReply
+    SaveReply
     Save
     Autosave
     Import
@@ -139,6 +144,9 @@ pub struct App {
     held: Option<transfuse.Request> = .None
     browsing: bool = false
     result: Option<Result> = .None
+    /// The reply as it came, unless the text on show is the same. Goes with `replies`, which counts what was on show.
+    raw: Option<Vec<u8>> = .None
+    replies: u64 = 0
     reply: transfuse.Code = transfuse.Code { editable: false }
     reply_head: transfuse.Code = transfuse.Code { lang: "headers", editable: false }
     answer: Which = .Reply
@@ -235,6 +243,8 @@ pub fn App.code(s: App, which: Which) -> view transfuse.Code {
 
 priv fn App.clear_reply(mut s: App) {
     s.result = .None
+    s.raw = .None
+    s.replies += 1
     s.imported = false
     s.reply = transfuse.Code { editable: false }
     s.reply_head = transfuse.Code { lang: "headers", editable: false }
@@ -250,7 +260,7 @@ priv fn App.show(mut s: App, r: transfuse.Request) {
     s.clear_reply()
     s.kept = ""
     s.kept_type = ""
-    if s.wants != .Some(.Import) { s.wants = .None }
+    if s.wants is .Some(.Row(_)) || s.wants is .Some(.Body) { s.wants = .None }
     s.sure = false
     s.dirty = false
 }
@@ -655,6 +665,7 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
         .Cancel => if s.settings { s.settings = false } else if listed is .None && !(s.talk.line is .Open) { s.stop() }
         .HangUp => if s.talk.line is .Open { s.talk.line = .Closing }
         .CopyReply => s.copied = .Some(s.code(s.answer).text.clone())
+        .SaveReply => s.choosing = .Some(.Reply(s.replies))
         .Save => { s.dirty = true; let _ = s.store() }
         .Autosave => {
             s.saving = false
@@ -722,10 +733,12 @@ fn App.arrived(mut s: App, r: transfuse.Reply) {
         return
     }
     s.imported = false
+    s.raw = .None
+    s.replies += 1
     s.result = .Some(Result { status: r.status, micros: r.micros, bytes: r.body.len(), error: r.error.clone() })
     let shown = r.readable()
     s.reply = if shown is .Some((text, lang)) { transfuse.Code.of(text, lang, false) }
-        else { transfuse.Code.of("This reply isn't text.", "", false) }
+        else { transfuse.Code.of("This reply isn't text. Click Save to keep it as a file.", "", false) }
     s.reply_head = transfuse.Code.of(r.head.replace("\r\n", "\n").trim(), "headers", false)
 }
 
@@ -830,6 +843,18 @@ fn converse(mut s: App, mut socket: Option<transfuse.Socket>) -> bool needs { st
 /// How long to wait before looking for more from a WebSocket. A quiet one can stay open all day.
 fn talk_wait(s: App) -> u64 needs { std.sys.Clock } { if transfuse.now_ms() < s.talk.last_ms + 1000 { LOOK_MS } else { 30 } }
 
+/// Keeps the bytes of the reply on show for Save. They can be 256 MB, so not if the text on show is the same.
+fn App.keep_raw(mut s: App, move body: Vec<u8>) {
+    if body != std.bytes.of_str(s.reply.text) { s.raw = .Some(move body) }
+}
+
+/// Saves the reply that had the number `n` when the user asked for it.
+pub fn App.save_reply(mut s: App, n: u64, path: str) needs { std.sys.Fs } {
+    if n != s.replies { s.trouble = "Not saved, because another reply came. Click Save again."; return }
+    let done: Option<()> = if s.raw is .Some(body) { try std.sys.Fs.write(path, body) } else { try std.sys.Fs.write(path, std.bytes.of_str(s.reply.text)) }
+    s.trouble = if done is .None { "Could not save the reply there" } else { "" }
+}
+
 /// Imports what Postman or Bruno saved.
 pub fn App.import_file(mut s: App, path: str) needs { std.sys.Fs } {
     let bytes: Option<Vec<u8>> = try std.sys.Fs.read(path)
@@ -901,7 +926,7 @@ fn choose(mut s: App, mut picker: Option<transfuse.Picker>) -> bool needs { std.
         .Some(p) => {
             if p.pump() {
                 if transfuse.Picker.finish(move p) is .Some(path) {
-                    if s.wants == .Some(.Import) { s.import_file(path) } else { s.picked(path) }
+                    if s.wants == .Some(.Import) { s.import_file(path) } else if s.wants is .Some(.Reply(n)) { s.save_reply(n, path) } else { s.picked(path) }
                     return true
                 }
                 return false
@@ -912,7 +937,8 @@ fn choose(mut s: App, mut picker: Option<transfuse.Picker>) -> bool needs { std.
         .None => {
             let .Some(want) = asked else { return false }
             s.wants = asked
-            match try transfuse.Picker.open(want != .Import) {
+            let sent = if s.held is .Some(r) { r.url.clone() } else { "" }
+            match if want is .Reply(_) { try transfuse.Picker.save(transfuse.reply_name(sent, transfuse.Reply { head: s.reply_head.text.clone() }.header("content-type"))) } else { try transfuse.Picker.open(want != .Import) } {
                 .Ok(p) => {
                     if std.mem.replace(mut picker, .Some(move p)) is .Some(old) { transfuse.Picker.drop(move old) }
                     false
@@ -982,7 +1008,9 @@ fn exchange(mut s: App, mut wire: Option<transfuse.Wire>, mut sign: Option<trans
             let got = transfuse.Wire.finish(move w)
             if got.status == 401 && s.held is .Some(r) { transfuse.expire_token(s.folder, r) }
             s.remember(got.status, got.micros)
+            let in_run = s.run.on
             s.arrived(got)
+            if !in_run { s.keep_raw(move got.body) }
             return true
         }
         // One request that never ends would hold up the others.

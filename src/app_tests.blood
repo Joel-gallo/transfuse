@@ -243,3 +243,32 @@ test "days have names" {
     assert transfuse.day_text(20_817, 20_817) == "Today" && transfuse.day_text(20_816, 20_817) == "Yesterday"
     assert transfuse.day_text(0, 20_817) == "1 January 1970" && transfuse.day_text(19_782, 20_817) == "29 February 2024"
 }
+
+test "a reply is saved as it came" {
+    provide { std.sys.MemFs } {
+        let s = App.start("/box")
+        let _ = try std.sys.Fs.make_dir_all("/out")
+        // The window shows this one with other spaces, or not at all.
+        for body in [transfuse.bytes_of("{\"a\":1}"), [0u8, 255, 13, 10]] {
+            s.arrived(transfuse.Reply { status: 200, body: body.clone() })
+            s.keep_raw(body.clone())
+            tell(mut s, .SaveReply)
+            assert s.choosing is .Some(.Reply(n)) && n == s.replies && s.raw is .Some(_)
+            s.save_reply(s.replies, "/out/a")
+            assert std.sys.Fs.read("/out/a")? == body && s.trouble == ""
+        }
+        // The text on show is enough for this one.
+        s.arrived(transfuse.Reply { status: 200, body: std.bytes.of_str("hi\r\n") })
+        s.keep_raw(transfuse.bytes_of("hi\r\n"))
+        assert s.raw is .None
+        s.save_reply(s.replies, "/out/b")
+        assert std.sys.Fs.read_text("/out/b")? == "hi\r\n"
+        // Another reply came while the dialog was open.
+        let old = s.replies
+        s.arrived(sample())
+        s.save_reply(old, "/out/c")
+        assert s.trouble.starts_with("Not saved") && !std.sys.Fs.exists("/out/c")?
+        s.save_reply(s.replies, "/nowhere/at/all")
+        assert s.trouble.starts_with("Could not save") || std.sys.Fs.exists("/nowhere/at/all")?
+    }
+}

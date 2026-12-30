@@ -26,7 +26,7 @@ Transfuse is free and open source, for personal and commercial use.
 2. Edits the query and forms as tables, and [uploads files](#queries-forms-and-files).
 3. Makes a request from a pasted [curl command](#curl-commands), and copies one as curl.
 4. [Runs a whole folder](#run-a-folder) of requests.
-5. Shows the reply with its status, time and size. JSON is laid out and coloured.
+5. Shows the reply with its status, time and size. JSON is laid out and coloured. Save keeps it as a file.
 6. Keeps every request you send as a `.http` file in `~/Transfuse`. There is no account.
 7. Sorts requests into [folders](#folders), and searches them.
 8. Switches between [environments](#environments-and-variables), such as local and production.
@@ -180,7 +180,7 @@ Postman 12.42.3 and Transfuse, on the same machine for each system. The sizes ar
 ![Transfuse on Linux](docs/linux.png)
 
 - **Windows** needs Windows 10 or 11 on x64, which come with curl. The app isn't signed, so Windows warns about it.
-- **Linux** needs x64, `curl`, a Vulkan driver, FreeType, HarfBuzz and Fontconfig. Import also needs `zenity`, and WebSockets need `openssl` and `bash`. Chinese, Japanese and Korean text needs the Noto Sans Mono CJK font, and still shows as boxes in request names and addresses.
+- **Linux** needs x64, `curl`, a Vulkan driver, FreeType, HarfBuzz and Fontconfig. Import, Save and choosing files also need `zenity`, and WebSockets need `openssl` and `bash`. Chinese, Japanese and Korean text needs the Noto Sans Mono CJK font, and still shows as boxes in request names and addresses.
 - The Platforms workflow on GitHub uses the app on both like a person would. It sends requests, opens a WebSocket, pastes a body, copies a reply, imports a collection through the system's file dialog and checks that closing the window saves. We have not tried it on other Windows or Linux computers.
 
 ## Import from Postman
@@ -262,7 +262,7 @@ The code of both sides is in [src/update.blood](src/update.blood) and [updates/w
 - An address without `http://` or `https://` uses `https`, or `http` for this Mac.
 - A body without a `Content-Type` header is sent as JSON if it starts with `{` or `[`, and as plain text otherwise.
 - Redirects are followed for GET, HEAD and POST. Other methods show the redirect.
-- A reply can be up to 256 MB. Replies that aren't text aren't shown.
+- A reply can be up to 256 MB. Replies that aren't text aren't shown. To open one in another app, click Save beside Copy and choose where to keep it. Save writes exactly what the server sent, also for JSON that the window lays out.
 - A request body that you type can be up to 9 MB. Files can be larger.
 - It has no sharing, sync or test scripts.
 

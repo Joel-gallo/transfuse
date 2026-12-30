@@ -22,6 +22,25 @@ pub fn Picker.open(any: bool) -> Picker needs { std.sys.Process } fails { std.sy
     Picker { child: move child, out: std.bytes.Bytes.new() }
 }
 
+/// Asks where to save a file, with a name to start from. The system asks before it replaces a file.
+pub fn Picker.save(name: str) -> Picker needs { std.sys.Process } fails { std.sys.IoError } {
+    // The name comes from an address, so it never becomes part of a script.
+    let words: Vec<str> = match std.os.target() {
+        .MacOs => ["/usr/bin/osascript", "-e", "on run argv", "-e", "POSIX path of (choose file name with prompt \"Save the reply\" default name (item 1 of argv))", "-e", "end run", "--", name.clone()]
+        .Windows => ["C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", "-NoProfile", "-STA", "-Command", windows_save(name)]
+        _ => ["zenity", "--file-selection", "--save", "--confirm-overwrite", "--title=Save the reply", "--filename=$name"]
+    }
+    let child = std.sys.spawn_io(std.sys.argv_command(words), std.sys.SpawnOptions {
+        stdin: .Null, stdout: .Capture, stderr: .Null, own_group: true, reset_sigpipe: true
+    })?
+    Picker { child: move child, out: std.bytes.Bytes.new() }
+}
+
+/// PowerShell takes its words as one script. Base64 has no character that could end the text it is in.
+fn windows_save(name: str) -> str {
+    WINDOWS_DIALOG.replace("OpenFileDialog", "SaveFileDialog").replace("Import a Postman or Bruno collection", "Save the reply").replace("Collections|*.json;*.yml;*.yaml;*.zip' }", "All files|*.*'; FileName = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${std.enc.base64_str(std.bytes.of_str(name), .Standard)}')) }")
+}
+
 /// Asks a Linux desktop whether it is light or dark. GNOME, KDE and most others answer this.
 pub fn Picker.ask_theme() -> Picker needs { std.sys.Process } fails { std.sys.IoError } {
     let words: Vec<str> = ["gdbus", "call", "--session", "--timeout", "5", "--dest", "org.freedesktop.portal.Desktop", "--object-path", "/org/freedesktop/portal/desktop", "--method", "org.freedesktop.portal.Settings.Read", "org.freedesktop.appearance", "color-scheme"]
@@ -50,6 +69,8 @@ pub fn Picker.drop(move p: Picker) needs { std.sys.Process } {
 pub fn Picker.finish(move p: Picker) -> Option<str> needs { std.sys.Process } {
     let Picker { child, out } = move p
     let _: Option<std.sys.Exit> = try std.sys.IoChild.close_exit(move child)
-    let path = std.text.from_utf8_lossy(out).trim().clone()
+    let path = std.text.from_utf8_lossy(out)
+    // A name can end in a space.
+    while path.ends_with("\n") || path.ends_with("\r") { path = path[0..path.len() - 1].clone() }
     if path.is_empty() { .None } else { .Some(path) }
 }

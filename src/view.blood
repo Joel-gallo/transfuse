@@ -121,7 +121,7 @@ fn draw(s: App, mut v: ui.View<Msg>) {
                         tab(p, mut v, "reply", if s.on_socket() { "Messages" } else { "Reply" }, .Reply, s.answer)
                         tab(p, mut v, "head", "Headers", .ReplyHead, s.answer)
                         v.space()
-                        outcome(s, mut v)
+                        outcome(s, mut v, main_w - half - 1.0)
                     }
                     answer(s, mut v, main_w - half - 1.0, tall)
                 }
@@ -464,7 +464,7 @@ priv fn tab(p: Paint, mut v: ui.View<Msg>, key: str, label: str, which: Which, n
     v.button_styled(key, label, st, .Tab(which))
 }
 
-priv fn outcome(s: App, mut v: ui.View<Msg>) {
+priv fn outcome(s: App, mut v: ui.View<Msg>, w: f32) {
     let p = s.paint()
     if s.sending || !s.run.dir.is_empty() { return }
     if s.reply.lang == "log" {
@@ -479,8 +479,10 @@ priv fn outcome(s: App, mut v: ui.View<Msg>) {
     let ink = if r.status < 300 { p.green } else if r.status < 400 { p.blue } else if r.status < 500 { p.amber } else { p.red }
     let code = v.style(ui.Style { color: .Some(rgb(ink)), font: ui.Font.sized(12.5, ui.FACE_SEMIBOLD) })
     let quiet = v.style(ui.Style { color: .Some(rgb(p.quiet)), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
-    v.text("status", "${r.status} ${meaning(r.status)}", code)
-    v.text("facts", "${transfuse.time_text(r.micros)}   ${transfuse.size_text(r.bytes)}", quiet)
+    // In a small window there is only room for the number.
+    v.text("status", if w < 430.0 { "${r.status}" } else { "${r.status} ${meaning(r.status)}" }, code)
+    if w >= 430.0 { v.text("facts", "${transfuse.time_text(r.micros)}   ${transfuse.size_text(r.bytes)}", quiet) }
+    if r.bytes > 0 { ui.kit.button(mut v, "save", "Save", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .SaveReply) }
     ui.kit.button(mut v, "copy", "Copy", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .CopyReply)
 }
 
