@@ -48,16 +48,14 @@ pub fn keep_import(folder: str, got: Imported, mut saved: Vec<Saved>) -> (u64, V
     for e in got.envs {
         let text = pairs_text(e.vars)
         // The same environment again, from another export.
-        let there: Option<str> = try std.sys.Fs.read_text(std.path.join(folder, "${file_name(e.name)}.env"))
-        if there is .Some(there) && there == text { continue }
+        if read_text(std.path.join(folder, "${file_name(e.name)}.env")) is .Some(there) && there == text { continue }
         let name = free_env(envs, e.name, "")
         if (try replace_file(std.path.join(folder, "$name.env"), text)) is .Err(_) { notes.push("$name: this environment couldn't be saved") } else { envs.push(name) }
     }
     if got.globals.is_empty() { return (count, notes) }
     // Values for every request go after the ones that are there.
     let path = std.path.join(folder, "$SHARED.env")
-    let there: Option<str> = try std.sys.Fs.read_text(path)
-    let have = there ?? ""
+    let have = read_text(path) ?? ""
     let new: Vec<Pair> = []
     for g in got.globals {
         let kept = false

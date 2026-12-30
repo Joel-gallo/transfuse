@@ -20,7 +20,7 @@ pub fn read_bruno(path: str, text: str) -> Option<Bruno> needs { std.sys.Fs } {
     if old {
         let read: Option<std.json.Value> = try std.json.decode_value_bytes(std.bytes.of_str(text), 200)
         out.name = text_of(read ?? .Null, "name")
-        let own: Option<str> = try std.sys.Fs.read_text(std.path.join(dir, "collection.bru"))
+        let own = read_text(std.path.join(dir, "collection.bru"))
         if own is .Some(own) {
             if bru_folder(own) is .Some(json) { base = json } else { out.broken.push("collection.bru") }
         }
@@ -42,7 +42,7 @@ pub fn read_bruno(path: str, text: str) -> Option<Bruno> needs { std.sys.Fs } {
     let files: Option<Vec<std.sys.DirEntry>> = try std.sys.Fs.list(folder)
     for e in files ?? [] {
         if !e.name.ends_with(if old { ".bru" } else { ".yml" }) { continue }
-        let text: Option<str> = try std.sys.Fs.read_text(std.path.join(folder, e.name))
+        let text = read_text(std.path.join(folder, e.name))
         let json = if old { bru_env(text ?? "{", e.name[0..e.name.len() - 4]) } else { yaml_text(text ?? "&") }
         let read: Option<std.json.Value> = try std.json.decode_value_bytes(std.bytes.of_str(json ?? ""), 200)
         if read is .Some(env) { out.envs.push(env_of(env)) } else { out.broken.push("environments/${e.name}") }
@@ -65,7 +65,7 @@ priv fn gather(dir: str, at: str, ext: str, node: str, deep: u64, mut broken: Ve
         let json: Option<str> = .None
         if e.kind == .Dir {
             if (deep == 0 && e.name == "environments") || deep >= 30 { continue }
-            let own: Option<str> = try std.sys.Fs.read_text(std.path.join(path, "folder$ext"))
+            let own = read_text(std.path.join(path, "folder$ext"))
             let node = "{}"
             if own is .Some(own) {
                 if (if ext == ".bru" { bru_folder(own) } else { yaml_text(own) }) is .Some(got) { node = got } else { broken.push("$below/folder$ext") }
@@ -73,7 +73,7 @@ priv fn gather(dir: str, at: str, ext: str, node: str, deep: u64, mut broken: Ve
             json = .Some(gather(path, below, ext, node, deep + 1, mut broken))
         } else {
             if !e.name.ends_with(ext) || e.name == "folder$ext" || (deep == 0 && (e.name == "collection.bru" || e.name == "opencollection.yml")) { continue }
-            let text: Option<str> = try std.sys.Fs.read_text(path)
+            let text = read_text(path)
             if text is .Some(text) { json = if ext == ".bru" { bru_request(text) } else { yaml_text(text) } }
             if json is .None { broken.push(below) }
         }

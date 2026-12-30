@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-30
+
+Fixed after 0.9.1, for the next version.
+
+### Fixed
+
+- On Windows, files saved as UTF-8 by Windows PowerShell or an older editor are read correctly. They start with a hidden mark, which broke them: a request lost its method, the first variable of an environment had no value, the chosen environment was forgotten, and Postman and Bruno files couldn't be imported.
+- `Transfuse.exe` has its own icon, and Windows shows its real version. Before, it had the icon of any program, and every release said it was 0.1.0.
+
 ## 2026-12-29
 
 Transfuse 0.2.0 adds Bruno, 0.3.0 adds MCP, 0.4.0 adds Postman backups, 0.5.0 adds environments and folders, 0.6.0 adds more sign-ins, 0.7.0 adds tables for queries and forms, with file upload, 0.8.0 adds curl commands, 0.9.0 runs whole folders, and 0.9.1 is smaller. Everything else under Added came with 0.1.0.

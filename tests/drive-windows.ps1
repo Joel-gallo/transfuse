@@ -14,6 +14,10 @@ public static class Win {
 }
 '@
 [void][Win]::SetProcessDPIAware()
+$version = [regex]::Match((Get-Content -Raw src/mcp.blood), '"version":"(.+?)"').Groups[1].Value
+$shown = (Get-Item $App).VersionInfo.ProductVersion
+if ($shown -ne $version) { throw "FAILED: Windows shows version $shown, not $version" }
+[Drawing.Icon]::ExtractAssociatedIcon($App).ToBitmap().Save("$Out-icon.png")
 $box = "$HOME\Transfuse"
 $p = Start-Process $App -PassThru
 Start-Sleep 6

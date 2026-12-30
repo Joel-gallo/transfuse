@@ -252,8 +252,7 @@ priv fn App.show_vars(mut s: App) needs { std.sys.Fs } {
 }
 
 priv fn App.read_vars(mut s: App, path: str) needs { std.sys.Fs } {
-    let read: Option<str> = try std.sys.Fs.read_text(std.path.join(s.folder, path))
-    s.vars = transfuse.Code.of((read ?? "").replace("\r\n", "\n"), "vars", true)
+    s.vars = transfuse.Code.of((transfuse.read_text(std.path.join(s.folder, path)) ?? "").replace("\r\n", "\n"), "vars", true)
     s.vars_at = path.clone()
     s.env_name = s.env.clone()
     s.vars_dirty = false
@@ -622,7 +621,7 @@ priv fn change(mut c: transfuse.Code, act: transfuse.Act, pane: transfuse.Pane) 
 /// Imports what Postman or Bruno saved.
 pub fn App.import_file(mut s: App, path: str) needs { std.sys.Fs } {
     let bytes: Option<Vec<u8>> = try std.sys.Fs.read(path)
-    let text: Option<str> = try std.sys.Fs.read_text(path)
+    let text = transfuse.read_text(path)
     if !s.leave() { return }
     s.stop()
     s.run = Run {}

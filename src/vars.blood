@@ -23,8 +23,7 @@ pub fn envs_in(folder: str) -> Vec<str> needs { std.sys.Fs } {
 
 /// The environment in use, or nothing.
 pub fn chosen_env(folder: str) -> str needs { std.sys.Fs } {
-    let read: Option<str> = try std.sys.Fs.read_text(std.path.join(folder, CHOICE))
-    let name = (read ?? "").trim().clone()
+    let name = (read_text(std.path.join(folder, CHOICE)) ?? "").trim().clone()
     if envs_in(folder).contains(name) { name } else { "" }
 }
 
@@ -69,8 +68,7 @@ priv fn pairs_text(pairs: Vec<Pair>) -> str {
 }
 
 priv fn add_file(path: str, mut to: Map<str, str>) needs { std.sys.Fs } {
-    let read: Option<str> = try std.sys.Fs.read_text(path)
-    for p in pairs_in(read ?? "") { if !p.value.is_empty() { to.insert(p.name.clone(), p.value.clone()) } }
+    for p in pairs_in(read_text(path) ?? "") { if !p.value.is_empty() { to.insert(p.name.clone(), p.value.clone()) } }
 }
 
 /// The values for the request `name`. The closest one wins: folders inside a collection,

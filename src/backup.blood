@@ -14,14 +14,20 @@ pub fn read_backup(bytes: Vec<u8>) -> Option<Backup> {
             // A Mac adds files that start with `._` to a zip.
             if !base.ends_with(".json") || base.starts_with(".") || base == "archive.json" { continue }
             let json: Option<std.json.Value> = .None
-            if f.data is .Some(data) { json = try std.json.decode_value_bytes(data, 200) }
+            if f.data is .Some(data) { json = json_in(data) }
             if json is .Some(json) { sort_out(json, mut out) } else { out.broken.push(f.name.clone()) }
         }
     } else {
-        let read: Option<std.json.Value> = try std.json.decode_value_bytes(bytes, 200)
-        sort_out(read?, mut out)
+        sort_out(json_in(bytes)?, mut out)
     }
     if out.collections.is_empty() && out.broken.is_empty() && out.envs.is_empty() && out.globals.is_empty() { .None } else { .Some(out) }
+}
+
+/// JSON from a file, which a Windows program may have put a mark in front of. See `read_text`.
+priv fn json_in(bytes: Vec<u8>) -> Option<std.json.Value> {
+    let marked = bytes.len() > 2 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF
+    let start: u64 = if marked { 3 } else { 0 }
+    try std.json.decode_value_bytes(bytes[start..bytes.len()], 200)
 }
 
 /// Puts one file where it belongs, by what is in it.
