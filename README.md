@@ -36,8 +36,9 @@ Transfuse is free and open source, for personal and commercial use.
 12. Keeps a [history](#history) of what you sent.
 13. Keeps [cookies](#cookies) between requests.
 14. Sends requests through a [proxy](#proxy).
-15. Is [light or dark](#light-and-dark), or follows your system.
-16. Lets AI tools send your saved requests, [through MCP](#use-it-from-ai-tools).
+15. Shows a [client certificate](#client-certificates) to servers that ask for one.
+16. Is [light or dark](#light-and-dark), or follows your system.
+17. Lets AI tools send your saved requests, [through MCP](#use-it-from-ai-tools).
 
 On Windows and Linux, press Ctrl instead of Command.
 
@@ -89,6 +90,28 @@ The cookies are in one file, `~/Transfuse/.cookies`, in plain text. They can sig
 - The address is kept in `~/Transfuse/.proxy`, in plain text, with its password. Only your user account can read it on Mac and Linux.
 - If the field is empty, `curl` still follows variables such as `HTTPS_PROXY`, if your system sets them for the app.
 
+## Client certificates
+
+Some servers only talk to someone who has a certificate. To use yours:
+
+1. Open Settings and click Add beside Client certificates.
+2. Type the host, such as `api.example.com`. Add a port, such as `api.example.com:8443`, to use the certificate only there.
+3. Choose the certificate file. If the key is in a file of its own, choose that too.
+4. If the file has a passphrase, type it.
+
+| | Certificate files that work |
+|---|---|
+| **Mac** and **Linux** | `.p12` or `.pfx`, or a PEM file with its key in the same file or in another one |
+| **Windows** | `.p12` or `.pfx` only |
+
+To make a `.p12` file from PEM files, run `openssl pkcs12 -export -in cert.pem -inkey key.pem -out cert.p12`.
+
+- The certificate is used only for the host you typed, also when that host gives out OAuth 2.0 tokens. Subdomains need their own.
+- Redirects from that host aren't followed, because `curl` would show the certificate to the next server too. You see the redirect as the reply.
+- WebSockets don't use it, and Copy as curl leaves it out.
+- An AI tool uses it when it sends a saved request to that host, but not for a request that isn't saved. It can't add a certificate, and neither can an import.
+- The files stay where they are. Their paths and the passphrases are in `~/Transfuse/.certificates`, in plain text. Only your user account can read it on Mac and Linux.
+
 ## Light and dark
 
 1. Open Settings.
@@ -132,7 +155,7 @@ To copy a request as a command, click Copy as curl at the top. The command has t
 3. Read the messages on the right. `>` marks one that you sent, and `<` one that came.
 4. Click Disconnect when you are done. Opening another request also closes the connection.
 
-Headers, variables and sign-ins with a token, a password or OAuth 2.0 work as they do for other requests. Digest, NTLM and AWS sign-ins don't. If the server wants a protocol, add it under Headers, such as `Sec-WebSocket-Protocol: graphql-transport-ws`.
+Headers, variables and sign-ins with a token, a password or OAuth 2.0 work as they do for other requests. Digest, NTLM and AWS sign-ins don't, and neither do cookies, the proxy and client certificates from Settings. If the server wants a protocol, add it under Headers, such as `Sec-WebSocket-Protocol: graphql-transport-ws`.
 
 The address, the headers and the last message are saved with the request. The messages that came are not, so copy them if you want to keep them. Data that isn't text is shown as its first 32 bytes, and a message can be up to 64 MB.
 
@@ -285,10 +308,10 @@ The code of both sides is in [src/update.blood](src/update.blood) and [updates/w
 ## Good to know
 
 - **No tracking.** The app goes online only for requests that you or your AI tools send, for the sign-ins you set up, and for a daily [update check](#updates) that you can turn off. The daily check reports how many requests were sent, and nothing about them.
-- Files in `~/Transfuse` are plain text. A token in a header or an environment is stored as you typed it, and so are [cookies](#cookies) and the password of a [proxy](#proxy).
+- Files in `~/Transfuse` are plain text. A token in a header or an environment is stored as you typed it, and so are [cookies](#cookies), the password of a [proxy](#proxy) and the passphrase of a [client certificate](#client-certificates).
 - An address without `http://` or `https://` uses `https`, or `http` for this Mac.
 - A body without a `Content-Type` header is sent as JSON if it starts with `{` or `[`, and as plain text otherwise.
-- Redirects are followed for GET, HEAD and POST. Other methods show the redirect.
+- Redirects are followed for GET, HEAD and POST. Other methods show the redirect, and so do hosts with a client certificate.
 - Copy as curl leaves out the cookies and the proxy.
 - A reply can be up to 256 MB. Replies that aren't text aren't shown. To open one in another app, click Save beside Copy and choose where to keep it. Save writes exactly what the server sent, also for JSON that the window lays out.
 - A request body that you type can be up to 9 MB. Files can be larger.

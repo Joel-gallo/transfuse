@@ -13,6 +13,7 @@ import threading
 import urllib.parse
 
 challenges = {}
+clients = {}
 seen = []
 
 
@@ -124,6 +125,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         body = self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode()
         out = json.dumps({"method": self.command, "path": self.path, "headers": dict(self.headers), "body": body}, ensure_ascii=False).encode()
         status, extra = 200, {"Content-Type": "application/json"}
+        if self.server.server_port == 8767:
+            out = json.dumps({"client": dict(pair[0] for pair in self.connection.getpeercert()["subject"])["commonName"]}).encode()
         if self.path == "/proxied":
             out = json.dumps([line for line in seen if line.startswith(("PROXY", "CONNECT"))]).encode()
         elif self.path != "/seen":
@@ -144,6 +147,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             out = b"[" + b'"0123456789",' * 300_000 + b"0]"
         elif self.path == "/teapot":
             status = 418
+        elif self.path in clients:
+            out = clients[self.path]
+        elif self.path == "/away":
+            status, out, extra["Location"] = 302, b"", "https://localhost:8766/there"
         elif self.path == "/login":
             extra["Set-Cookie"] = "sid=c1; Path=/; HttpOnly"
         elif self.path == "/account":
@@ -185,9 +192,31 @@ def secure():
         context.load_cert_chain(cert, key)
         if ssl.HAS_TLSv1_3:
             context.minimum_version = ssl.TLSVersion.TLSv1_3
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 8766), Handler)
+        client(box, cert, key)
+    serve(8766, context)
+
+
+def serve(port, context):
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler)
     server.socket = context.wrap_socket(server.socket, server_side=True, do_handshake_on_connect=False)
     server.serve_forever()
+
+
+def client(box, cert, key):
+    """The same on port 8767, only for clients with a certificate. The tests get that one from here, in two formats."""
+    own, own_key, both = box + "/client.pem", box + "/client.key", box + "/client.p12"
+    for words in [["req", "-x509", "-newkey", "rsa:2048", "-keyout", own_key, "-out", own, "-days", "2", "-subj", "/CN=ann", "-passout", "pass:p w"],
+                  ["pkcs12", "-export", "-in", own, "-inkey", own_key, "-out", both, "-passin", "pass:p w", "-passout", "pass:p w"]]:
+        if subprocess.run(["openssl"] + words, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode:
+            return
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(cert, key)
+    context.load_verify_locations(own)
+    context.verify_mode = ssl.CERT_REQUIRED
+    for path in [own, own_key, both]:
+        with open(path, "rb") as f:
+            clients[path[len(box):]] = f.read()
+    threading.Thread(target=serve, args=(8767, context), daemon=True).start()
 
 
 threading.Thread(target=secure, daemon=True).start()

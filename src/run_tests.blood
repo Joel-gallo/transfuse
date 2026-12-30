@@ -137,3 +137,40 @@ test "real requests, tokens and update checks go through the proxy" {
         clean(dir)
     }
 }
+
+test "a real server that wants a client certificate gets it, and no other server does" {
+    provide { std.sys.Host } {
+        if std.sys.Env.var("TRANSFUSE_LIVE") is .None { return }
+        // Curl gives a colon and a backslash a meaning of their own.
+        let dir = box(if transfuse.WINDOWS { "transfuse certs" } else { "transfuse: a\\b certs" })
+        clean(dir)
+        let s = App.start(dir)
+        // The other formats don't work on Windows.
+        let names: Vec<str> = if transfuse.WINDOWS { ["client.p12"] } else { ["client.p12", "client.pem", "client.key"] }
+        for name in names {
+            assert send_to(mut s, "127.0.0.1:8765/$name") == 200
+            s.save_reply(s.replies, std.path.join(dir, name))
+        }
+        let kinds: Vec<(str, str)> = if transfuse.WINDOWS { [("client.p12", "")] } else { [("client.p12", ""), ("client.pem", "client.key")] }
+        for (file, key) in kinds {
+            tell(mut s, .Cert { i: 0, cert: .Some(transfuse.Cert { host: "localhost:8767", file: std.path.join(dir, file), key: if key.is_empty() { "" } else { std.path.join(dir, key) }, pass: "p w" }) })
+            let get = transfuse.Request { url: "https://localhost:8767/" }
+            // Nobody trusts the server's own certificate, so this asks curl not to look.
+            let trust = "insecure\n"
+            let .Ok(way) = transfuse.route_config(dir, get) else { assert false; return }
+            let r = transfuse.send_with(get, "$way$trust")?
+            assert r.status == 200 && std.text.from_utf8_lossy(r.body) == "{\"client\": \"ann\"}"
+            assert transfuse.send_with(get, trust)?.status == 0
+            let r = transfuse.send_with(transfuse.Request { url: "https://localhost:8767/away" }, "$way$trust")?
+            assert r.status == 302 && r.header("location") == "https://localhost:8766/there"
+            assert transfuse.route_config(dir, transfuse.Request { url: "https://localhost:8766/" }) == .Ok("")
+            // The window uses the same settings. Here it stops at the server's certificate.
+            assert send_to(mut s, "https://localhost:8767/") == 0 && s.result is .Some(r) && r.error.contains("certificate")
+        }
+        std.sys.Fs.remove(std.path.join(dir, "client.p12"))?
+        s.certs[0].file = std.path.join(dir, "client.p12")
+        tell(mut s, .Cert { i: 0, cert: .Some(s.certs[0].clone()) })
+        assert send_to(mut s, "https://localhost:8767/") == 0 && s.result is .Some(r) && r.error.contains("is gone")
+        clean(dir)
+    }
+}

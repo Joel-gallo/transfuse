@@ -464,3 +464,29 @@ test "the settings scroll in the smallest window" {
         assert r.s.cookies is .None && transfuse.cookies_in("/box") is .None
     }
 }
+
+test "a client certificate is set up in the settings" {
+    provide { std.sys.MemFs } {
+        let r = rig()
+        tell(mut r.s, .Settings)
+        r.w.invalidate()
+        r.frame()
+        let certs = ui.key("root").child("settings").child("certs")
+        r.does(.Activate { id: certs.child("about").child("control").child("add") })
+        assert r.s.certs.len() == 1
+        tell(mut r.s, .Cert { i: 0, cert: .Some(transfuse.Cert { host: "a.test", pass: "p" }) })
+        r.w.invalidate()
+        r.frame()
+        r.does(.Activate { id: certs.index(0).child("file").child("choose") })
+        assert r.s.choosing == .Some(.Cert(0))
+        r.s.wants = r.s.choosing
+        r.s.picked("/c/a.p12")
+        assert transfuse.certs_in("/box") == [transfuse.Cert { host: "a.test", file: "/c/a.p12", pass: "p" }]
+        r.w.invalidate()
+        r.frame()
+        r.does(.Activate { id: certs.index(0).child("drop") })
+        assert r.s.certs.is_empty() && transfuse.certs_in("/box").is_empty()
+        r.s.picked("/c/b.p12")
+        assert r.s.certs.is_empty()
+    }
+}

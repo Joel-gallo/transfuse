@@ -3,8 +3,10 @@ namespace transfuse
 
 priv const AT: str = "http://127.0.0.1:8765"
 
-priv fn send(r: Request) -> Reply needs { std.sys.Process } fails { std.sys.IoError } {
-    let w = Wire.start(r)?
+priv fn send(r: Request) -> Reply needs { std.sys.Process } fails { std.sys.IoError } { send_with(r, "")? }
+
+fn send_with(r: Request, more: str) -> Reply needs { std.sys.Process } fails { std.sys.IoError } {
+    let w = Wire.start_with(r, more)?
     while !w.pump() {}
     Wire.finish(move w)
 }

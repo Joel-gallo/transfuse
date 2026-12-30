@@ -14,6 +14,8 @@ pub enum Want {
     Import, Row(u64), Body
     /// Where to save the reply that has this number.
     Reply(u64)
+    /// The file or the key of a client certificate, by its place in the list.
+    Cert(u64), Key(u64)
 }
 
 pub enum Msg {
@@ -68,6 +70,8 @@ pub enum Msg {
     KeepCookies(bool)
     /// The address of the proxy, or nothing for none.
     Proxy(str)
+    /// A client certificate, by its place in the list. The next place adds one, and nothing removes it.
+    Cert { i: u64, cert: Option<transfuse.Cert> }
     /// Shows the folder with the saved requests.
     ShowFolder
     Url(str)
@@ -203,6 +207,7 @@ pub struct App {
     /// Curl writes the cookies when a request ends. So they are cleared once more after that, and are then on or off.
     wipe: Option<bool> = .None
     proxy: str = ""
+    certs: Vec<transfuse.Cert> = []
 }
 
 pub fn App.start(folder: str) -> App needs { std.sys.Fs } {
@@ -218,6 +223,7 @@ pub fn App.start(folder: str) -> App needs { std.sys.Fs } {
     s.theme = transfuse.theme_in(folder)
     s.cookies = transfuse.cookies_in(folder)
     s.proxy = transfuse.proxy_in(folder)
+    s.certs = transfuse.certs_in(folder)
     s.looked = transfuse.look_state(folder)
     // Before 0.11 there was no count of the requests, so someone who comes from there is told about it.
     s.explain = s.looked.is_empty() || s.looked == "seen" || (s.looked != "off" && transfuse.sent_count(folder) is .None)
@@ -447,6 +453,10 @@ priv fn App.put(mut s: App, r: transfuse.Request) {
     s.dirty = true
 }
 
+priv fn App.store_certs(mut s: App) needs { std.sys.Fs } {
+    if !transfuse.keep_certs(s.folder, s.certs) { s.trouble = "Could not save to ${s.folder}" }
+}
+
 /// Puts the file that the user picked where it belongs.
 pub fn App.picked(mut s: App, path: str) needs { std.sys.Fs } {
     let r = s.request()
@@ -457,6 +467,8 @@ pub fn App.picked(mut s: App, path: str) needs { std.sys.Fs } {
             if name.is_empty() { name = "file" }
             s.put(r.with_row(.Parts, true, i, .Some(transfuse.Row { name, value: path.clone(), file: true })))
         }
+        .Some(.Cert(i)) if i < s.certs.len() => { s.certs[i].file = path.clone(); s.store_certs(); return }
+        .Some(.Key(i)) if i < s.certs.len() => { s.certs[i].key = path.clone(); s.store_certs(); return }
         .Some(.Body) if r.shape() is .File => { r.body = "< $path"; s.put(r) }
         _ => return
     }
@@ -509,6 +521,14 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
         .Proxy(t) => {
             s.proxy = move t
             if !transfuse.keep_proxy(s.folder, s.proxy) { s.trouble = "Could not save to ${s.folder}" }
+        }
+        .Cert { i, cert } => {
+            if cert is .Some(c) { if i < s.certs.len() { s.certs[i] = c.clone() } else { s.certs.push(c.clone()) } } else {
+                let _ = try s.certs.remove(i)
+                // An open dialog could be for one that has moved.
+                if s.wants is .Some(.Cert(_)) || s.wants is .Some(.Key(_)) { s.wants = .None }
+            }
+            s.store_certs()
         }
         .ShowFolder => s.show_folder = true
         .Again(i) => {
@@ -1062,7 +1082,7 @@ fn exchange(mut s: App, mut wire: Option<transfuse.Wire>, mut sign: Option<trans
         s.arrived(transfuse.Reply { error: "The body is too large. It can be up to 9 MB." })
         return true
     }
-    let way = match transfuse.proxy_config(s.folder) { .Ok(text) => text, .Err(why) => { s.arrived(transfuse.Reply { error: why }); return true } }
+    let way = match transfuse.route_config(s.folder, r) { .Ok(text) => text, .Err(why) => { s.arrived(transfuse.Reply { error: why }); return true } }
     match try transfuse.Wire.start_with(r, "$way${transfuse.cookie_config(s.folder, r)}") {
         .Ok(w) => { transfuse.count_sent(s.folder); keep(mut wire, move w); s.sent_ms = transfuse.now_ms(); false }
         .Err(_) => { s.arrived(transfuse.Reply { error: "Could not start curl" }); true }
