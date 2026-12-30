@@ -147,7 +147,7 @@ if (!(WaitFor { (curl.exe -s localhost:8765/seen).Contains('WS 8') })) { Fail 'c
 if (!(Expect '  Closed')) { Fail 'showing that a WebSocket is closed' }
 
 Click 80 28; Click 600 66; Keys 'grpc://localhost:8771'   # gRPC: finds the methods, takes the first and calls it
-Click 300 116; Click 300 152; Start-Sleep 3; Shot grpc-menu; Keys '{DOWN}'; Keys '{ENTER}'; Click 960 66; Start-Sleep 2
+Click 335 116; Click 300 152; Start-Sleep 3; Shot grpc-menu; Keys '{DOWN}'; Keys '{ENTER}'; Click 960 66; Start-Sleep 2
 Shot grpc
 if (!(Expect '"all": {' '"maybe": 0')) { Fail 'calling a gRPC method' }
 Click 600 66; Keys '^a'; Keys 'grpc://localhost:8771/shop.Orders/Chat'; Keys '{ENTER}'; Start-Sleep 3; Click 960 66

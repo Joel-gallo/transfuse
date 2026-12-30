@@ -5,5 +5,6 @@ go build -o $server .
 $built = !$LASTEXITCODE
 Pop-Location
 if (!$built) { throw 'The gRPC servers were not built' }
-foreach ($kind in 'new', 'old', 'mute') { Start-Process $server $kind -PassThru -WindowStyle Hidden }
+Start-Process $server -PassThru -WindowStyle Hidden
+foreach ($kind in 'old', 'mute') { Start-Process $server $kind -PassThru -WindowStyle Hidden }
 Start-Sleep 2

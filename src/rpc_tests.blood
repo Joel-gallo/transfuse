@@ -51,6 +51,7 @@ test "real gRPC calls" {
         s.finding = true
         s.ring = .Some(s.request())
         while s.ring is .Some(_) || s.ringing { let _ = phone(mut s, mut w, ""); std.sys.Clock.sleep(std.time.millis(1)) }
+        if s.result is .Some(r) { std.sys.Stdio.eprintln("Finding methods: ${r.error}") }
         assert s.options(.Call).0 == ["Choose a method", "shop.Orders/Echo", "shop.Orders/Fail", "shop.Orders/Count", "shop.Orders/Add", "shop.Orders/Chat", "Look again"]
         assert s.menu == .Some(.Call) && w is .None
         tell(mut s, .Choose(.Call, 1))
