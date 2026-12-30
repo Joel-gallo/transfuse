@@ -13,7 +13,7 @@ pub struct Reply {
     rpc: str = ""
 }
 
-const AGENT: str = "Transfuse/0.17"
+const AGENT: str = "Transfuse/0.18"
 
 /// Macs and Windows come with curl. The full path keeps another program with that name out.
 fn curl_path() -> str {
