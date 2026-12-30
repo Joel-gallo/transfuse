@@ -33,6 +33,12 @@ priv fn Rig.click(mut r: Rig, x: f32, y: f32) needs { std.sys.Fs } {
     r.does(.Up { x, y })
 }
 
+/// Turns the wheel over the settings. Only what is in view can be used.
+priv fn Rig.scroll(mut r: Rig, dy: f32) needs { std.sys.Fs } {
+    r.does(.Move { x: 600.0, y: 300.0 })
+    r.does(.Wheel { x: 600.0, y: 300.0, dy, precise: true })
+}
+
 /// Opens a tab of the request. Where it is depends on the system.
 priv fn Rig.tab(mut r: Rig, key: str) needs { std.sys.Fs } {
     r.does(.Activate { id: ui.key("root").child("main").child("panes").child("ask").child("bar").child(key) })
@@ -462,6 +468,7 @@ test "the history, the settings and the top of the window work with the mouse" {
         assert !r.s.settings
         r.does(.Key { key: .Char { ch: ',' }, mods: ui.Mods { cmd: true } })
         assert r.s.settings
+        r.scroll(500.0)
         r.does(.Activate { id: ui.key("root").child("settings").child("history").child("control").child("clear") })
         r.does(.Activate { id: ui.key("root").child("settings").child("updates").child("control").child("switch") })
         assert r.s.past.is_empty() && r.s.keep_past && r.s.looked == "off"
@@ -496,7 +503,7 @@ test "the settings scroll in the smallest window" {
         r.w.invalidate()
         r.frame()
         // The row is below what the smallest window shows at first.
-        r.does(.Wheel { x: 600.0, y: 300.0, dy: 150.0, precise: true })
+        r.scroll(600.0)
         r.does(.Activate { id: ui.key("root").child("settings").child("cookies").child("control").child("switch") })
         assert r.s.cookies is .None && transfuse.cookies_in("/box") is .None
     }
@@ -508,6 +515,7 @@ test "a client certificate is set up in the settings" {
         tell(mut r.s, .Settings)
         r.w.invalidate()
         r.frame()
+        r.scroll(500.0)
         let certs = ui.key("root").child("settings").child("certs")
         r.does(.Activate { id: certs.child("about").child("control").child("add") })
         assert r.s.certs.len() == 1
@@ -755,21 +763,22 @@ test "zoom and text size work with the keys and in the settings" {
         let cmd = ui.Mods { cmd: true }
         r.does(.Key { key: .Char { ch: '=' }, mods: cmd })
         r.does(.Key { key: .Char { ch: '+' }, mods: ui.Mods { cmd: true, shift: true } })
-        assert r.s.sizes.zoom == 125 && transfuse.sizes_in("/box").zoom == 125
+        assert r.s.choices.zoom == 125 && transfuse.choices_in("/box").zoom == 125
         r.does(.Key { key: .Char { ch: '-' }, mods: cmd })
-        assert r.s.sizes.zoom == 110
+        assert r.s.choices.zoom == 110
         // Also while someone types in the body.
         r.tab("body")
         r.click(400.0, 300.0)
         r.does(.Key { key: .Char { ch: '0' }, mods: cmd })
-        assert r.s.sizes.zoom == 100
+        assert r.s.choices.zoom == 100
         tell(mut r.s, .Settings)
         r.w.invalidate()
         r.frame()
         let all = ui.key("root").child("settings")
         r.does(.Activate { id: all.child("zoom").child("control").child("sizer").child("more") })
         r.does(.Activate { id: all.child("text").child("control").child("sizer").child("more") })
-        assert transfuse.sizes_in("/box") == transfuse.Sizes { zoom: 110, text: 140 }
+        assert transfuse.choices_in("/box") == transfuse.Choices { zoom: 110, text: 140 }
+        r.scroll(5000.0)
         r.does(.Activate { id: all.child("backup").child("control").child("save") })
         assert r.s.choosing == .Some(.Backup)
         r.does(.Activate { id: all.child("backup").child("control").child("restore") })
@@ -780,7 +789,7 @@ test "zoom and text size work with the keys and in the settings" {
 test "a click finds its line in larger text" {
     provide { std.sys.MemFs } {
         let r = rig()
-        r.s.sizes.text = 180
+        r.s.choices.text = 180
         r.tab("body")
         r.s.body = transfuse.Code.of("a\nb\nc\nd", "", true)
         r.w.invalidate()
@@ -790,5 +799,73 @@ test "a click finds its line in larger text" {
         assert lh == 26.0
         r.click(290.0, TOP_H + BAR_H * 2.0 + transfuse.PAD + lh * 2.5)
         assert r.s.body.caret == 4 || r.s.body.caret == 5
+    }
+}
+
+test "a colour and a font are chosen in the settings" {
+    provide { std.sys.MemFs } {
+        let r = rig()
+        tell(mut r.s, .Settings)
+        r.w.invalidate()
+        r.frame()
+        let all = ui.key("root").child("settings")
+        r.does(.Activate { id: all.child("colour").child("control").child("Green").child("pick") })
+        assert r.s.paint().button == paint_of(false, 2).button && App.start("/box").choices.colour == 2
+        r.s.theme = .Light
+        assert r.s.paint().button == paint_of(true, 2).button
+        r.does(.Focus { id: all.child("font").child("control").child("box").child("name") })
+        r.type_text("Fira Code")
+        assert App.start("/box").choices.font == "Fira Code"
+    }
+}
+
+/// Clicks Change. The app asks for the focus with a command, which nothing here carries out.
+priv fn Rig.change(mut r: Rig, i: u64) needs { std.sys.Fs } {
+    r.does(.Activate { id: change_id(i) })
+    r.does(.Focus { id: change_id(i) })
+}
+
+test "the keys of an action are changed in the settings" {
+    provide { std.sys.MemFs } {
+        let r = rig()
+        let cmd = ui.Mods { cmd: true }
+        tell(mut r.s, .Settings)
+        r.w.invalidate()
+        r.frame()
+        r.change(1)
+        assert r.s.catching == .Some(1)
+        // Keys that have a use already do nothing but say so.
+        r.does(.Key { key: .Char { ch: 's' }, mods: cmd })
+        assert r.s.catching == .Some(1) && r.s.refused == "${transfuse.COMMAND}-S is for Save."
+        r.does(.Key { key: .Char { ch: 'v' }, mods: cmd })
+        assert r.s.refused.contains("editing text")
+        r.type_text("k")
+        assert r.s.refused.starts_with("Hold ")
+        r.does(.Key { key: .Char { ch: 'k' }, mods: cmd })
+        assert r.s.catching is .None && r.s.choices.chords[1] == transfuse.Chord { ch: 'k' } && r.s.settings
+        // The old keys do nothing now, and the new ones do.
+        r.does(.Key { key: .Char { ch: 'n' }, mods: cmd })
+        assert r.s.settings
+        r.does(.Key { key: .Char { ch: 'k' }, mods: cmd })
+        assert !r.s.settings && App.start("/box").choices.chords[1] == transfuse.Chord { ch: 'k' }
+
+        // Escape only stops the waiting, and so does a click on something else.
+        tell(mut r.s, .Settings)
+        r.w.invalidate()
+        r.frame()
+        r.change(0)
+        r.does(.Key { key: .Escape })
+        assert r.s.catching is .None && r.s.settings && r.s.choices.chords[0] == transfuse.CHORDS[0]
+        r.change(0)
+        r.change(4)
+        assert r.s.catching == .Some(4)
+        r.does(.Activate { id: change_id(4) })
+        assert r.s.catching is .None
+        r.change(0)
+        r.does(.Focus { id: ui.key("root").child("side").child("find") })
+        assert r.s.catching is .None
+
+        r.does(.Activate { id: ui.key("root").child("settings").child("keys").child("about").child("control").child("back") })
+        assert r.s.choices.chords == transfuse.CHORDS && transfuse.choices_in("/box").chords == transfuse.CHORDS
     }
 }

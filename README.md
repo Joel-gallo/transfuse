@@ -44,7 +44,7 @@ Transfuse is free and open source, for personal and commercial use.
 15. Keeps [cookies](#cookies) between requests.
 16. Sends requests through a [proxy](#proxy).
 17. Shows a [client certificate](#client-certificates) to servers that ask for one.
-18. Is [light or dark](#light-and-dark), or follows your system.
+18. Is [light or dark](#light-and-dark), or follows your system, with a [colour and a font](#colour-and-font) of your choice.
 19. Lets AI tools send your saved requests, [through MCP](#use-it-from-ai-tools).
 
 On Windows and Linux, press Ctrl instead of Command.
@@ -55,7 +55,21 @@ On Windows and Linux, press Ctrl instead of Command.
 | Command-N | Starts a new request |
 | Command-S | Saves now. Changes to a saved request are also saved by themselves. |
 | Command-comma | Opens Settings |
+| Command-plus, Command-minus | Zooms in and out |
+| Command-0 | Zooms back to 100% |
 | Escape | Cancels the request. It leaves an open WebSocket alone. |
+
+To change the ones with Command:
+
+1. Open Settings.
+2. Under Shortcuts, click Change beside the action.
+3. Press the new keys together with Command, or with Ctrl on Windows and Linux. Escape cancels.
+
+- **Which keys work:** a letter, a number, a sign or Return. You can add Shift to a letter or Return.
+- **Which don't:** keys that another action has, keys for editing text such as Command-C, and keys that the system uses for the window. The app says why.
+- **Going back:** click Put all back.
+
+Return in the address always sends.
 
 ## Folders
 
@@ -133,6 +147,14 @@ System is chosen at first. The app then follows your computer, also while it is 
 - **Text size** changes only the text of requests and replies.
 
 Both are in Settings too, and the app remembers them.
+
+## Colour and font
+
+1. Open Settings.
+2. Beside Colour, click a colour. It is for the button that sends, the caret and selected text. The colours of methods, statuses and errors stay the same.
+3. Beside Font, type the name of a fixed-width font on your computer, such as `Menlo`, `Consolas` or `DejaVu Sans Mono`. It is for the text of requests and replies. Empty the field to go back to the built-in font.
+
+If there is no font with that name, or its letters aren't equally wide, the app says so and uses the built-in one.
 
 ## Back up and restore
 

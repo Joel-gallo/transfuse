@@ -6,6 +6,9 @@ Transfuse 0.9.2 fixes problems on Windows, 0.10.0 looks for updates, 0.11.0 adds
 
 ### Added
 
+- **Next version:** A choice of six colours for the button that sends, the caret and selected text. Choose one beside Colour in Settings. Before, they were always red.
+- **Next version:** Another font for the text of requests and replies. Type the name of a fixed-width font on your computer beside Font in Settings. Before, there was only the built-in one.
+- **Next version:** Shortcuts can be changed. In Settings, click Change beside an action and press the new keys. Before, they were fixed.
 - **Next version:** An `.rpm` for Fedora, and an `.msi` for Windows. The `.msi` installs the app for everyone on a computer without asking anything, for people who manage many computers.
 - **Next version:** The `QUERY` method, which asks for something with a body. It can be sent, saved, imported, pasted and copied as curl, and AI tools can use it. Before, an import turned it into GET. Thanks to Joel-gallo.
 - **Next version:** The list, the request and the reply can be made wider or narrower. Drag the line between them. The app remembers the sizes. Before, they had fixed sizes. Thanks to Joel-gallo.

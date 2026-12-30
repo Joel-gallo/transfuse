@@ -49,10 +49,32 @@ test "a backup is named after the time" {
 test "sizes go up and down in steps, and are kept" {
     assert step(ZOOMS, 100, true) == 110 && step(ZOOMS, 100, false) == 90 && step(ZOOMS, 140, true) == 140 && step(ZOOMS, 80, false) == 80
     provide { std.sys.MemFs } {
-        assert sizes_in("/box") == Sizes {}
-        assert keep_sizes("/box", Sizes { zoom: 125, text: 160 }) && sizes_in("/box") == Sizes { zoom: 125, text: 160 }
+        assert choices_in("/box") == Choices {}
+        assert keep_choices("/box", Choices { zoom: 125, text: 160 }) && choices_in("/box") == Choices { zoom: 125, text: 160 }
         // A size that isn't one of ours could make the window useless.
         replace_file("/box/.view", "zoom 9000\ntext 1\n")?
-        assert sizes_in("/box") == Sizes {}
+        assert choices_in("/box") == Choices {}
+    }
+}
+
+test "the colour, the font and the keys are kept" {
+    provide { std.sys.MemFs } {
+        let c = Choices { colour: 3, font: "Fira Code " }
+        c.chords[0] = Chord { ch: 'r', shift: true }
+        c.chords[1] = Chord { ch: 13 }
+        assert keep_choices("/box", c)
+        assert read_text("/box/.view") == .Some("zoom 100\ntext 125\ncolour Blue\nfont Fira Code\nkeys send shift r\nkeys new return\n")
+        let back = choices_in("/box")
+        assert back.colour == 3 && back.font == "Fira Code" && back.chords == c.chords
+        // A file from before has only sizes, and one can hold what the app can't use.
+        replace_file("/box/.view", "zoom 110\ntext 125\n")?
+        assert choices_in("/box") == Choices { zoom: 110 }
+        replace_file("/box/.view", "colour Pink\nkeys send c\nkeys new\nkeys save ab\nkeys zoom-in shift 7\n")?
+        assert choices_in("/box") == Choices {}
+        // Two actions can swap their keys, but not share them.
+        replace_file("/box/.view", "keys new s\nkeys save n\n")?
+        assert choices_in("/box").chords[1] == CHORDS[2] && choices_in("/box").chords[2] == CHORDS[1]
+        replace_file("/box/.view", "keys new s\n")?
+        assert choices_in("/box").chords == CHORDS
     }
 }

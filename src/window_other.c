@@ -4,6 +4,7 @@
 
 void transfuse_window_zoom(void) {}
 void transfuse_window_start(void) {}
+void transfuse_window_keys(unsigned ch, bool shift) {}
 bool transfuse_window_doubled(float *x, float *y, float *w) { return false; }
 bool transfuse_window_settings(void) { return false; }
 

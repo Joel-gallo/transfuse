@@ -27,9 +27,38 @@ test "every text can be read on the light surfaces" {
     assert ui.tokens.contrast_ratio(p.faint, p.back) >= 3.0
 }
 
-test "the red button and the red texts can be read" {
-    for p in [DARK, LIGHT] {
-        assert ui.tokens.contrast_ratio(0xffffff, p.button) >= 4.5 && ui.tokens.contrast_ratio(0xffffff, p.button_over) >= 4.5
-        assert ui.tokens.contrast_ratio(p.red, p.back) >= 4.5 && ui.tokens.contrast_ratio(p.red, p.edge) >= 4.5
+test "the button and the texts can be read in every colour" {
+    for light in [false, true] {
+        for i in 0..transfuse.COLOURS.len() {
+            let p = paint_of(light, i)
+            assert ui.tokens.contrast_ratio(0xffffff, p.button) >= 4.5 && ui.tokens.contrast_ratio(0xffffff, p.button_over) >= 4.5
+            assert ui.tokens.contrast_ratio(p.caret, p.back) >= 3.0 && ui.tokens.contrast_ratio(p.ink, p.marked) >= 7.0
+            // What says how a request went stays as it is.
+            assert p.green == paint_of(light, 0).green && p.red == paint_of(light, 0).red
+            assert ui.tokens.contrast_ratio(p.red, p.back) >= 4.5 && ui.tokens.contrast_ratio(p.red, p.edge) >= 4.5
+        }
     }
+    assert paint_of(false, 0).button == 0xb04a4e && paint_of(true, 0).button == 0xdc2626
+}
+
+test "a font has to be equally wide" {
+    assert even([60.0, 60.0, 60.02]) && !even([60.0, 25.0, 60.0]) && !even([60.0, 60.0, 94.0]) && !even([0.0, 0.0])
+}
+
+priv fn why(key: ui.KeyIn, mods: ui.Mods) -> str { match transfuse.chord_of(key, mods) { .Ok(_) => "", .Err(why) => why } }
+
+test "keys that the app can't use are refused" {
+    let cmd = ui.Mods { cmd: true }
+    let both = ui.Mods { cmd: true, shift: true }
+    assert why(.Char { ch: 'e' }, ui.Mods {}).starts_with("Hold ")
+    for ch in "acvxyz".chars() { assert why(.Char { ch }, cmd).contains("editing text") && why(.Char { ch }, both).contains("editing text") }
+    let keys: Vec<ui.KeyIn> = [.Left, .Backspace, .Home, .Space, .Tab]
+    for key in keys { assert why(key, cmd).starts_with("Use a letter") }
+    assert why(.Char { ch: 'e' }, ui.Mods { cmd: true, opt: true }).starts_with("Use only") && why(.Char { ch: 'e' }, ui.Mods { cmd: true, ctrl: true }).starts_with("Use only")
+    assert why(.Char { ch: '7' }, both).starts_with("Shift only") && why(.Char { ch: '7' }, cmd) == "" && why(.Char { ch: 'e' }, both) == ""
+    assert (why(.Char { ch: 'q' }, cmd) == "") == transfuse.WINDOWS
+    // Both are the same key on many keyboards.
+    assert transfuse.chord_of(.Char { ch: '=' }, both) is .Ok(c) && c == transfuse.CHORDS[4]
+    let name = transfuse.COMMAND
+    assert transfuse.Chord { ch: 'n', shift: true }.text() == "$name-Shift-N" && transfuse.CHORDS[3].text() == "$name-comma" && transfuse.CHORDS[5].text() == "$name-minus"
 }

@@ -33,8 +33,13 @@ pub const ZOOMS: [u64; 6] = [80, 90, 100, 110, 125, 140]
 pub const TEXTS: [u64; 5] = [110, 125, 140, 160, 180]
 priv const VIEW: str = ".view"
 
-@derive(Copy, Eq)
-pub struct Sizes { zoom: u64 = 100, text: u64 = 125 }
+/// The colour of the button that sends, the caret and selected text. src/view.blood has what they look like.
+pub const COLOURS: [str; 6] = ["Red", "Orange", "Green", "Blue", "Purple", "Grey"]
+
+/// What the user chose for the window, in the file `.view`. `colour` is a place in `COLOURS`, and `chords` are the keys for `DEEDS`.
+/// An empty `font` is the built-in one.
+@derive(Eq)
+pub struct Choices { zoom: u64 = 100, text: u64 = 125, colour: u64 = 0, font: str = "", chords: [Chord; 7] = CHORDS }
 
 /// The next size up or down in a list, or the same one at its end.
 pub fn step(list: [u64], now: u64, up: bool) -> u64 {
@@ -46,17 +51,29 @@ pub fn step(list: [u64], now: u64, up: bool) -> u64 {
     out
 }
 
-pub fn sizes_in(folder: str) -> Sizes needs { std.sys.Fs } {
-    let s = Sizes {}
+pub fn choices_in(folder: str) -> Choices needs { std.sys.Fs } {
+    let s = Choices {}
     for line in (read_text(std.path.join(folder, VIEW)) ?? "").lines() {
-        for n in ZOOMS { if line.trim() == "zoom $n" { s.zoom = n } }
-        for n in TEXTS { if line.trim() == "text $n" { s.text = n } }
+        let line = line.trim()
+        for n in ZOOMS { if line == "zoom $n" { s.zoom = n } }
+        for n in TEXTS { if line == "text $n" { s.text = n } }
+        for i in 0..COLOURS.len() { if line == "colour ${COLOURS[i]}" { s.colour = i } }
+        if line.starts_with("font ") { s.font = line["font ".len()..line.len()].trim().clone() }
+        for i in 0..DEEDS.len() {
+            let start = "keys ${DEED_WORDS[i]} "
+            if line.starts_with(start) && chord_in(line[start.len()..line.len()]) is .Some(c) { s.chords[i] = c }
+        }
     }
+    // Someone can write the same keys twice in the file. Then one of the two would do nothing.
+    for i in 0..DEEDS.len() { if taken_by(s.chords, s.chords[i], i) is .Some(_) { s.chords = CHORDS; break } }
     s
 }
 
 /// Says whether that worked.
-pub fn keep_sizes(folder: str, s: Sizes) -> bool needs { std.sys.Fs } {
-    let done: Option<()> = try replace_file(std.path.join(folder, VIEW), "zoom ${s.zoom}\ntext ${s.text}\n")
+pub fn keep_choices(folder: str, s: Choices) -> bool needs { std.sys.Fs } {
+    let out = "zoom ${s.zoom}\ntext ${s.text}\ncolour ${COLOURS[s.colour]}\n"
+    if !s.font.trim().is_empty() { out.push("font ${s.font.trim()}\n") }
+    for i in 0..DEEDS.len() { if s.chords[i] != CHORDS[i] { out.push("keys ${DEED_WORDS[i]} ${s.chords[i].line()}\n") } }
+    let done: Option<()> = try replace_file(std.path.join(folder, VIEW), out)
     done is .Some(_)
 }

@@ -1,0 +1,88 @@
+/// The keys for what the app does, and which ones it can use. src/theme.blood keeps the choice.
+namespace transfuse
+
+/// Keys that are pressed together with Command, or with Ctrl on Windows and Linux.
+@derive(Copy, Eq)
+pub struct Chord { ch: u32, shift: bool = false }
+
+priv const RETURN: u32 = 13
+
+/// What has keys, how `.view` calls it, and its keys at first.
+pub const DEEDS: [str; 7] = ["Send", "New request", "Save", "Settings", "Zoom in", "Zoom out", "Zoom back to 100%"]
+const DEED_WORDS: [str; 7] = ["send", "new", "save", "settings", "zoom-in", "zoom-out", "zoom-back"]
+pub const CHORDS: [Chord; 7] = [Chord { ch: 13 }, Chord { ch: 'n' }, Chord { ch: 's' }, Chord { ch: ',' }, Chord { ch: '+' }, Chord { ch: '-' }, Chord { ch: '0' }]
+
+/// The key that goes with all of them.
+pub const COMMAND: str = if MAC { "Command" } else { "Ctrl" }
+priv const RETURN_NAME: str = if MAC { "Return" } else { "Enter" }
+
+/// Such as `Command-Shift-N`.
+pub fn Chord.text(c: Chord) -> str {
+    let key: str = match c.ch {
+        13 => RETURN_NAME.clone()
+        ',' => "comma"
+        '.' => "period"
+        '-' => "minus"
+        '+' => "plus"
+        _ => std.text.from_scalar(if c.ch >= 'a' && c.ch <= 'z' { c.ch - 32 } else { c.ch })
+    }
+    "$COMMAND-${if c.shift { "Shift-" } else { "" }}$key"
+}
+
+/// Where + is differs between keyboards, and = is under it on many. So these are the same, with and without Shift.
+priv fn chord(ch: u32, shift: bool) -> Chord {
+    if ch == '+' || ch == '=' { Chord { ch: '+' } } else { Chord { ch, shift } }
+}
+
+/// Every way to press them.
+pub fn Chord.ways(c: Chord) -> Vec<Chord> {
+    if c.ch != '+' { return [c] }
+    [Chord { ch: '+' }, Chord { ch: '=' }, Chord { ch: '+', shift: true }, Chord { ch: '=', shift: true }]
+}
+
+pub fn Chord.key(c: Chord) -> ui.KeyIn { if c.ch == RETURN { .Enter } else { .Char { ch: c.ch } } }
+
+/// Why the app can't use these keys, or nothing if it can.
+priv fn Chord.trouble(c: Chord) -> Option<str> {
+    let letter = c.ch >= 'a' && c.ch <= 'z'
+    for ch in "acvxyz".chars() { if ch == c.ch { return .Some("${c.text()} is for editing text.") } }
+    // The menu bar has these on a Mac. On Linux, the ui package closes the app with Q.
+    for ch in (if MAC { "hmqw" } else if LINUX { "q" } else { "" }).chars() { if ch == c.ch { return .Some("${c.text()} is for the window itself.") } }
+    // With Shift, the other keys give another sign on each keyboard.
+    if c.shift && !letter && c.ch != RETURN { return .Some("Shift only works with a letter from A to Z or $RETURN_NAME.") }
+    .None
+}
+
+/// The keys that were pressed, or why the app can't use them.
+pub fn chord_of(key: ui.KeyIn, mods: ui.Mods) -> Result<Chord, str> {
+    if !mods.cmd { return .Err("Hold $COMMAND too.") }
+    if mods.opt || mods.ctrl { return .Err("Use only $COMMAND, or $COMMAND and Shift.") }
+    let c = match key {
+        .Enter => chord(RETURN, mods.shift)
+        .Char { ch } if ch > 32 => chord(ch, mods.shift)
+        _ => return .Err("Use a letter, a number, a sign or $RETURN_NAME.")
+    }
+    if c.trouble() is .Some(why) { .Err(why) } else { .Ok(c) }
+}
+
+/// What has these keys already, other than `but`.
+pub fn taken_by(all: [Chord], c: Chord, but: u64) -> Option<str> {
+    for i in 0..all.len() { if i != but && all[i] == c { return .Some(DEEDS[i].clone()) } }
+    .None
+}
+
+/// Such as `shift n`, for `.view`.
+fn Chord.line(c: Chord) -> str { "${if c.shift { "shift " } else { "" }}${if c.ch == RETURN { "return" } else { std.text.from_scalar(c.ch) }}" }
+
+/// Reads that again. Keys that the app can't use are nothing.
+fn chord_in(line: str) -> Option<Chord> {
+    let shift = line.starts_with("shift ")
+    let key = if shift { line["shift ".len()..line.len()].clone() } else { line.clone() }
+    if key == "return" { return .Some(Chord { ch: RETURN, shift }) }
+    let out: Option<Chord> = .None
+    for ch in key.chars() {
+        if out is .Some(_) || ch <= 32 { return .None }
+        out = .Some(chord(ch, shift))
+    }
+    if out is .Some(c) && c.trouble() is .Some(_) { .None } else { out }
+}

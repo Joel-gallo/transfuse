@@ -40,7 +40,35 @@ const LIGHT: Paint = Paint {
     property: 0x1c5fa8, string: 0x2a6e32, number: 0x984a08, keyword: 0x7d3bb0
 }
 
-fn App.paint(s: App) -> Paint { if s.is_light() { LIGHT } else { DARK } }
+/// What a chosen colour changes. The first of `COLOURS`, red, is what `DARK` and `LIGHT` have.
+@derive(Copy)
+priv struct Accent { button: u32, over: u32, caret: u32, marked: u32 }
+
+priv const DARK_ACCENTS: [Accent; 5] = [
+    Accent { button: 0xaa5510, over: 0x9d4d0c, caret: 0xda8a57, marked: 0x412d21 }
+    Accent { button: 0x32824e, over: 0x2c7746, caret: 0x6eb281, marked: 0x27372b }
+    Accent { button: 0x3570bc, over: 0x3066ad, caret: 0x6da2e9, marked: 0x263345 }
+    Accent { button: 0x7c5bb1, over: 0x7253a3, caret: 0xab8edf, marked: 0x352e42 }
+    Accent { button: 0x736f6b, over: 0x6a6562, caret: 0xa39f9c, marked: 0x45413e }
+]
+
+priv const LIGHT_ACCENTS: [Accent; 5] = [
+    Accent { button: 0xba5900, over: 0xac5200, caret: 0xbb5b02, marked: 0xf5dacb }
+    Accent { button: 0x028743, over: 0x007d3e, caret: 0x04924a, marked: 0xd2e7d6 }
+    Accent { button: 0x0772e2, over: 0x006ad5, caret: 0x0076eb, marked: 0xd1e2f9 }
+    Accent { button: 0x8d56d7, over: 0x824bca, caret: 0x8f52df, marked: 0xe4dbf6 }
+    Accent { button: 0x7b736d, over: 0x726b66, caret: 0x807873, marked: 0xd2cfcc }
+]
+
+/// The colours of a light or a dark window with one of the `COLOURS`.
+fn paint_of(light: bool, colour: u64) -> Paint {
+    let p = if light { LIGHT } else { DARK }
+    if colour == 0 { return p }
+    let a = if light { LIGHT_ACCENTS[colour - 1] } else { DARK_ACCENTS[colour - 1] }
+    Paint { button: a.button, button_over: a.over, caret: a.caret, marked: a.marked, ..p }
+}
+
+fn App.paint(s: App) -> Paint { paint_of(s.is_light(), s.choices.colour) }
 
 /// How many options a menu shows at a time.
 priv const MENU_MAX: u64 = 12
@@ -63,10 +91,13 @@ fn pick_id(pick: Pick) -> ui.Id {
 
 fn menu_id(pick: Pick) -> ui.Id { pick_id(pick).child("trigger").child("action") }
 
+/// The button that waits for new keys.
+fn change_id(i: u64) -> ui.Id { ui.key("root").child("settings").child("keys").index(i).child("change") }
+
 fn url_id() -> ui.Id { ui.key("root").child("main").child("top").child("ask").child("url") }
 
 /// The font of requests and replies.
-fn App.mono(s: App) -> ui.Font { ui.Font.sized(s.sizes.text.to_f32() / 10.0, s.code_face) }
+fn App.mono(s: App) -> ui.Font { ui.Font.sized(s.choices.text.to_f32() / 10.0, s.code_face) }
 /// How high a line of it is: 18 points for text of 12.5.
 fn line_h(mono: ui.Font) -> f32 { std.f32.round(mono.size_pt * 1.44) }
 
@@ -101,7 +132,7 @@ fn draw(s: App, mut v: ui.View<Msg>) {
     let side_w = s.layout.side_in(size.w)
     let main_w = size.w - side_w
     // With another zoom, the letters are a little wider or narrower.
-    let half = std.num.max(s.layout.ask_in(size.w), if s.sizes.zoom == 100 { 346.0 } else { 354.0 })
+    let half = std.num.max(s.layout.ask_in(size.w), if s.choices.zoom == 100 { 346.0 } else { 354.0 })
     // The six tabs have less space around them where there is little.
     let room = if half < 385.0 || transfuse.LINUX { 7.0 } else { 10.0 }
     let tall = size.h - TOP_H - BAR_H
@@ -147,19 +178,12 @@ fn draw(s: App, mut v: ui.View<Msg>) {
             }
         }
     }
-    let cmd = ui.Mods { cmd: true }
-    v.key(.Enter, cmd, .Send)
-    v.key(.Char { ch: 'n' }, cmd, .New)
-    v.key(.Char { ch: 's' }, cmd, .Save)
-    v.key(.Char { ch: ',' }, cmd, .Settings)
-    // Where + is differs between keyboards, and = is under it on many.
-    let larger: Vec<u32> = ['+', '=']
-    for ch in larger {
-        v.key(.Char { ch }, cmd, .Zoom(.Some(true)))
-        v.key(.Char { ch }, ui.Mods { cmd: true, shift: true }, .Zoom(.Some(true)))
+    let deeds: Vec<Msg> = [.Send, .New, .Save, .Settings, .Zoom(.Some(true)), .Zoom(.Some(false)), .Zoom(.None)]
+    let i: u64 = 0
+    for deed in move deeds {
+        for c in s.choices.chords[i].ways() { v.key(c.key(), ui.Mods { cmd: true, shift: c.shift }, deed.clone()) }
+        i += 1
     }
-    v.key(.Char { ch: '-' }, cmd, .Zoom(.Some(false)))
-    v.key(.Char { ch: '0' }, cmd, .Zoom(.None))
     v.key(.Escape, ui.Mods {}, .Cancel)
     if s.menu is .Some(pick) {
         let last = s.options(pick).0.len() - 1
@@ -305,12 +329,26 @@ priv fn settings(s: App, mut v: ui.View<Msg>, w: f32) {
                 ui.kit.segments(mut v, "pick", transfuse.THEMES, s.theme.at(), 222.0, p.kit, { i => Msg.Theme(i) })
             }
         }
-        let key = if transfuse.MAC { "Command" } else { "Ctrl" }
-        setting(mut v, "zoom", "Zoom", "Makes everything in the window larger or smaller. $key and + or - do the same, and $key-0 goes back to 100%.", ink, quiet) { mut v =>
-            sizer(p, mut v, "${s.sizes.zoom}%", .Zoom(.Some(false)), .Zoom(.Some(true)))
+        setting(mut v, "colour", "Colour", "For the button that sends, the caret and selected text. ${transfuse.COLOURS[s.choices.colour]} is in use.", ink, quiet) { mut v =>
+            for i in 0..transfuse.COLOURS.len() { swatch(p, mut v, i, i == s.choices.colour, paint_of(s.is_light(), i)) }
+        }
+        let keys = s.choices.chords
+        setting(mut v, "zoom", "Zoom", "Makes everything in the window larger or smaller. ${keys[4].text()} and ${keys[5].text()} do the same, and ${keys[6].text()} goes back to 100%.", ink, quiet) { mut v =>
+            sizer(p, mut v, "${s.choices.zoom}%", .Zoom(.Some(false)), .Zoom(.Some(true)))
         }
         setting(mut v, "text", "Text size", "Only for the text of requests and replies.", ink, quiet) { mut v =>
-            sizer(p, mut v, "${s.sizes.text / 10}${if s.sizes.text % 10 == 0 { "" } else { ".${s.sizes.text % 10}" }}", .TextSize(false), .TextSize(true))
+            sizer(p, mut v, "${s.choices.text / 10}${if s.choices.text % 10 == 0 { "" } else { ".${s.choices.text % 10}" }}", .TextSize(false), .TextSize(true))
+        }
+        let sample = if transfuse.MAC { "Menlo" } else if transfuse.WINDOWS { "Consolas" } else { "DejaVu Sans Mono" }
+        let about_font = if s.font_trouble.is_empty() { "For the text of requests and replies. Type the name of a fixed-width font on this computer, such as $sample. Empty means the built-in one." } else { s.font_trouble.clone() }
+        setting(mut v, "font", "Font", about_font, ink, quiet) { mut v =>
+            v.col("box", ui.Box { w: .Fixed(260.0), h: .Hug }) { mut v => v.field("name", "Built-in", s.choices.font, small_field(p, mut v, s.choices.font.is_empty()), { move t => Msg.Font(move t) }) }
+        }
+        v.col("keys", ui.Box { h: .Hug, max_w: 720.0, gap: 4.0 }) { mut v =>
+            setting(mut v, "about", "Shortcuts", "Click Change, then press the new keys together with ${transfuse.COMMAND}. ${if transfuse.MAC { "Return" } else { "Enter" }} in the address always sends.", ink, quiet) { mut v =>
+                if keys != transfuse.CHORDS { ui.kit.button(mut v, "back", "Put all back", small, p.kit, .KeysBack) }
+            }
+            for i in 0..transfuse.DEEDS.len() { chord_row(s, mut v, i) }
         }
         let on = s.looked != "off"
         setting(mut v, "updates", "Look for updates", "Once a day, Transfuse asks transfuseapp.com if there is a new version. It says which version and system you have, and how many requests were sent. It says nothing about you or what the requests were.", ink, quiet) { mut v =>
@@ -364,6 +402,36 @@ priv fn settings(s: App, mut v: ui.View<Msg>, w: f32) {
                 primary(p, mut v, "get", "Get ${s.newer}", ui.kit.ButtonStyle { kind: .Primary, size: .Sm }, .GetNew)
             }
         }
+    }
+}
+
+/// One of the colours, in a ring if it is the one in use.
+priv fn swatch(p: Paint, mut v: ui.View<Msg>, i: u64, on: bool, its: Paint) {
+    let ring = v.style(ui.Style { border: .Some(if on { rgb(p.ink) } else { ui.Color.clear() }), border_w: 1.5, radius: 13.0, pad: ui.Insets.all(3.5) })
+    v.stack(transfuse.COLOURS[i], ui.Box { w: .Fixed(26.0), h: .Fixed(26.0), style: ring }) { mut v =>
+        v.button_box("pick", "", .Fill, .Fill, v.style(ui.Style { bg: .Some(rgb(its.button)), hover_bg: .Some(rgb(its.button_over)), radius: 9.5, focus_for: v.scope_id().child("pick") }), .Colour(i))
+        v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, transfuse.COLOURS[i])
+        if on { v.row("mark", ui.Box { h: .Fill, align: .Center }) { mut v => v.decorative(); v.system_symbol("check", "checkmark", 19.0, 10.0, 2u8, .Color { color: rgb(0xffffff) }) } }
+    }
+}
+
+/// What the app does, its keys, and a button that waits for new ones.
+priv fn chord_row(s: App, mut v: ui.View<Msg>, i: u64) {
+    let p = s.paint()
+    let waits = s.catching == .Some(i)
+    v.row_ix(i, ui.Box { h: .Fixed(28.0), gap: 8.0, align: .Center }) { mut v =>
+        let text = ui.Style { color: .Some(rgb(p.name)), font: ui.Font.sized(12.5, ui.FACE_REGULAR) }
+        v.text_box("deed", transfuse.DEEDS[i], .Fixed(140.0), .Fixed(17.0), v.style(text))
+        let keys = if !waits { s.choices.chords[i].text() } else if s.refused.is_empty() { "Press the new keys, or Escape to cancel." } else { s.refused.clone() }
+        v.text_box("keys", keys, .Fill, .Fixed(17.0), v.style(ui.Style { color: .Some(rgb(if !waits { p.ink } else if s.refused.is_empty() { p.quiet } else { p.red })), ..text }))
+        ui.kit.button(mut v, "change", if waits { "Cancel" } else { "Change" }, ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .Change(if waits { .None } else { .Some(i) }))
+        if !waits { return }
+        v.on_input({ move e => match e.kind {
+            .Key { key, .. } => .Send(Msg.Press { key, mods: e.mods })
+            .Text { .. } => .Send(Msg.Press { key: .Char { ch: 'a' }, mods: ui.Mods {} })
+            .Blur => .Send(Msg.Change(.None))
+            _ => .Pass
+        } })
     }
 }
 
@@ -624,7 +692,7 @@ priv fn answer(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
     }
     if s.is_new() { welcome(s, mut v, w, h); return }
     let .Some(r) = s.result else {
-        v.text("none", "Press ${if transfuse.MAC { "Return in the address or Command-Return" } else { "Enter in the address or Ctrl-Enter" }} anywhere to ${if s.on_socket() { "connect" } else { "send" }}.", v.style(quiet))
+        v.text("none", "Press ${if transfuse.MAC { "Return" } else { "Enter" }} in the address or ${s.choices.chords[0].text()} anywhere to ${if s.on_socket() { "connect" } else { "send" }}.", v.style(quiet))
         return
     }
     let notice: f32 = if s.previous_reply() { 26.0 } else { 0.0 }
@@ -762,7 +830,7 @@ priv fn body(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
     v.col("body", ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
         if s.on_socket() {
             v.row("say", ui.Box { h: .Fixed(BAR_H), gap: 8.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(10.0, 6.0) }) }) { mut v =>
-                let hint = if s.talk.line is .Open { "${if transfuse.MAC { "Command-Return" } else { "Ctrl-Enter" }} sends it" } else { "Connect first, then send it" }
+                let hint = if s.talk.line is .Open { "${s.choices.chords[0].text()} sends it" } else { "Connect first, then send it" }
                 v.text_box("hint", hint, .Fill, .Fixed(17.0), v.style(ui.Style { color: .Some(rgb(p.quiet)), font: ui.Font.sized(12.0, ui.FACE_REGULAR) }))
                 if s.talk.line is .Open { primary(p, mut v, "send", "Send message", ui.kit.ButtonStyle { kind: .Primary, size: .Sm }, .Send) }
             }

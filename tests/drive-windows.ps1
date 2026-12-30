@@ -172,7 +172,16 @@ if (!(Test-Path "$box\Old\Old ping.http")) { Fail 'importing .bru files' }
 Import postman-backup.zip backup Billing\Pay.http
 if (!(Test-Path "$box\Billing\Pay.http") -or !(Select-String -Quiet -SimpleMatch 'GET {{host}}/users' "$box\Shop 2\Users\List.http")) { Fail 'importing a Postman backup' }
 
-Keys '^,'; Shot settings-top; Wheel 700 400 -3600; Click 936 639; Start-Sleep 3; Shot settings   # Check now, in the last row of the settings
+Keys '^,'; Shot settings-top
+Click 850 362; Keys 'Arial'; Start-Sleep -Milliseconds 300; Shot font-uneven; Keys '^a'; Keys 'Consolas'   # The font
+Click 947 461; Keys '^s'; Shot keys-refused; Keys '^+e'; Shot keys   # New keys for Send
+if (!(WaitFor { $view = Get-Content "$box\.view"; ($view -contains 'keys send shift e') -and ($view -contains 'font Consolas') })) { Fail 'choosing a font and new keys' }
+function Pings { ([regex]::Matches((curl.exe -s localhost:8765/seen), '/ping')).Count }
+$before = Pings
+Keys '^+e'
+if (!(WaitFor { (Pings) -gt $before })) { Fail 'sending with the new keys' }
+Start-Sleep -Milliseconds 500; Shot font
+Keys '^,'; Wheel 700 400 -3600; Click 936 639; Start-Sleep 3; Shot settings   # Check now, in the last row of the settings
 Wheel 700 400 3600; Click 872 111; Shot light; Click 945 111; Shot dark; Keys '{ESC}'   # The light look, and then the dark one
 Click 600 66; Keys '{END}'; Keys '?changed=1'
 Keys '%{F4}'

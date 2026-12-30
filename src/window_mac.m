@@ -4,6 +4,7 @@
 static bool asked, doubled;
 static NSPoint spot;
 static CGFloat width;
+static NSMenuItem *settings;
 
 @interface TransfuseMenu : NSObject
 @end
@@ -57,10 +58,20 @@ void transfuse_window_start(void) {
     target = [TransfuseMenu new];
     [NSApp addObserver:target forKeyPath:@"effectiveAppearance" options:0 context:NULL];
     [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskLeftMouseDown handler:^(NSEvent *e) { look(e); return e; }];
-    NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:@"Settings…" action:@selector(settings:) keyEquivalent:@","];
-    item.target = target;
-    [menu insertItem:item atIndex:0];
+    settings = [[NSMenuItem alloc] initWithTitle:@"Settings…" action:@selector(settings:) keyEquivalent:@","];
+    settings.target = target;
+    [menu insertItem:settings atIndex:0];
     [menu insertItem:NSMenuItem.separatorItem atIndex:1];
+}
+
+void transfuse_window_keys(unsigned ch, bool shift) {
+    // A capital goes with Shift in a menu.
+    NSString *key = ch ? [NSString stringWithFormat:@"%C", (unichar)ch] : @"";
+    if (shift) key = key.uppercaseString;
+    NSEventModifierFlags with = NSEventModifierFlagCommand | (shift ? NSEventModifierFlagShift : 0);
+    if ([settings.keyEquivalent isEqualToString:key] && settings.keyEquivalentModifierMask == with) return;
+    settings.keyEquivalent = key;
+    settings.keyEquivalentModifierMask = with;
 }
 
 // Whether the system is light. The window has an appearance of its own, so this one is the system's.
