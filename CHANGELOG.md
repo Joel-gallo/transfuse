@@ -6,6 +6,8 @@ Transfuse 0.9.2 fixes problems on Windows, 0.10.0 looks for updates, 0.11.0 adds
 
 ### Added
 
+- **Next version:** Backups. In Settings, save all requests, variables, history and settings as one `.zip` file, and restore it later or on another computer. The app says what will be replaced and first keeps a backup of what you have. Before, you had to copy the `~/Transfuse` folder yourself.
+- **Next version:** Zoom, from 80% to 140%, with Command and `+`, `-` or `0` (Ctrl on Windows and Linux) or in Settings. The text of requests and replies also has a size of its own. Before, everything had one size.
 - **0.14.0:** A first screen for new users. It says how to send a request, and has buttons to import a collection and to paste a curl command. It goes away when you type an address, and stays away once a request is saved.
 - **0.14.0:** Client certificates work on Windows too, from a `.p12` or `.pfx` file. While it is in Settings, Windows keeps a copy in a certificate store of its own, called Transfuse, because `curl` can only use the key from there.
 - **0.13.0:** Checks. In the new Checks tab, write what a reply has to be like, such as `status is 200` or `data.id exists`. The app says above the reply which ones failed. In a run of a folder and with `transfuse run`, a failed check makes the request fail. A request that should give an error can say so with `status is 404`, and then counts as good.

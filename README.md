@@ -122,6 +122,28 @@ To make a `.p12` file from PEM files, run `openssl pkcs12 -export -in cert.pem -
 
 System is chosen at first. The app then follows your computer, also while it is open. On Linux, the app asks the desktop when its window opens and each time you come back to it. If the desktop doesn't answer, the app is dark.
 
+## Zoom and text size
+
+- **Zoom** makes everything in the window larger or smaller, from 80% to 140%. Press Command and `+` or `-`, and Command-0 to go back to 100%. On Windows and Linux it is Ctrl.
+- **Text size** changes only the text of requests and replies.
+
+Both are in Settings too, and the app remembers them.
+
+## Back up and restore
+
+1. Open Settings.
+2. Beside Backup, click Save a backup and choose where to keep it.
+
+The backup is one `.zip` file with your requests, variables, history and settings. It is good for moving to another computer too.
+
+To restore one, click Restore, pick the file and click Restore again.
+
+- **What changes:** requests and settings that are in the backup replace the ones you have. Requests that aren't in it stay.
+- **Going back:** before anything changes, the app saves a backup of what you have now in `~/Transfuse`. Its name starts with `Before restoring`.
+- **Keep it private.** A backup can hold passwords and tokens that you typed into requests, variables or the proxy.
+- **Only restore a backup you made yourself.** Its requests can name files of your computer to send, and its settings can name a proxy.
+- **What isn't in it:** cookies, the tokens of OAuth 2.0, and files that your requests send. Sign in again, and copy those files yourself.
+
 ## Run a folder
 
 1. Click the play button beside a folder. Transfuse shows what it will send.

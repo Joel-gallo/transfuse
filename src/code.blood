@@ -30,6 +30,8 @@ pub struct Code {
     focused: bool = false
     pressed: bool = false
     /// Stays at the end while text is added.
+    /// How high a line was when the pane was last used.
+    lh: f32 = LINE_H
     follow: bool = false
     typing: Typing = .None
     /// Goes up with every change to the text.
@@ -52,7 +54,7 @@ pub enum Act {
 
 /// The size of a pane and of one character in it, in points.
 @derive(Copy, Eq)
-pub struct Pane { w: f32 = 400.0, h: f32 = 300.0, cw: f32 = 7.5 }
+pub struct Pane { w: f32 = 400.0, h: f32 = 300.0, cw: f32 = 7.5, lh: f32 = LINE_H }
 
 pub fn Code.of(text: str, lang: str, editable: bool) -> Code {
     let c = Code { text: text.clone(), lang: lang.clone(), editable }
@@ -99,7 +101,7 @@ pub fn Code.add_line(mut c: Code, line: str, most: u64) {
     if c.text.len() + line.len() > most {
         let cut = std.text.floor_char_boundary(c.text, c.text.len() / 2)
         cut = std.num.min((c.text.find_from("\n", cut) ?? c.text.len()) + 1, c.text.len())
-        c.top = std.num.max(c.top - c.row_of(cut).to_f32() * LINE_H, 0.0)
+        c.top = std.num.max(c.top - c.row_of(cut).to_f32() * c.lh, 0.0)
         c.caret = std.num.max(c.caret, cut) - cut
         c.anchor = std.num.max(c.anchor, cut) - cut
         c.text = c.text[cut..c.text.len()].clone()
@@ -122,7 +124,7 @@ pub fn Code.add_line(mut c: Code, line: str, most: u64) {
 /// How far a pane is scrolled down.
 pub fn Code.top_in(c: Code, p: Pane) -> f32 { if c.follow { c.end_in(p) } else { c.top } }
 
-priv fn Code.end_in(c: Code, p: Pane) -> f32 { std.num.max(c.starts.len().to_f32() * LINE_H + PAD * 2.0 - p.h, 0.0) }
+priv fn Code.end_in(c: Code, p: Pane) -> f32 { std.num.max(c.starts.len().to_f32() * p.lh + PAD * 2.0 - p.h, 0.0) }
 
 /// The start and end of a line, without its line break.
 pub fn Code.line(c: Code, row: u64) -> (u64, u64) {
@@ -259,11 +261,12 @@ priv fn Code.go(mut c: Code, at: u64, extend: bool) {
 }
 
 /// The whole rows that fit.
-priv fn Pane.rows(p: Pane) -> u64 { std.num.max((p.h - PAD * 2.0) / LINE_H, 1.0).to_u64() }
+priv fn Pane.rows(p: Pane) -> u64 { std.num.max((p.h - PAD * 2.0) / p.lh, 1.0).to_u64() }
 priv fn Pane.text_w(p: Pane) -> f32 { std.num.max(p.w - GUTTER - PAD, p.cw) }
 
 priv fn Code.clamp(mut c: Code, p: Pane) {
-    let tall = c.starts.len().to_f32() * LINE_H + PAD * 2.0
+    c.lh = p.lh
+    let tall = c.starts.len().to_f32() * p.lh + PAD * 2.0
     let wide = (c.cols + 2).to_f32() * p.cw
     c.top = std.num.clamp(c.top, 0.0, std.num.max(tall - p.h, 0.0))
     c.left = std.num.clamp(c.left, 0.0, std.num.max(wide - p.text_w(), 0.0))
@@ -271,9 +274,9 @@ priv fn Code.clamp(mut c: Code, p: Pane) {
 
 /// Scrolls until the caret is in view.
 priv fn Code.reveal(mut c: Code, p: Pane) {
-    let y = c.row_of(c.caret).to_f32() * LINE_H
+    let y = c.row_of(c.caret).to_f32() * p.lh
     if y < c.top { c.top = y }
-    if y + LINE_H + PAD * 2.0 > c.top + p.h { c.top = y + LINE_H + PAD * 2.0 - p.h }
+    if y + p.lh + PAD * 2.0 > c.top + p.h { c.top = y + p.lh + PAD * 2.0 - p.h }
     let x = c.col_of(c.caret).to_f32() * p.cw
     if x < c.left { c.left = x }
     if x + p.cw * 2.0 > c.left + p.text_w() { c.left = x + p.cw * 2.0 - p.text_w() }

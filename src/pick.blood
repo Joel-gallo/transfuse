@@ -22,13 +22,13 @@ pub fn Picker.open(any: bool) -> Picker needs { std.sys.Process } fails { std.sy
     Picker { child: move child, out: std.bytes.Bytes.new() }
 }
 
-/// Asks where to save a file, with a name to start from. The system asks before it replaces a file.
-pub fn Picker.save(name: str) -> Picker needs { std.sys.Process } fails { std.sys.IoError } {
+/// Asks where to save a file, with a title and a name to start from. The system asks before it replaces a file.
+pub fn Picker.save(title: str, name: str) -> Picker needs { std.sys.Process } fails { std.sys.IoError } {
     // The name comes from an address, so it never becomes part of a script.
     let words: Vec<str> = match std.os.target() {
-        .MacOs => ["/usr/bin/osascript", "-e", "on run argv", "-e", "POSIX path of (choose file name with prompt \"Save the reply\" default name (item 1 of argv))", "-e", "end run", "--", name.clone()]
-        .Windows => ["C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", "-NoProfile", "-STA", "-Command", windows_save(name)]
-        _ => ["zenity", "--file-selection", "--save", "--confirm-overwrite", "--title=Save the reply", "--filename=$name"]
+        .MacOs => ["/usr/bin/osascript", "-e", "on run argv", "-e", "POSIX path of (choose file name with prompt \"$title\" default name (item 1 of argv))", "-e", "end run", "--", name.clone()]
+        .Windows => ["C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", "-NoProfile", "-STA", "-Command", windows_save(title, name)]
+        _ => ["zenity", "--file-selection", "--save", "--confirm-overwrite", "--title=$title", "--filename=$name"]
     }
     let child = std.sys.spawn_io(std.sys.argv_command(words), std.sys.SpawnOptions {
         stdin: .Null, stdout: .Capture, stderr: .Null, own_group: true, reset_sigpipe: true
@@ -37,8 +37,8 @@ pub fn Picker.save(name: str) -> Picker needs { std.sys.Process } fails { std.sy
 }
 
 /// PowerShell takes its words as one script. Base64 has no character that could end the text it is in.
-fn windows_save(name: str) -> str {
-    WINDOWS_DIALOG.replace("OpenFileDialog", "SaveFileDialog").replace("Import a collection or an OpenAPI file", "Save the reply").replace("Collections|*.json;*.yml;*.yaml;*.zip' }", "All files|*.*'; FileName = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${std.enc.base64_str(std.bytes.of_str(name), .Standard)}')) }")
+fn windows_save(title: str, name: str) -> str {
+    WINDOWS_DIALOG.replace("OpenFileDialog", "SaveFileDialog").replace("Import a collection or an OpenAPI file", title).replace("Collections|*.json;*.yml;*.yaml;*.zip' }", "All files|*.*'; FileName = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${std.enc.base64_str(std.bytes.of_str(name), .Standard)}')) }")
 }
 
 /// Asks a Linux desktop whether it is light or dark. GNOME, KDE and most others answer this.

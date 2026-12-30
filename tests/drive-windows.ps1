@@ -8,7 +8,7 @@ public static class Win {
     public struct P { public int X, Y; }
     [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr w, ref P p);
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
-    [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, UIntPtr e);
+    [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, int d, UIntPtr e);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr w);
     [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
@@ -44,6 +44,12 @@ function Click($x, $y) {
     [void][Win]::SetCursorPos($at.X, $at.Y); Start-Sleep -Milliseconds 60
     [Win]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 30
     [Win]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 150
+}
+function Wheel($x, $y, $by) {
+    $at = New-Object Win+P; $at.X = $x; $at.Y = $y
+    [void][Win]::ClientToScreen($p.MainWindowHandle, [ref]$at)
+    [void][Win]::SetCursorPos($at.X, $at.Y); Start-Sleep -Milliseconds 60
+    [Win]::mouse_event(0x800, 0, 0, $by, [UIntPtr]::Zero); Start-Sleep -Milliseconds 400
 }
 function Keys($k) { [Windows.Forms.SendKeys]::SendWait($k); Start-Sleep -Milliseconds 150 }
 function Reply { Click 800 400; Keys '^a'; Keys '^c'; "$(Get-Clipboard -Raw)" }
@@ -166,8 +172,8 @@ if (!(Test-Path "$box\Old\Old ping.http")) { Fail 'importing .bru files' }
 Import postman-backup.zip backup Billing\Pay.http
 if (!(Test-Path "$box\Billing\Pay.http") -or !(Select-String -Quiet -SimpleMatch 'GET {{host}}/users' "$box\Shop 2\Users\List.http")) { Fail 'importing a Postman backup' }
 
-Keys '^,'; Click 945 555; Start-Sleep 3; Shot settings   # Check now, in the settings
-Click 872 111; Shot light; Click 945 111; Shot dark; Keys '{ESC}'   # The light look, and then the dark one
+Keys '^,'; Shot settings-top; Wheel 700 400 -3600; Click 945 708; Start-Sleep 3; Shot settings   # Check now, in the last row of the settings
+Wheel 700 400 3600; Click 872 111; Shot light; Click 945 111; Shot dark; Keys '{ESC}'   # The light look, and then the dark one
 Click 600 66; Keys '{END}'; Keys '?changed=1'
 Keys '%{F4}'
 if (!(WaitFor { $p.HasExited })) { Fail 'closing' }

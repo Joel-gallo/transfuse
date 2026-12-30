@@ -12,7 +12,7 @@ test "a reply gets a name from its address and its type" {
 }
 
 test "a name can't become part of the script for Windows" {
-    let script = windows_save("a'; calc; '.json")
+    let script = windows_save("Save the reply", "a'; calc; '.json")
     assert script.contains("Forms.SaveFileDialog") && script.contains("'Save the reply'") && script.contains("'All files|*.*'") && script.contains("FromBase64String('YSc7IGNhbGM7ICcuanNvbg==')")
     assert !script.contains("calc") && script.ends_with("if ($$d.ShowDialog($$top) -eq 'OK') { $$d.FileName }")
 }

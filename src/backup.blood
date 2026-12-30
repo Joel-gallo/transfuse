@@ -4,7 +4,7 @@ namespace transfuse
 /// `broken` has the names of what could not be read.
 pub struct Backup { collections: Vec<std.json.Value>, envs: Vec<Env>, globals: Vec<Pair>, broken: Vec<str> }
 
-priv const FILE_MAX: u64 = 268_435_456
+const FILE_MAX: u64 = 268_435_456
 
 pub fn read_backup(bytes: Vec<u8>) -> Option<Backup> {
     let out = Backup { collections: [], envs: [], globals: [], broken: [] }
@@ -68,10 +68,10 @@ pub fn import_backup(b: Backup, taken: Vec<str>) -> Imported {
     out
 }
 
-priv struct Zipped { name: str, data: Option<Vec<u8>> }
+struct Zipped { name: str, data: Option<Vec<u8>> }
 
 /// The files in a zip. One that can't be read has no data.
-priv fn unzip(z: Vec<u8>) -> Option<Vec<Zipped>> {
+fn unzip(z: Vec<u8>) -> Option<Vec<Zipped>> {
     if z.len() < 22 { return .None }
     // The list of files is at the end, before a comment of up to 64 KB.
     let end = z.len() - 22

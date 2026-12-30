@@ -18,7 +18,12 @@ pub enum Want {
     Cert(u64), Key(u64)
     /// The rows of a run.
     Data
+    /// Where to save a backup, and which one to restore.
+    Backup, Restore
 }
+
+/// A backup that was picked, until the user says yes or no.
+priv struct Back { list: Vec<transfuse.Kept>, requests: u64, changed: u64 }
 
 pub enum Msg {
     Start
@@ -68,6 +73,11 @@ pub enum Msg {
     Settings
     /// Dark, light or like the system, by its place in `THEMES`.
     Theme(u64)
+    /// Everything larger or smaller, or as it was at first.
+    Zoom(Option<bool>)
+    TextSize(bool)
+    /// The answer to whether the picked backup should be restored.
+    Restore(bool)
     /// Shows the history in the list, or the saved requests again.
     History
     /// Opens a request from the history, by its place in it.
@@ -255,6 +265,12 @@ pub struct App {
     /// The colours that the user chose, and whether the system is light.
     theme: transfuse.Theme = .System
     light: bool = false
+    /// The time of the last click or key, in seconds since 1970 on the clock on the wall.
+    now: i64 = 0
+    sizes: transfuse.Sizes = transfuse.Sizes {}
+    back: Option<Back> = .None
+    /// How the last backup went.
+    backed: str = ""
     /// The requests that were sent, the newest last, and whether they are kept.
     past: Vec<transfuse.Sent> = []
     keep_past: bool = true
@@ -284,6 +300,7 @@ pub fn App.start(folder: str) -> App needs { std.sys.Fs } {
     s.show_vars()
     if transfuse.past_in(folder) is .Some(list) { s.past = list.clone() } else { s.keep_past = false }
     s.theme = transfuse.theme_in(folder)
+    s.sizes = transfuse.sizes_in(folder)
     s.cookies = transfuse.cookies_in(folder)
     s.proxy = transfuse.proxy_in(folder)
     s.certs = transfuse.certs_in(folder)
@@ -367,7 +384,7 @@ priv fn App.show(mut s: App, r: transfuse.Request) {
     s.show_graph()
     s.ask = if r.body.is_empty() { .Headers } else { .Body }
     s.clear_reply()
-    s.kept = ""
+    s.backed = ""
     s.kept_type = ""
     if s.wants is .Some(.Row(_)) || s.wants is .Some(.Body) { s.wants = .None }
     s.sure = false
@@ -616,10 +633,21 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
         }
         .GetNew => s.get_new = true
         .CheckNow => s.check = .Asking
-        .Settings => s.settings = !s.settings
+        .Settings => { s.settings = !s.settings; s.backed = ""; s.back = .None }
         .Theme(i) => {
             s.theme = transfuse.theme_at(i)
             if !transfuse.keep_theme(s.folder, s.theme) { s.trouble = "Could not save to ${s.folder}" }
+        }
+        .Zoom(way) => {
+            s.sizes.zoom = if way is .Some(up) { transfuse.step(transfuse.ZOOMS, s.sizes.zoom, up) } else { 100 }
+            if !transfuse.keep_sizes(s.folder, s.sizes) { s.trouble = "Could not save to ${s.folder}" }
+        }
+        .TextSize(up) => {
+            s.sizes.text = transfuse.step(transfuse.TEXTS, s.sizes.text, up)
+            if !transfuse.keep_sizes(s.folder, s.sizes) { s.trouble = "Could not save to ${s.folder}" }
+        }
+        .Restore(yes) => {
+            if std.mem.replace(mut s.back, .None) is .Some(b) && yes { s.restore(b) }
         }
         .History => { s.on_past = !s.on_past; s.find = "" }
         .KeepHistory(on) => {
@@ -1059,6 +1087,57 @@ fn App.keep_raw(mut s: App, move body: Vec<u8>) {
 }
 
 /// Saves the reply that had the number `n` when the user asked for it.
+pub fn requests_text(n: u64) -> str { if n == 1 { "1 request" } else { "$n requests" } }
+
+/// Everything in the folder as a zip, and how many requests are in it.
+priv fn App.packed(mut s: App) -> Option<(Vec<u8>, u64)> needs { std.sys.Fs } {
+    if !s.store() { return .None }
+    let list: Option<Vec<transfuse.Kept>> = try transfuse.kept_in(s.folder)
+    let list = list?
+    .Some((transfuse.zip(list)?, transfuse.requests_in(list)))
+}
+
+pub fn App.save_backup(mut s: App, path: str) needs { std.sys.Fs } {
+    let .Some((bytes, n)) = s.packed() else { s.backed = "No backup was saved, because a file in ${s.folder} can't be read or is too large."; return }
+    let done: Option<()> = try std.sys.Fs.write(path, bytes)
+    s.backed = if done is .Some(_) { "Saved ${requests_text(n)} to $path" } else { "Could not save the backup there." }
+}
+
+/// Looks into a backup. Nothing changes before the user says yes.
+pub fn App.look_back(mut s: App, path: str) needs { std.sys.Fs } {
+    let read: Option<Vec<u8>> = try std.sys.Fs.read(path)
+    let .Some(bytes) = read else { s.backed = "That file can't be read."; return }
+    match transfuse.unzip_kept(bytes) {
+        .Err(why) => s.backed = why.clone()
+        .Ok(list) => {
+            // What was typed a moment ago counts too.
+            let _ = s.store()
+            s.back = .Some(Back { requests: transfuse.requests_in(list), changed: transfuse.replaced_by(s.folder, list), list: list.clone() })
+        }
+    }
+}
+
+priv fn App.restore(mut s: App, b: Back) needs { std.sys.Fs } {
+    s.stop()
+    let .Some((bytes, _)) = s.packed() else { s.backed = "Nothing was restored, because a file in ${s.folder} can't be read or is too large, so it can't be kept first."; return }
+    let before = std.path.join(s.folder, transfuse.backup_name("Before restoring", s.now))
+    let done: Option<()> = try std.sys.Fs.make_dir_all(s.folder)
+    if done is .Some(_) { done = try std.sys.Fs.write(before, bytes) }
+    if done is .None { s.backed = "Nothing was restored, because what you have now couldn't be saved to ${s.folder} first."; return }
+    let ok: Option<()> = try transfuse.put_back(s.folder, b.list)
+    // Everything is read again, like when the app opens.
+    let new = App.start(s.folder)
+    new.settings = true
+    new.light = s.light
+    new.today = s.today
+    new.now = s.now
+    new.code_face = s.code_face
+    // On Windows, the certificates are in a store that has to be filled again.
+    new.forget = true
+    new.backed = if ok is .Some(_) { "Restored ${requests_text(b.requests)}. What you had before is in $before" } else { "Not everything could be restored. What you had before is in $before" }
+    s = new
+}
+
 pub fn App.save_reply(mut s: App, n: u64, path: str) needs { std.sys.Fs } {
     if n != s.replies { s.trouble = "Not saved, because another reply came. Click Save again."; return }
     let done: Option<()> = if s.raw is .Some(body) { try std.sys.Fs.write(path, body) } else { try std.sys.Fs.write(path, std.bytes.of_str(s.reply.text)) }
@@ -1120,7 +1199,7 @@ priv fn App.take(mut s: App, got: transfuse.Imported, first: u64) needs { std.sy
 
 pub fn App.paste(mut s: App, text: str, mut cmds: ui.Cmds<Msg>) {
     if s.pasting is .Some(which) {
-        s.act(which, .Paste { text: text.clone() }, transfuse.Pane {}, mut cmds)
+        s.act(which, .Paste { text: text.clone() }, transfuse.Pane { lh: line_h(s.mono()) }, mut cmds)
         s.pasting = .None
     }
 }
@@ -1138,7 +1217,7 @@ fn choose(mut s: App, mut picker: Option<transfuse.Picker>) -> bool needs { std.
         .Some(p) => {
             if p.pump() {
                 if transfuse.Picker.finish(move p) is .Some(path) {
-                    if s.wants == .Some(.Import) { s.import_file(path) } else if s.wants is .Some(.Reply(n)) { s.save_reply(n, path) } else { s.picked(path) }
+                    if s.wants == .Some(.Import) { s.import_file(path) } else if s.wants is .Some(.Reply(n)) { s.save_reply(n, path) } else if s.wants == .Some(.Backup) { s.save_backup(path) } else if s.wants == .Some(.Restore) { s.look_back(path) } else { s.picked(path) }
                     return true
                 }
                 return false
@@ -1150,7 +1229,7 @@ fn choose(mut s: App, mut picker: Option<transfuse.Picker>) -> bool needs { std.
             let .Some(want) = asked else { return false }
             s.wants = asked
             let sent = if s.held is .Some(r) { r.url.clone() } else { "" }
-            match if want is .Reply(_) { try transfuse.Picker.save(transfuse.reply_name(sent, transfuse.Reply { head: s.reply_head.text.clone() }.header("content-type"))) } else { try transfuse.Picker.open(want != .Import) } {
+            match if want is .Backup { try transfuse.Picker.save("Save a backup", transfuse.backup_name("Transfuse backup", s.now)) } else if want is .Reply(_) { try transfuse.Picker.save("Save the reply", transfuse.reply_name(sent, transfuse.Reply { head: s.reply_head.text.clone() }.header("content-type"))) } else { try transfuse.Picker.open(want != .Import) } {
                 .Ok(p) => {
                     if std.mem.replace(mut picker, .Some(move p)) is .Some(old) { transfuse.Picker.drop(move old) }
                     false
@@ -1360,10 +1439,13 @@ fn look(mut s: App, mut asked: Option<transfuse.Wire>) -> bool needs { std.sys.F
     false
 }
 
+fn App.zoom(s: App) -> f32 { s.sizes.zoom.to_f32() / 100.0 }
+
 priv fn window_spec(s: App) -> ui.app.WindowSpec {
     ui.app.WindowSpec {
         kind: .Standard {
             initial_size: ui.app.Size { w: 1180.0, h: 740.0 }
+            // This grows with the zoom by itself.
             min: .Some(ui.app.Size { w: 820.0, h: 460.0 })
         }
         theme: s.paint().kit
@@ -1422,6 +1504,7 @@ pub fn main() -> u8 {
         let front = false
         let _ = see_system(mut s, true, mut front, mut theme)
         let first = true
+        let zoom: u64 = 100
         let running = true
         while running {
             let host = r.window_handle(ui.app.MAIN)
@@ -1436,6 +1519,7 @@ pub fn main() -> u8 {
                 },
                 { _w, s, mut v => draw(s, mut v) },
                 { mut s, move msg, mut cmds =>
+                    s.now = transfuse.local_s()
                     s.update(move msg, mut cmds)
                     if s.copied is .Some(text) {
                         let _ = ui.engine.host_clipboard_write(host, text)
@@ -1452,11 +1536,16 @@ pub fn main() -> u8 {
                 let _ = r.with_window(ui.app.MAIN, { mut w => found = w.font(ui.FACE_USER, "Noto Sans Mono CJK SC", 0) })
                 if found { s.code_face = ui.FACE_USER; r.invalidate(ui.app.MAIN) }
             }
+            if s.sizes.zoom != zoom {
+                zoom = s.sizes.zoom
+                let _ = r.with_window(ui.app.MAIN, { mut w => let _ = w.set_ui_scale(zoom * 10) })
+                r.invalidate(ui.app.MAIN)
+            }
             if first { MacWindow.start() }
             first = false
             if MacWindow.settings() { s.settings = !s.settings; s.menu = .None; r.invalidate(ui.app.MAIN) }
             let (x, y, w): (f32, f32, f32) = (0.0, 0.0, 0.0)
-            if MacWindow.doubled(mut x, mut y, mut w) && on_bar(s, x, y, w) { MacWindow.zoom() }
+            if MacWindow.doubled(mut x, mut y, mut w) && on_bar(s, x / s.zoom(), y / s.zoom(), w / s.zoom()) { MacWindow.zoom() }
             let info = r.window(ui.app.MAIN) ?? ui.WindowInfo {}
             if see_system(mut s, info.focused, mut front, mut theme) { r.invalidate(ui.app.MAIN) }
             if s.show_folder { s.show_folder = false; let _ = transfuse.open_page(s.folder) }

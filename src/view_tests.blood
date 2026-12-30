@@ -465,6 +465,8 @@ test "the settings scroll in the smallest window" {
         tell(mut r.s, .Settings)
         r.w.invalidate()
         r.frame()
+        // The row is below what the smallest window shows at first.
+        r.does(.Wheel { x: 600.0, y: 300.0, dy: 150.0, precise: true })
         r.does(.Activate { id: ui.key("root").child("settings").child("cookies").child("control").child("switch") })
         assert r.s.cookies is .None && transfuse.cookies_in("/box") is .None
     }
@@ -714,5 +716,49 @@ test "someone without requests sees how to start" {
         assert !r.s.is_new()
         transfuse.save("/box", "One", transfuse.Request { url: "a.test" })?
         assert !App.start("/box").is_new()
+    }
+}
+
+test "zoom and text size work with the keys and in the settings" {
+    provide { std.sys.MemFs } {
+        let r = rig()
+        let cmd = ui.Mods { cmd: true }
+        r.does(.Key { key: .Char { ch: '=' }, mods: cmd })
+        r.does(.Key { key: .Char { ch: '+' }, mods: ui.Mods { cmd: true, shift: true } })
+        assert r.s.sizes.zoom == 125 && transfuse.sizes_in("/box").zoom == 125
+        r.does(.Key { key: .Char { ch: '-' }, mods: cmd })
+        assert r.s.sizes.zoom == 110
+        // Also while someone types in the body.
+        r.tab("body")
+        r.click(400.0, 300.0)
+        r.does(.Key { key: .Char { ch: '0' }, mods: cmd })
+        assert r.s.sizes.zoom == 100
+        tell(mut r.s, .Settings)
+        r.w.invalidate()
+        r.frame()
+        let all = ui.key("root").child("settings")
+        r.does(.Activate { id: all.child("zoom").child("control").child("sizer").child("more") })
+        r.does(.Activate { id: all.child("text").child("control").child("sizer").child("more") })
+        assert transfuse.sizes_in("/box") == transfuse.Sizes { zoom: 110, text: 140 }
+        r.does(.Activate { id: all.child("backup").child("control").child("save") })
+        assert r.s.choosing == .Some(.Backup)
+        r.does(.Activate { id: all.child("backup").child("control").child("restore") })
+        assert r.s.choosing == .Some(.Restore)
+    }
+}
+
+test "a click finds its line in larger text" {
+    provide { std.sys.MemFs } {
+        let r = rig()
+        r.s.sizes.text = 180
+        r.tab("body")
+        r.s.body = transfuse.Code.of("a\nb\nc\nd", "", true)
+        r.w.invalidate()
+        r.frame()
+        // Lines are 26 points high now, below the bars and the space above the first.
+        let lh = line_h(r.s.mono())
+        assert lh == 26.0
+        r.click(290.0, TOP_H + BAR_H * 2.0 + transfuse.PAD + lh * 2.5)
+        assert r.s.body.caret == 4 || r.s.body.caret == 5
     }
 }

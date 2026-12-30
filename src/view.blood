@@ -64,7 +64,10 @@ fn menu_id(pick: Pick) -> ui.Id { pick_id(pick).child("trigger").child("action")
 
 fn url_id() -> ui.Id { ui.key("root").child("main").child("top").child("ask").child("url") }
 
-priv fn code_font(face: u8) -> ui.Font { ui.Font.sized(12.5, face) }
+/// The font of requests and replies.
+fn App.mono(s: App) -> ui.Font { ui.Font.sized(s.sizes.text.to_f32() / 10.0, s.code_face) }
+/// How high a line of it is: 18 points for text of 12.5.
+fn line_h(mono: ui.Font) -> f32 { std.f32.round(mono.size_pt * 1.44) }
 
 priv fn method_ink(p: Paint, m: str) -> u32 {
     match m {
@@ -96,7 +99,8 @@ fn draw(s: App, mut v: ui.View<Msg>) {
     let size = v.vp()
     let main_w = size.w - SIDE_W
     // The six tabs need this much, with less space around them in a small window.
-    let half = std.num.max(std.f32.round(main_w * 0.42), 346.0)
+    // With another zoom, the letters are a little wider or narrower.
+    let half = std.num.max(std.f32.round(main_w * 0.42), if s.sizes.zoom == 100 { 346.0 } else { 354.0 })
     let room = if half < 385.0 || transfuse.LINUX { 7.0 } else { 10.0 }
     let tall = size.h - TOP_H - BAR_H
     let root = v.style(ui.Style { bg: .Some(rgb(p.back)) })
@@ -116,7 +120,7 @@ fn draw(s: App, mut v: ui.View<Msg>) {
                         tab(p, mut v, "vars", "Variables", .Vars, s.ask, room)
                         tab(p, mut v, "checks", "Checks", .Checks, s.ask, room)
                     }
-                    if s.ask is .Vars { values(s, mut v, half, tall) } else if s.ask is .Checks { checks(s, mut v, half, tall) } else if s.ask is .Auth { auth(s, mut v, half, tall) } else if s.ask is .Query { table(s, mut v, .Query, half, tall) } else if s.ask is .Body { body(s, mut v, half, tall) } else { pane(p, mut v, "code", s.code(s.ask), s.ask, half, tall, s.code_face) }
+                    if s.ask is .Vars { values(s, mut v, half, tall) } else if s.ask is .Checks { checks(s, mut v, half, tall) } else if s.ask is .Auth { auth(s, mut v, half, tall) } else if s.ask is .Query { table(s, mut v, .Query, half, tall) } else if s.ask is .Body { body(s, mut v, half, tall) } else { pane(p, mut v, "code", s.code(s.ask), s.ask, half, tall, s.mono()) }
                 }
                 let line = v.style(ui.Style { bg: .Some(rgb(p.edge)) })
                 v.rect("edge", ui.Box { w: .Fixed(1.0), h: .Fill, style: line })
@@ -146,6 +150,14 @@ fn draw(s: App, mut v: ui.View<Msg>) {
     v.key(.Char { ch: 'n' }, cmd, .New)
     v.key(.Char { ch: 's' }, cmd, .Save)
     v.key(.Char { ch: ',' }, cmd, .Settings)
+    // Where + is differs between keyboards, and = is under it on many.
+    let larger: Vec<u32> = ['+', '=']
+    for ch in larger {
+        v.key(.Char { ch }, cmd, .Zoom(.Some(true)))
+        v.key(.Char { ch }, ui.Mods { cmd: true, shift: true }, .Zoom(.Some(true)))
+    }
+    v.key(.Char { ch: '-' }, cmd, .Zoom(.Some(false)))
+    v.key(.Char { ch: '0' }, cmd, .Zoom(.None))
     v.key(.Escape, ui.Mods {}, .Cancel)
     if s.menu is .Some(pick) {
         let last = s.options(pick).0.len() - 1
@@ -266,6 +278,13 @@ priv fn settings(s: App, mut v: ui.View<Msg>, w: f32) {
                 ui.kit.segments(mut v, "pick", transfuse.THEMES, s.theme.at(), 222.0, p.kit, { i => Msg.Theme(i) })
             }
         }
+        let key = if transfuse.MAC { "Command" } else { "Ctrl" }
+        setting(mut v, "zoom", "Zoom", "Makes everything in the window larger or smaller. $key and + or - do the same, and $key-0 goes back to 100%.", ink, quiet) { mut v =>
+            sizer(p, mut v, "${s.sizes.zoom}%", .Zoom(.Some(false)), .Zoom(.Some(true)))
+        }
+        setting(mut v, "text", "Text size", "Only for the text of requests and replies.", ink, quiet) { mut v =>
+            sizer(p, mut v, "${s.sizes.text / 10}${if s.sizes.text % 10 == 0 { "" } else { ".${s.sizes.text % 10}" }}", .TextSize(false), .TextSize(true))
+        }
         let on = s.looked != "off"
         setting(mut v, "updates", "Look for updates", "Once a day, Transfuse asks transfuseapp.com if there is a new version. It says which version and system you have, and how many requests were sent. It says nothing about you or what the requests were.", ink, quiet) { mut v =>
             ui.kit.button(mut v, "switch", if on { "Turn off" } else { "Turn on" }, small, p.kit, .Updates(!on))
@@ -292,6 +311,20 @@ priv fn settings(s: App, mut v: ui.View<Msg>, w: f32) {
             for i in 0..s.certs.len() { cert_row(p, mut v, i, s.certs[i]) }
         }
         setting(mut v, "folder", "Saved requests", s.folder, ink, quiet) { mut v => ui.kit.button(mut v, "show", "Open folder", small, p.kit, .ShowFolder) }
+        if s.back is .Some(b) {
+            let n = b.changed
+            let files = if n == 0 { "No file here is replaced." } else if n == 1 { "1 file here is replaced by the one in the backup." } else { "$n files here are replaced by the ones in the backup." }
+            setting(mut v, "ask", "Restore this backup?", "It has ${requests_text(b.requests)}. $files Before that, a backup of what you have now goes into the folder with your requests. Only restore a backup that you made yourself.", ink, quiet) { mut v =>
+                ui.kit.button(mut v, "no", "Cancel", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .Restore(false))
+                primary(p, mut v, "yes", "Restore", ui.kit.ButtonStyle { kind: .Primary, size: .Sm }, .Restore(true))
+            }
+        } else {
+            let about = if s.backed.is_empty() { "One file with your requests, variables, history and settings. Keep it private, because it can hold passwords. Cookies and the tokens of OAuth 2.0 aren't in it." } else { s.backed.clone() }
+            setting(mut v, "backup", "Backup", about, ink, quiet) { mut v =>
+                ui.kit.button(mut v, "restore", "Restore", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .PickFile(.Restore))
+                ui.kit.button(mut v, "save", "Save a backup", small, p.kit, .PickFile(.Backup))
+            }
+        }
         let about = match s.check {
             .Newest => ". You have the newest version."
             .Failed => ". Could not check for a new version. Try again later."
@@ -308,6 +341,16 @@ priv fn settings(s: App, mut v: ui.View<Msg>, w: f32) {
 }
 
 /// A client certificate: its host, its file, its key and its passphrase.
+/// A size between a button for a smaller and one for a larger one.
+priv fn sizer(p: Paint, mut v: ui.View<Msg>, now: str, move less: Msg, move more: Msg) {
+    let small = ui.kit.ButtonStyle { size: .Sm }
+    v.row("sizer", ui.Box { w: .Hug, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+        ui.kit.button(mut v, "less", "−", small, p.kit, move less)
+        v.text_box("now", now, .Fixed(44.0), .Fixed(17.0), v.style(ui.Style { color: .Some(rgb(p.ink)), font: ui.Font.aligned(12.5, ui.FACE_REGULAR, .Center) }))
+        ui.kit.button(mut v, "more", "+", small, p.kit, move more)
+    }
+}
+
 priv fn cert_row(p: Paint, mut v: ui.View<Msg>, i: u64, c: transfuse.Cert) {
     v.row_ix(i, ui.Box { h: .Fixed(28.0), gap: 6.0, align: .Center }) { mut v =>
         let (a, b) = (c.clone(), c.clone())
@@ -541,7 +584,7 @@ priv fn answer(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
     let quiet = ui.Style { color: .Some(rgb(p.quiet)), font: ui.Font.sized(13.0, ui.FACE_REGULAR), pad: ui.Insets.all(18.0) }
     if !s.run.dir.is_empty() { run(s, s.run, mut v, w, h); return }
     if s.live is .Some(_) {
-        pane(p, mut v, "code", s.code(s.answer), s.answer, w, h, s.code_face)
+        pane(p, mut v, "code", s.code(s.answer), s.answer, w, h, s.mono())
         return
     }
     if s.sending {
@@ -549,7 +592,7 @@ priv fn answer(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
         return
     }
     if s.imported {
-        pane(p, mut v, "code", s.code(s.answer), s.answer, w, h, s.code_face)
+        pane(p, mut v, "code", s.code(s.answer), s.answer, w, h, s.mono())
         return
     }
     if s.is_new() { welcome(s, mut v, w, h); return }
@@ -566,7 +609,7 @@ priv fn answer(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
         v.text("error", r.error, v.style(ui.Style { color: .Some(rgb(p.red)), ..quiet }))
         return
     }
-    pane(p, mut v, "code", s.code(s.answer), s.answer, w, h - notice, s.code_face)
+    pane(p, mut v, "code", s.code(s.answer), s.answer, w, h - notice, s.mono())
 }
 
 /// What someone sees who has no requests yet, in place of a reply.
@@ -633,7 +676,7 @@ priv fn run(s: App, r: Run, mut v: ui.View<Msg>, w: f32, h: f32) {
         }
         if rows > 0 && !fresh {
             // The rows that are done. It draws only what is in view.
-            pane(p, mut v, "code", r.log, .Rows, w - 24.0, h - 16.0 - 38.0 - (if r.on { 0.0 } else { 36.0 }), s.code_face)
+            pane(p, mut v, "code", r.log, .Rows, w - 24.0, h - 16.0 - 38.0 - (if r.on { 0.0 } else { 36.0 }), s.mono())
             return
         }
         v.scroll("steps", ui.Box { h: .Fill, gap: 1.0 }) { mut v =>
@@ -696,7 +739,7 @@ priv fn body(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
                 v.text_box("hint", hint, .Fill, .Fixed(17.0), v.style(ui.Style { color: .Some(rgb(p.quiet)), font: ui.Font.sized(12.0, ui.FACE_REGULAR) }))
                 if s.talk.line is .Open { primary(p, mut v, "send", "Send message", ui.kit.ButtonStyle { kind: .Primary, size: .Sm }, .Send) }
             }
-            pane(p, mut v, "code", s.body, .Body, w, h - BAR_H, s.code_face)
+            pane(p, mut v, "code", s.body, .Body, w, h - BAR_H, s.mono())
             return
         }
         let r = s.request()
@@ -707,13 +750,13 @@ priv fn body(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
         let rest = h - BAR_H
         if r.shape() is .Graph {
             let query_h = std.f32.round((rest - HINT_H) * 0.6)
-            v.col("query", ui.Box { h: .Fixed(query_h) }) { mut v => pane(p, mut v, "code", s.query, .Graph, w, query_h, s.code_face) }
+            v.col("query", ui.Box { h: .Fixed(query_h) }) { mut v => pane(p, mut v, "code", s.query, .Graph, w, query_h, s.mono()) }
             v.text_box("label", "Variables, as JSON", .Fill, .Fixed(HINT_H), v.style(ui.Style { color: .Some(rgb(p.quiet)), font: ui.Font.sized(12.0, ui.FACE_REGULAR), pad: ui.Insets { left: 14.0, top: 3.0, right: 10.0, bottom: 0.0 } }))
-            pane(p, mut v, "code", s.query_vars, .GraphVars, w, rest - HINT_H - query_h, s.code_face)
+            pane(p, mut v, "code", s.query_vars, .GraphVars, w, rest - HINT_H - query_h, s.mono())
             return
         }
         if s.table() is .Some(t) { table(s, mut v, t, w, rest); return }
-        if r.shape() is .Text { pane(p, mut v, "code", s.body, .Body, w, rest, s.code_face); return }
+        if r.shape() is .Text { pane(p, mut v, "code", s.body, .Body, w, rest, s.mono()); return }
         v.row("file", ui.Box { h: .Fixed(28.0), style: v.style(ui.Style { pad: ui.Insets.xy(10.0, 0.0) }) }) { mut v => file_button(p, mut v, r.upload_path(), "Choose a file", .PickFile(.Body)) }
     }
 }
@@ -797,7 +840,7 @@ priv fn values(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
             let quiet = v.style(ui.Style { color: .Some(rgb(p.faint)), font: ui.Font.sized(12.0, ui.FACE_REGULAR), pad: ui.Insets { left: 14.0, top: 0.0, right: 10.0, bottom: 6.0 } })
             v.text_box("hint", "Write host=api.test, then use {{host}} in a request.", .Fill, .Fixed(HINT_H), quiet)
         }
-        pane(p, mut v, "code", s.vars, .Vars, w, h - BAR_H - (if s.vars.text.is_empty() { HINT_H } else { 0.0 }), s.code_face)
+        pane(p, mut v, "code", s.vars, .Vars, w, h - BAR_H - (if s.vars.text.is_empty() { HINT_H } else { 0.0 }), s.mono())
         if !s.on_socket() { rule_rows(s, mut v, rules, w, below) }
     }
 }
@@ -857,26 +900,26 @@ priv fn checks(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
 }
 
 /// A pane of text. It draws only the rows and columns in view, so a long reply costs no more than a short one.
-priv fn pane(p: Paint, mut v: ui.View<Msg>, key: str, c: transfuse.Code, which: Which, w: f32, h: f32, face: u8) {
-    let mono = code_font(face)
+priv fn pane(p: Paint, mut v: ui.View<Msg>, key: str, c: transfuse.Code, which: Which, w: f32, h: f32, mono: ui.Font) {
+    let lh = line_h(mono)
     let cw = v.measure_text("00000000000000000000", mono) / 20.0
     if cw <= 0.0 { cw = 7.5 }
-    let size = transfuse.Pane { w, h, cw }
+    let size = transfuse.Pane { w, h, cw, lh }
     let count = c.starts.len()
     let scroll = c.top_in(size)
     let top = scroll - transfuse.PAD
-    let first = std.num.min(std.num.max(top / transfuse.LINE_H, 0.0).to_u64(), count - 1)
-    let end = std.num.min(first + (h / transfuse.LINE_H).to_u64() + 2, count)
+    let first = std.num.min(std.num.max(top / lh, 0.0).to_u64(), count - 1)
+    let end = std.num.min(first + (h / lh).to_u64() + 2, count)
     let skip = (c.left / cw).to_u64()
     let fit = ((w - transfuse.GUTTER) / cw).to_u64() + 1
     let look = v.style(ui.Style { bg: .Some(rgb(p.back)), clip_children: true })
     v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(h), style: look }) { mut v =>
         let at = ui.ListAt {
-            first, end, anchor: first, top: first.to_f32() * transfuse.LINE_H - top, sticky: .None, count
+            first, end, anchor: first, top: first.to_f32() * lh - top, sticky: .None, count
         }
         v.list("rows", ui.Box.fill(), at) { mut v =>
             let spans: Vec<syntax.Span> = []
-            for i in first..end { row(p, mut v, c, i, skip, fit, cw, mono, mut spans) }
+            for i in first..end { row(p, mut v, c, i, skip, fit, cw, lh, mono, mut spans) }
         }
     }
     v.on_input({ move e => input(move e, which, size, scroll, skip, c.pressed) })
@@ -887,10 +930,10 @@ priv fn x_of(col: u64, skip: u64, cw: f32) -> f32 {
     transfuse.GUTTER + (std.num.max(col, skip) - skip).to_f32() * cw
 }
 
-priv fn row(p: Paint, mut v: ui.View<Msg>, c: transfuse.Code, i: u64, skip: u64, fit: u64, cw: f32, mono: ui.Font, mut spans: Vec<syntax.Span>) {
+priv fn row(p: Paint, mut v: ui.View<Msg>, c: transfuse.Code, i: u64, skip: u64, fit: u64, cw: f32, lh: f32, mono: ui.Font, mut spans: Vec<syntax.Span>) {
     let (a, b) = c.line(i)
     let (from_, to) = c.selection()
-    v.stack_ix(i, ui.Box { h: .Fixed(transfuse.LINE_H) }) { mut v =>
+    v.stack_ix(i, ui.Box { h: .Fixed(lh) }) { mut v =>
         if from_ < to && from_ <= b && to > a {
             let l = x_of(c.col_of(std.num.max(from_, a)), skip, cw)
             // A selected line break shows as one more column.
@@ -903,7 +946,7 @@ priv fn row(p: Paint, mut v: ui.View<Msg>, c: transfuse.Code, i: u64, skip: u64,
         }
         v.row("text", ui.Box { h: .Fill }) { mut v =>
             let num = v.style(ui.Style { color: .Some(rgb(p.faint)), font: ui.Font { align: .Right, ..mono }, skip_text_measure: true })
-            v.text_box("n", "${i + 1}", .Fixed(transfuse.GUTTER - 14.0), .Fixed(transfuse.LINE_H), num)
+            v.text_box("n", "${i + 1}", .Fixed(transfuse.GUTTER - 14.0), .Fixed(lh), num)
             v.spacer("s", .Fixed(14.0), .Fill)
             c.color(i, mut spans)
             let col: u64 = 0
@@ -913,7 +956,7 @@ priv fn row(p: Paint, mut v: ui.View<Msg>, c: transfuse.Code, i: u64, skip: u64,
                 if wide == 0 { continue }
                 if lead > 0 { v.spacer("lead", .Fixed(lead.to_f32() * cw), .Fill) }
                 let st = v.style(ui.Style { color: .Some(rgb(tone_ink(p, sp.tone))), font: mono, skip_text_measure: true })
-                v.text_box("$k", text, .Fixed(wide.to_f32() * cw), .Fixed(transfuse.LINE_H), st)
+                v.text_box("$k", text, .Fixed(wide.to_f32() * cw), .Fixed(lh), st)
             }
         }
         if c.focused && c.caret >= a && c.caret <= b {
@@ -930,7 +973,7 @@ priv fn row(p: Paint, mut v: ui.View<Msg>, c: transfuse.Code, i: u64, skip: u64,
 }
 
 priv fn input(move e: ui.InputEvent, which: Which, p: transfuse.Pane, top: f32, skip: u64, pressed: bool) -> ui.Reply<Msg> {
-    let line = (e.y + top - transfuse.PAD) / transfuse.LINE_H
+    let line = (e.y + top - transfuse.PAD) / p.lh
     let col = std.num.max((e.x - transfuse.GUTTER) / p.cw, 0.0) + skip.to_f32()
     let act: transfuse.Act = match e.kind {
         .Down { button: .Left, clicks } => .Press { row: line, col, clicks, extend: e.mods.shift }
