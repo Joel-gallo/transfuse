@@ -77,9 +77,13 @@ test "an import saves everything, keeps what is open and reports" {
         assert s.reply.text == "Imported 2 requests into the Collection folder.\n\nTo check:\n- {{x}} has no value. Add it under Variables.\n"
         assert s.unfolded == ["Collection"]
         s.import_file("/box/m.http")
-        assert s.saved.len() == 3 && s.reply.text.starts_with("This isn't a Postman or Bruno collection.")
+        assert s.saved.len() == 3 && s.reply.text.starts_with("This isn't a Postman or Bruno collection or")
         tell(mut s, .Open(0))
         assert !s.imported
+        std.sys.Fs.write("/api.yaml", std.bytes.of_str("openapi: 3.0.0\ninfo: {title: Api}\nservers: [{url: 'https://a.test'}]\npaths:\n  /x:\n    get: {summary: X}\n"))?
+        s.import_file("/api.yaml")
+        assert s.saved.len() == 4 && s.reply.text == "Imported 1 request into the Api folder.\n"
+        assert std.sys.Fs.read_text("/box/Api/X.http")? == "GET {{baseUrl}}/x\n\n" && std.sys.Fs.read_text("/box/Api/variables.env")? == "baseUrl=https://a.test\n"
     }
 }
 

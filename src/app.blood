@@ -867,7 +867,7 @@ fn converse(mut s: App, mut socket: Option<transfuse.Socket>) -> bool needs { st
 /// How long to wait before looking for more from a WebSocket. A quiet one can stay open all day.
 fn talk_wait(s: App) -> u64 needs { std.sys.Clock } { if transfuse.now_ms() < s.talk.last_ms + 1000 { LOOK_MS } else { 30 } }
 
-/// Imports what Postman or Bruno saved.
+/// Imports what Postman or Bruno saved, or an OpenAPI file.
 pub fn App.import_file(mut s: App, path: str) needs { std.sys.Fs } {
     let bytes: Option<Vec<u8>> = try std.sys.Fs.read(path)
     let text = transfuse.read_text(path)
@@ -880,13 +880,15 @@ pub fn App.import_file(mut s: App, path: str) needs { std.sys.Fs } {
     let taken: Vec<str> = []
     let files: Option<Vec<std.sys.DirEntry>> = try std.sys.Fs.list(s.folder)
     for e in files ?? [] { taken.push(e.name.clone()) }
-    if transfuse.read_backup(bytes ?? []) is .Some(b) {
+    if transfuse.read_openapi(text ?? "") is .Some(d) {
+        s.take(transfuse.import_openapi(d, taken), taken.len())
+    } else if transfuse.read_backup(bytes ?? []) is .Some(b) {
         s.take(transfuse.import_backup(b, taken), taken.len())
     } else if transfuse.read_bruno(path, text ?? "") is .Some(b) {
         s.take(transfuse.import_bruno(b, taken), taken.len())
     } else {
         s.imported = true
-        s.reply = transfuse.Code.of("This isn't a Postman or Bruno collection.\n\nPostman: open the menu beside a collection, choose Export\nand pick the JSON file it saves. For all of them at once, pick\nthe zip from Export Data in Postman's account settings.\n\nBruno: open the collection's folder and pick opencollection.yml\nor bruno.json.", "", false)
+        s.reply = transfuse.Code.of("This isn't a Postman or Bruno collection or an OpenAPI file.\n\nPostman: open the menu beside a collection, choose Export\nand pick the JSON file it saves. For all of them at once, pick\nthe zip from Export Data in Postman's account settings.\n\nBruno: open the collection's folder and pick opencollection.yml\nor bruno.json.\n\nOpenAPI or Swagger: pick the .yaml or .json file. If you did, the\napp couldn't read it. Check it for mistakes.", "", false)
     }
 }
 

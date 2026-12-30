@@ -37,7 +37,7 @@ pub fn keep_import(folder: str, got: Imported, mut saved: Vec<Saved>) -> (u64, V
     let notes = got.notes.clone()
     let count: u64 = 0
     for item in got.list {
-        if (try save(folder, item.name, item.request)) is .Err(_) { return (count, notes) }
+        if (try save_new(folder, item.name, item.request)) is .Err(_) { return (count, notes) }
         saved.push(item.clone())
         count += 1
     }

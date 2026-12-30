@@ -4,17 +4,17 @@ namespace transfuse
 
 pub linear struct Picker { child: std.sys.IoChild, out: std.bytes.Bytes }
 
-priv const MAC_DIALOG: str = "POSIX path of (choose file with prompt \"Import a Postman or Bruno collection\" of type {\"public.json\", \"public.yaml\", \"public.zip-archive\"})"
+priv const MAC_DIALOG: str = "POSIX path of (choose file with prompt \"Import a collection or an OpenAPI file\" of type {\"public.json\", \"public.yaml\", \"public.zip-archive\"})"
 priv const MAC_ANY: str = "POSIX path of (choose file with prompt \"Choose a file to send\")"
-priv const WINDOWS_DIALOG: str = r#"[Console]::OutputEncoding = [Text.Encoding]::UTF8; Add-Type -AssemblyName System.Windows.Forms; $d = New-Object Windows.Forms.OpenFileDialog -Property @{ Title = 'Import a Postman or Bruno collection'; Filter = 'Collections|*.json;*.yml;*.yaml;*.zip' }; $top = New-Object Windows.Forms.Form -Property @{ TopMost = $true }; if ($d.ShowDialog($top) -eq 'OK') { $d.FileName }"#
+priv const WINDOWS_DIALOG: str = r#"[Console]::OutputEncoding = [Text.Encoding]::UTF8; Add-Type -AssemblyName System.Windows.Forms; $d = New-Object Windows.Forms.OpenFileDialog -Property @{ Title = 'Import a collection or an OpenAPI file'; Filter = 'Collections|*.json;*.yml;*.yaml;*.zip' }; $top = New-Object Windows.Forms.Form -Property @{ TopMost = $true }; if ($d.ShowDialog($top) -eq 'OK') { $d.FileName }"#
 
 /// `any` is for a file to send, and not one to import.
 pub fn Picker.open(any: bool) -> Picker needs { std.sys.Process } fails { std.sys.IoError } {
     let words: Vec<str> = match std.os.target() {
         .MacOs => ["/usr/bin/osascript", "-e", if any { MAC_ANY } else { MAC_DIALOG }]
-        .Windows => ["C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", "-NoProfile", "-STA", "-Command", if any { WINDOWS_DIALOG.replace("Import a Postman or Bruno collection", "Choose a file to send").replace("Collections|*.json;*.yml;*.yaml;*.zip", "All files|*.*") } else { WINDOWS_DIALOG }]
+        .Windows => ["C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", "-NoProfile", "-STA", "-Command", if any { WINDOWS_DIALOG.replace("Import a collection or an OpenAPI file", "Choose a file to send").replace("Collections|*.json;*.yml;*.yaml;*.zip", "All files|*.*") } else { WINDOWS_DIALOG }]
         // GNOME and most other desktops come with this one.
-        _ => if any { ["zenity", "--file-selection", "--title=Choose a file to send"] } else { ["zenity", "--file-selection", "--title=Import a Postman or Bruno collection", "--file-filter=*.json *.yml *.yaml *.zip"] }
+        _ => if any { ["zenity", "--file-selection", "--title=Choose a file to send"] } else { ["zenity", "--file-selection", "--title=Import a collection or an OpenAPI file", "--file-filter=*.json *.yml *.yaml *.zip"] }
     }
     let child = std.sys.spawn_io(std.sys.argv_command(words), std.sys.SpawnOptions {
         stdin: .Null, stdout: .Capture, stderr: .Null, own_group: true, reset_sigpipe: true

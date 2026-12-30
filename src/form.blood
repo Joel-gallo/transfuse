@@ -89,7 +89,7 @@ priv fn Request.pieces(r: Request, table: Table) -> (Vec<str>, Vec<str>) {
     (on, off)
 }
 
-priv fn Request.with_pieces(r: Request, table: Table, on: Vec<str>, off: Vec<str>) -> Request {
+fn Request.with_pieces(r: Request, table: Table, on: Vec<str>, off: Vec<str>) -> Request {
     let out = r.clone()
     let blank = if table is .Parts { "=" } else { "" }
     let on = on.clone()
