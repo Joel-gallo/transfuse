@@ -466,7 +466,7 @@ If a service needs more settings, add them to the line in Headers, such as `audi
 
 ## Size and memory
 
-Postman 12.42.3 and Transfuse, on the same machine for each system. The sizes are from Transfuse 0.16.0 and the memory is from 0.1.0, on 29 and 30 December 2026.
+Postman 12.42.3 and Transfuse, on the same machine for each system. The sizes are from Transfuse 0.17.0 and the memory is from 0.1.0, on 29 and 30 December 2026.
 
 | | Transfuse | Postman |
 |---|---|---|
