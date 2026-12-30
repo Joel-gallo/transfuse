@@ -37,7 +37,7 @@ priv fn printable(text: str) -> str {
 }
 
 /// Runs the words after `run`, and gives the exit code.
-pub fn run_command(words: Vec<str>, home: str) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Random, std.sys.Stdio } {
+pub fn run_command(words: Vec<str>, home: str) -> u8 needs { Keys, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Random, std.sys.Stdio } {
     let folder = home.clone()
     let target = ""
     let env: Option<str> = .None
@@ -101,7 +101,7 @@ pub fn run_command(words: Vec<str>, home: str) -> u8 needs { std.sys.Fs, std.sys
 }
 
 /// Sends one request. Says whether it went well, and how in one line.
-priv fn run_line(folder: str, s: Saved, mut carry: Carry) -> (bool, str) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Random } {
+priv fn run_line(folder: str, s: Saved, mut carry: Carry) -> (bool, str) needs { Keys, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Random } {
     let before = carry.vals.clone()
     match send_own(folder, s.name, s.request, WAIT_MS, mut carry) {
         .Ok(r) => {

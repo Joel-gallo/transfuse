@@ -256,6 +256,8 @@ pub struct App {
     now_past: Option<transfuse.Sent> = .None
     today: i64 = 0
     show_folder: bool = false
+    /// Whether Windows should forget the certificates it keeps for the app.
+    forget: bool = false
     /// How many cookies there are, or nothing if they are off.
     cookies: Option<u64> = .Some(0)
     /// Curl writes the cookies when a request ends. So they are cleared once more after that, and are then on or off.
@@ -561,7 +563,7 @@ pub fn App.picked(mut s: App, path: str) needs { std.sys.Fs } {
             if name.is_empty() { name = "file" }
             s.put(r.with_row(.Parts, true, i, .Some(transfuse.Row { name, value: path.clone(), file: true })))
         }
-        .Some(.Cert(i)) if i < s.certs.len() => { s.certs[i].file = path.clone(); s.store_certs(); return }
+        .Some(.Cert(i)) if i < s.certs.len() => { s.certs[i].file = path.clone(); s.store_certs(); s.forget = true; return }
         .Some(.Key(i)) if i < s.certs.len() => { s.certs[i].key = path.clone(); s.store_certs(); return }
         .Some(.Body) if r.shape() is .File => { r.body = "< $path"; s.put(r) }
         _ => return
@@ -619,6 +621,7 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
         .Cert { i, cert } => {
             if cert is .Some(c) { if i < s.certs.len() { s.certs[i] = c.clone() } else { s.certs.push(c.clone()) } } else {
                 let _ = try s.certs.remove(i)
+                s.forget = true
                 // An open dialog could be for one that has moved.
                 if s.wants is .Some(.Cert(_)) || s.wants is .Some(.Key(_)) { s.wants = .None }
             }
@@ -1183,7 +1186,8 @@ priv fn App.hear(mut s: App, w: transfuse.Wire, over: bool) -> bool needs { std.
 }
 
 /// Sends what is waiting and takes in what came back. Says whether there is something new to show.
-fn exchange(mut s: App, mut wire: Option<transfuse.Wire>, mut sign: Option<transfuse.SignIn>) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Random, std.sys.Clock } {
+fn exchange(mut s: App, mut wire: Option<transfuse.Wire>, mut sign: Option<transfuse.SignIn>) -> bool needs { transfuse.Keys, std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Random, std.sys.Clock } {
+    if wire is .None && s.forget { transfuse.Keys.clear(); s.forget = false }
     if wire is .None && s.wipe is .Some(on) { let _ = transfuse.clear_cookies(s.folder, on); s.wipe = .None }
     // Only what a run did since the last look is new.
     let before = s.run.sent
@@ -1258,6 +1262,7 @@ fn exchange(mut s: App, mut wire: Option<transfuse.Wire>, mut sign: Option<trans
         return true
     }
     let way = match transfuse.route_config(s.folder, r) { .Ok(text) => text, .Err(why) => { s.arrived(transfuse.Reply { error: why }); return true } }
+    let way = match transfuse.with_key(way) { .Ok(text) => text, .Err(why) => { s.arrived(transfuse.Reply { error: why }); return true } }
     match try transfuse.Wire.start_with(r, "$way${transfuse.cookie_config(s.folder, r)}") {
         .Ok(w) => { transfuse.count_sent(s.folder); keep(mut wire, move w); s.sent_ms = transfuse.now_ms(); false }
         .Err(_) => { s.arrived(transfuse.Reply { error: "Could not start curl" }); true }
@@ -1347,7 +1352,7 @@ fn see_system(mut s: App, front: bool, mut was_front: bool, mut asked: Option<tr
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, ui.WindowHost, MacWindow } {
+    provide { std.sys.Host, ui.WindowHost, MacWindow, transfuse.Keys } {
         if std.sys.Env.arg(0) == .Some("mcp") {
             let ended: Option<()> = try transfuse.serve(folder())
             return if ended is .Some(_) { 0 } else { 1 }

@@ -478,7 +478,7 @@ test "a client certificate is set up in the settings" {
         r.frame()
         let certs = ui.key("root").child("settings").child("certs")
         r.does(.Activate { id: certs.child("about").child("control").child("add") })
-        assert r.s.certs.len() == if transfuse.WINDOWS { 0 } else { 1 }
+        assert r.s.certs.len() == 1
         tell(mut r.s, .Cert { i: 0, cert: .Some(transfuse.Cert { host: "a.test", pass: "p" }) })
         r.w.invalidate()
         r.frame()

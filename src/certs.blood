@@ -57,14 +57,19 @@ priv fn is_p12(path: str) -> bool { low(path).ends_with(".p12") || low(path).end
 fn cert_config(folder: str, url: str) -> Result<str, str> needs { std.sys.Fs } {
     for c in certs_in(folder) {
         if !is_for(c.host, url) { continue }
-        // Windows loads the file, but then can't sign with its key.
-        if WINDOWS { return .Err("Not sent. Client certificates don't work on Windows yet. Remove the one for ${c.host} in Settings to send without it.") }
         if c.file.is_empty() { return .Err("Not sent. The certificate for ${c.host} in Settings has no file.") }
+        // The curl of Windows leaves this to Windows, which doesn't read other files.
+        if WINDOWS && !is_p12(c.file) { return .Err("Not sent. On Windows, a client certificate has to be a .p12 or .pfx file. Choose one in Settings.") }
         let key = if is_p12(c.file) { "" } else { c.key.clone() }
         for path in [c.file.clone(), key.clone()] {
             if !path.is_empty() && !(std.sys.Fs.exists(path) catch { _ => false }) { return .Err("Not sent. $path is gone. Choose the certificate for ${c.host} again in Settings.") }
         }
         let out = ""
+        // See `with_key`.
+        if WINDOWS {
+            out.push("$TO_LOAD${std.json.encode(c)}\nno-location\n")
+            return .Ok(out)
+        }
         setting(mut out, "cert", cert_path(c.file))
         if is_p12(c.file) { out.push("cert-type = \"P12\"\n") }
         if !key.is_empty() { setting(mut out, "key", key) }

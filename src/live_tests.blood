@@ -51,7 +51,7 @@ priv fn sign_config_for(grant: str, more: str) -> Request {
 priv fn browse(page: str) -> Wire needs { std.sys.Process } fails { std.sys.IoError } { Wire.start(Request { url: page.clone() })? }
 
 test "real sign-ins" {
-    provide { std.sys.SystemEnv, std.sys.SystemProcess, std.sys.MemFs, std.sys.Clock.Live, std.sys.Net.Live, std.sys.Random.Live } {
+    provide { Keys, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.MemFs, std.sys.Clock.Live, std.sys.Net.Live, std.sys.Random.Live } {
         if std.sys.Env.var("TRANSFUSE_LIVE") is .None { return }
         assert send(Request { url: "$AT/digest", headers: "Authorization: Digest ann:p w" })?.status == 200
         let post = send(Request { method: "POST", url: "$AT/digest", headers: "Authorization: Digest ann:p w", body: "hello" })?

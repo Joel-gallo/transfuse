@@ -23,11 +23,11 @@ test "a certificate is kept and given to curl" {
         // Curl takes what is after a colon for the passphrase.
         assert cert_path(if WINDOWS { "C:\\a:b" } else { "/a:b\\c" }) == if WINDOWS { "C:\\\\a\\:b" } else { "/a\\:b\\\\c" }
         assert cert_config("/box", "https://other.test/") == .Ok("")
-        if WINDOWS { assert cert_config("/box", "https://api.test/") is .Err(why) && why.contains("on Windows yet"); return }
-        assert cert_config("/box", "https://p12.test/") == .Ok("cert = \"/c/x.PFX\"\ncert-type = \"P12\"\nno-location\n")
+        if WINDOWS { assert cert_config("/box", "https://p12.test/") is .Ok(text) && text.starts_with(TO_LOAD) && text.ends_with("}\nno-location\n") } else { assert cert_config("/box", "https://p12.test/") == .Ok("cert = \"/c/x.PFX\"\ncert-type = \"P12\"\nno-location\n") }
         assert cert_config("/box", "https://new.test/") is .Err(why) && why.contains("no file")
         assert cert_config("/box", "https://gone.test/") is .Err(why) && why.contains("/c/gone.p12 is gone")
         let got = cert_config("/box", "https://api.test/")
+        if WINDOWS { assert got is .Err(why) && why.contains(".pfx"); return }
         assert got == .Ok("cert = \"/c/a.pem\"\nkey = \"/c/k.pem\"\npass = \"p\\\"w\"\nno-location\n")
         assert route_config("/box", Request { url: "api.test/x" }) == got
         assert keep_proxy("/box", "p.test:1") && route_config("/box", Request { url: "api.test" }) is .Ok(both) && both.starts_with("proxy = ") && both.ends_with("no-location\n")

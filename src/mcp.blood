@@ -23,7 +23,7 @@ priv const TOOLS: str = r#"[
 ]"#
 
 /// Answers messages, one a line, until the other side closes the input.
-pub fn serve(folder: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Net, std.sys.Random } fails { std.sys.IoError } {
+pub fn serve(folder: str) needs { Keys, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Net, std.sys.Random } fails { std.sys.IoError } {
     let held = std.bytes.Bytes.new()
     let carry = Carry {}
     while true {
@@ -46,7 +46,7 @@ pub fn serve(folder: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, st
 }
 
 /// The answer to one message, or nothing if it doesn't ask for one.
-fn respond(line: str, folder: str, mut carry: Carry) -> Option<str> needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Random } {
+fn respond(line: str, folder: str, mut carry: Carry) -> Option<str> needs { Keys, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Random } {
     let read: Option<std.json.Value> = try std.json.decode_value_bytes(std.bytes.of_str(line), 200)
     let .Some(m) = read else { return .Some(refusal("null", -32700, "This isn't JSON")) }
     if !m.is_object() || member(m, "method").as_str() is .None {
@@ -95,7 +95,7 @@ priv fn refusal(id: str, code: i64, why: str) -> str {
 }
 
 /// Whether it worked and what to say, or nothing if there is no such tool.
-priv fn use_tool(name: str, args: std.json.Value, folder: str, mut carry: Carry) -> Option<(bool, str)> needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Random } {
+priv fn use_tool(name: str, args: std.json.Value, folder: str, mut carry: Carry) -> Option<(bool, str)> needs { Keys, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Random } {
     let own = match name {
         "list_requests" | "get_request" | "send_saved_request" | "run_folder" => true
         "send_request" | "save_request" => false
@@ -178,7 +178,7 @@ priv fn missed(c: Carry) -> str {
 }
 
 /// Sends a saved request with its sign-in and the values of the environment of `carry`, saves what its rules find and does its checks.
-priv fn send_own(folder: str, title: str, r: Request, most: u64, mut carry: Carry) -> Result<Reply, str> needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Random } {
+priv fn send_own(folder: str, title: str, r: Request, most: u64, mut carry: Carry) -> Result<Reply, str> needs { Keys, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Random } {
     let asked = ""
     let got = send_filled(folder, title, r, most, carry, mut asked)
     let none = Reply {}
@@ -188,7 +188,7 @@ priv fn send_own(folder: str, title: str, r: Request, most: u64, mut carry: Carr
     got
 }
 
-priv fn send_filled(folder: str, title: str, r: Request, most: u64, carry: Carry, mut asked: str) -> Result<Reply, str> needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Random } {
+priv fn send_filled(folder: str, title: str, r: Request, most: u64, carry: Carry, mut asked: str) -> Result<Reply, str> needs { Keys, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Random } {
     let env = carry.env.clone()
     let (full, missing) = filled_with(folder, title, env, carry.vals, r)
     asked = full.headers.clone()
@@ -206,10 +206,10 @@ priv fn send_filled(folder: str, title: str, r: Request, most: u64, carry: Carry
 }
 
 /// Sends a request and waits for the reply, but not longer than `most` milliseconds.
-priv fn deliver(folder: str, r: Request, way: Result<str, str>, most: u64) -> Result<Reply, str> needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+priv fn deliver(folder: str, r: Request, way: Result<str, str>, most: u64) -> Result<Reply, str> needs { Keys, std.sys.Fs, std.sys.Process, std.sys.Clock } {
     if is_socket(r.url) { return .Err("This is a WebSocket. Only the user can open it, in Transfuse's window.") }
     if r.body.len() > 9_000_000 { return .Err("The body is too large. It can be up to 9 MB.") }
-    let way = match way { .Ok(text) => text.clone(), .Err(why) => return .Err(why.clone()) }
+    let way = match way { .Ok(text) => with_key(text)?, .Err(why) => return .Err(why.clone()) }
     let started: Option<Wire> = try Wire.start_with(r, way)
     let .Some(w) = move started else { return .Err("Could not start curl") }
     count_sent(folder)
@@ -239,7 +239,7 @@ pub fn in_folder(list: Vec<Saved>, dir: str) -> Vec<str> {
 pub fn went_well(status: i64) -> bool { status > 0 && status < 400 }
 
 /// Sends every request in a folder, one after another, and tells the AI tool enough to judge the replies.
-priv fn run_folder(list: Vec<Saved>, folder: str, args: std.json.Value, mut carry: Carry) -> (bool, str) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Random } {
+priv fn run_folder(list: Vec<Saved>, folder: str, args: std.json.Value, mut carry: Carry) -> (bool, str) needs { Keys, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Random } {
     let dir = text_of(args, "folder").trim().clone()
     while dir.ends_with("/") { dir = dir[0..dir.len() - 1].clone() }
     let names = in_folder(list, dir)

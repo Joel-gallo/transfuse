@@ -144,6 +144,9 @@ jobs:
           blood test
           if ($LASTEXITCODE) { exit 1 }
           Stop-Process $s
+          # Removing a client certificate also removes what Windows kept of it.
+          $left = @(Get-ChildItem Cert:\CurrentUser\Transfuse) + @(Get-ChildItem "$env:APPDATA\Microsoft\Crypto\Keys" -Force -ErrorAction SilentlyContinue)
+          if ($left) { $left; throw 'A client certificate was left behind' }
       - name: Build
         if: matrix.part == 'app'
         run: |

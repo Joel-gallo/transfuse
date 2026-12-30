@@ -124,12 +124,13 @@ priv fn random_text() -> str needs { std.sys.Random } {
 }
 
 /// Starts a sign-in. Without `browser`, one that needs the user is refused.
-pub fn SignIn.open(want: Wanted, browser: bool) -> SignIn needs { std.sys.Process, std.sys.Net, std.sys.Random, std.sys.Clock } {
+pub fn SignIn.open(want: Wanted, browser: bool) -> SignIn needs { Keys, std.sys.Process, std.sys.Net, std.sys.Random, std.sys.Clock } {
     let s = SignIn {
         pairs: want.pairs.clone(), page: "", wire: .None, renewing: false, refresh: want.refresh.clone(), gate: .None, guest: .None, guest_ms: 0
         began_ms: now_ms(), state: "", verifier: "", callback: "", trouble: "", way: ""
     }
-    match want.way { .Ok(text) => s.way = text.clone(), .Err(why) => { s.trouble = why.clone(); return s } }
+    let way: Result<str, str> = match want.way { .Ok(text) => with_key(text), .Err(why) => .Err(why.clone()) }
+    match way { .Ok(text) => s.way = text, .Err(why) => { s.trouble = why; return s } }
     if !want.refresh.is_empty() {
         s.renewing = true
         s.ask([Pair { name: "grant_type", value: "refresh_token" }, Pair { name: "refresh_token", value: want.refresh.clone() }])
@@ -348,7 +349,7 @@ priv fn token_from(r: Reply, now: i64) -> Result<Token, str> {
 }
 
 /// Gets a token while the caller waits, for AI tools. They can't sign in for the user.
-pub fn sign_in_now(folder: str, want: Wanted) -> Option<str> needs { std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Random, std.sys.Clock } {
+pub fn sign_in_now(folder: str, want: Wanted) -> Option<str> needs { Keys, std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Random, std.sys.Clock } {
     let s = SignIn.open(want, false)
     let end = now_ms() + 60_000
     while now_ms() < end {

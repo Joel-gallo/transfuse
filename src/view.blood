@@ -286,8 +286,8 @@ priv fn settings(s: App, mut v: ui.View<Msg>, w: f32) {
             v.col("box", ui.Box { w: .Fixed(260.0), h: .Hug }) { mut v => v.field("address", "None", s.proxy, small_field(p, mut v, s.proxy.is_empty()), { move t => Msg.Proxy(move t) }) }
         }
         v.col("certs", ui.Box { h: .Hug, max_w: 720.0, gap: 8.0 }) { mut v =>
-            setting(mut v, "about", "Client certificates", if transfuse.WINDOWS { "They don't work on Windows yet." } else { "A .pem, .p12 or .pfx file, sent only to its host. Redirects from there aren't followed." }, ink, quiet) { mut v =>
-                if !transfuse.WINDOWS { ui.kit.button(mut v, "add", "Add", small, p.kit, .Cert { i: s.certs.len(), cert: .Some(transfuse.Cert {}) }) }
+            setting(mut v, "about", "Client certificates", "A ${if transfuse.WINDOWS { "" } else { ".pem, " }}.p12 or .pfx file, sent only to its host. Redirects from there aren't followed.", ink, quiet) { mut v =>
+                ui.kit.button(mut v, "add", "Add", small, p.kit, .Cert { i: s.certs.len(), cert: .Some(transfuse.Cert {}) })
             }
             for i in 0..s.certs.len() { cert_row(p, mut v, i, s.certs[i]) }
         }
@@ -313,7 +313,8 @@ priv fn cert_row(p: Paint, mut v: ui.View<Msg>, i: u64, c: transfuse.Cert) {
         let (a, b) = (c.clone(), c.clone())
         v.field("host", "api.example.com", c.host, small_field(p, mut v, c.host.is_empty()), { move x => Msg.Cert { i, cert: .Some(transfuse.Cert { host: move x, ..a.clone() }) } })
         v.col("file", ui.Box { w: .Fill, h: .Hug }) { mut v => file_button(p, mut v, c.file, "Certificate", .PickFile(.Cert(i))) }
-        v.col("key", ui.Box { w: .Fill, h: .Hug }) { mut v => file_button(p, mut v, c.key, "Key, if separate", .PickFile(.Key(i))) }
+        // Windows reads the key from the same file.
+        if !transfuse.WINDOWS { v.col("key", ui.Box { w: .Fill, h: .Hug }) { mut v => file_button(p, mut v, c.key, "Key, if separate", .PickFile(.Key(i))) } }
         v.field("pass", "Passphrase", c.pass, small_field(p, mut v, c.pass.is_empty()), { move x => Msg.Cert { i, cert: .Some(transfuse.Cert { pass: move x, ..b.clone() }) } })
         let look = v.style(ui.Style { color: .Some(rgb(p.quiet)), hover_bg: .Some(rgb(p.lit)), radius: 4.0, font: ui.Font.aligned(14.0, ui.FACE_REGULAR, .Center), pad: ui.Insets.xy(0.0, 2.0) })
         v.button_box("drop", "×", .Fixed(22.0), .Fixed(22.0), look, .Cert { i, cert: .None })

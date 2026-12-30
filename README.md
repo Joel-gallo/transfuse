@@ -38,7 +38,7 @@ Transfuse is free and open source, for personal and commercial use.
 14. Keeps a [history](#history) of what you sent.
 15. Keeps [cookies](#cookies) between requests.
 16. Sends requests through a [proxy](#proxy).
-17. Shows a [client certificate](#client-certificates) to servers that ask for one, on a Mac and on Linux.
+17. Shows a [client certificate](#client-certificates) to servers that ask for one.
 18. Is [light or dark](#light-and-dark), or follows your system.
 19. Lets AI tools send your saved requests, [through MCP](#use-it-from-ai-tools).
 
@@ -94,20 +94,26 @@ The cookies are in one file, `~/Transfuse/.cookies`, in plain text. They can sig
 
 ## Client certificates
 
-Some servers only talk to someone who has a certificate. This works on a Mac and on Linux, and not on Windows yet. To use yours:
+Some servers only talk to someone who has a certificate. To use yours:
 
 1. Open Settings and click Add beside Client certificates.
 2. Type the host, such as `api.example.com`. Add a port, such as `api.example.com:8443`, to use the certificate only there.
 3. Choose the certificate file. If the key is in a file of its own, choose that too.
 4. If the file has a passphrase, type it.
 
-The file can be a `.p12` or `.pfx`, or a PEM file with its key in the same file or in another one.
+| | Certificate files that work |
+|---|---|
+| **Mac** and **Linux** | `.p12` or `.pfx`, or a PEM file with its key in the same file or in another one |
+| **Windows** | `.p12` or `.pfx` only |
+
+To make a `.p12` file from PEM files, run `openssl pkcs12 -export -in cert.pem -inkey key.pem -out cert.p12`.
 
 - The certificate is used only for the host you typed, also when that host gives out OAuth 2.0 tokens. Subdomains need their own.
 - Redirects from that host aren't followed, because `curl` would show the certificate to the next server too. You see the redirect as the reply.
 - WebSockets don't use it, and Copy as curl leaves it out.
 - An AI tool uses it when it sends a saved request to that host, but not for a request that isn't saved. It can't add a certificate, and neither can an import.
 - The files stay where they are. Their paths and the passphrases are in `~/Transfuse/.certificates`, in plain text. Only your user account can read it on Mac and Linux.
+- On Windows, the first request puts a copy in the certificate store of your user account, under the name Transfuse, because `curl` can only use it from there. Windows protects its key. Removing the certificate in Settings removes the copy.
 
 ## Light and dark
 

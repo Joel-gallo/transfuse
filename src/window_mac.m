@@ -69,8 +69,10 @@ bool transfuse_window_light(void) {
     return [[now bestMatchFromAppearancesWithNames:@[NSAppearanceNameAqua, NSAppearanceNameDarkAqua]] isEqualToString:NSAppearanceNameAqua];
 }
 
-// Only Windows needs this.
+// Only Windows needs these.
 void transfuse_window_console(void) {}
+int transfuse_keys_load(const unsigned char *path, size_t n, const unsigned char *pass, size_t pass_n, unsigned char *print, size_t print_n) { return 4; }
+void transfuse_keys_clear(void) {}
 
 // Whether Settings was picked since the last time.
 bool transfuse_window_settings(void) {
