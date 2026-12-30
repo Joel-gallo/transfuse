@@ -28,7 +28,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install what the build needs
         run: |
           cd "$RUNNER_TEMP"
@@ -60,7 +60,7 @@ jobs:
           echo "BLOOD_CC=/usr/bin/clang-19" >> "$GITHUB_ENV"
           echo "BLOOD_CPU=x86-64" >> "$GITHUB_ENV"
           echo "BLOOD_PKG_CACHE=$RUNNER_TEMP/pkgs" >> "$GITHUB_ENV"
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/pkgs
           key: pkgs-${{ runner.os }}-0.0.25-${{ hashFiles('package.lock') }}
@@ -97,7 +97,7 @@ jobs:
       - name: Measure Postman here too
         if: inputs.postman && matrix.part == 'app' && !cancelled()
         run: xvfb-run -a -s '-screen 0 1280x800x24' bash tests/postman-linux.sh "$PWD/build/linux"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: matrix.part == 'app' && !cancelled()
         with:
           name: linux
@@ -116,7 +116,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - run: git config --global core.autocrlf false
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install what the build needs
         run: |
           $ErrorActionPreference = 'Stop'
@@ -129,7 +129,7 @@ jobs:
           "C:\Program Files\LLVM\bin" >> $env:GITHUB_PATH
           "BLOOD_CPU=x86-64" >> $env:GITHUB_ENV
           "BLOOD_PKG_CACHE=$env:RUNNER_TEMP\pkgs" >> $env:GITHUB_ENV
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/pkgs
           key: pkgs-${{ runner.os }}-0.0.25-${{ hashFiles('package.lock') }}
@@ -164,7 +164,7 @@ jobs:
       - name: Measure Postman here too
         if: inputs.postman && matrix.part == 'app' && !cancelled()
         run: ./tests/postman-windows.ps1 "$PWD\build\windows"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: matrix.part == 'app' && !cancelled()
         with:
           name: windows
@@ -178,7 +178,7 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 12
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install Blood
         run: |
           cd "$RUNNER_TEMP"
@@ -193,7 +193,7 @@ jobs:
           sh tools/bundle.sh intel
           file build/intel/Transfuse.app/Contents/MacOS/transfuse
           ditto --norsrc -c -k --keepParent build/intel/Transfuse.app build/transfuse-mac-x86_64.zip
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: mac-intel-app
           path: build/transfuse-mac-x86_64.zip
@@ -203,8 +203,8 @@ jobs:
     runs-on: macos-15-intel
     timeout-minutes: 12
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           name: mac-intel-app
           path: build
@@ -216,7 +216,7 @@ jobs:
           sleep 2
           python3 tests/mcp.py build/Transfuse.app/Contents/MacOS/transfuse
           bash tests/drive-mac.sh "$PWD/build/Transfuse.app" "$PWD/build/mac"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: mac-intel
