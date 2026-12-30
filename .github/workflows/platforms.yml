@@ -47,7 +47,7 @@ jobs:
           # What using the app needs can arrive while the app is being built.
           if [ ${{ matrix.part }} = app ]; then
             nohup sh -c 'sudo -E timeout 240 apt-get install -yq --no-install-recommends --no-upgrade \
-              mesa-vulkan-drivers squashfs-tools desktop-file-utils fuse3 xvfb xauth openbox xdotool xclip zenity imagemagick fonts-dejavu-core fonts-noto-cjk; echo $? > tools.done' > tools.log 2>&1 &
+              mesa-vulkan-drivers squashfs-tools rpm desktop-file-utils fuse3 xvfb xauth openbox xdotool xclip zenity imagemagick fonts-dejavu-core fonts-noto-cjk; echo $? > tools.done' > tools.log 2>&1 &
           fi
           wait $downloads
           echo "0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84  blood-0.0.25-linux-x86_64.tar.gz" | sha256sum -c
@@ -95,6 +95,7 @@ jobs:
           sh tools/pack-linux.sh "$RUNNER_TEMP/runtime"
           sudo apt-get install -yq --no-install-recommends ./build/transfuse-linux-x86_64.deb
           desktop-file-validate /usr/share/applications/transfuse.desktop
+          docker pull -q fedora:43 > /dev/null &
       # The AppImage answers the commands, and the installed app is used like a person would.
       - name: Use it
         if: matrix.part == 'app'
@@ -106,6 +107,12 @@ jobs:
           xvfb-run -a -s '-screen 0 1280x800x24' bash tests/drive-linux.sh /usr/bin/transfuse "$PWD/build/linux"
           sudo apt-get remove -yq transfuse
           [ ! -e /usr/bin/transfuse ] && [ ! -e /usr/lib/transfuse ]
+          # The .rpm answers the commands on Fedora, and goes away again. Fedora has no window here.
+          docker run --rm --network host -v "$PWD:/here:ro" -w /here fedora:43 sh -ec '
+            dnf install -yq --setopt=install_weak_deps=False ./build/transfuse-linux-x86_64.rpm python3
+            python3 tests/cli.py /usr/bin/transfuse
+            dnf remove -yq transfuse
+            [ ! -e /usr/bin/transfuse ] && [ ! -e /usr/lib/transfuse ]'
       - name: Measure Postman here too
         if: inputs.postman && matrix.part == 'app' && !cancelled()
         run: xvfb-run -a -s '-screen 0 1280x800x24' bash tests/postman-linux.sh "$PWD/build/linux"
@@ -117,6 +124,7 @@ jobs:
             build/*.png
             build/*.tar.gz
             build/*.deb
+            build/*.rpm
             build/*.AppImage
 
   windows:
@@ -175,6 +183,10 @@ jobs:
           $version = [regex]::Match((Get-Content -Raw package.blood), 'version: "(.+?)"').Groups[1].Value
           & "$env:RUNNER_TEMP\nsis\nsis-3.13\makensis.exe" /V2 /WX "/DVERSION=$version" tools/setup.nsi
           if ($LASTEXITCODE) { exit 1 }
+          & "$env:WIX\bin\candle.exe" -nologo -arch x64 "-dVersion=$version" -o build/setup.wixobj tools/setup.wxs
+          if ($LASTEXITCODE) { exit 1 }
+          & "$env:WIX\bin\light.exe" -nologo -spdb -o build/transfuse-windows-x86_64.msi build/setup.wixobj
+          if ($LASTEXITCODE) { exit 1 }
           Get-ChildItem build
       - name: Use it
         if: matrix.part == 'app'
@@ -200,6 +212,19 @@ jobs:
           Start-Process "$home_of\Uninstall.exe" "/S _?=$home_of" -Wait
           if ((Test-Path "$home_of\Transfuse.exe") -or (Test-Path $link) -or (Test-Path HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Transfuse)) { throw 'The uninstaller left something behind' }
           if (!(Test-Path "$HOME\Transfuse\Ward\Ping.http")) { throw 'The uninstaller removed the requests' }
+          # The .msi goes in, answers the commands, is installed over itself, and goes away again.
+          $msi = "$PWD\build\transfuse-windows-x86_64.msi"; $all = "$env:ProgramFiles\Transfuse"
+          foreach ($time in 1..2) {
+            if ((Start-Process msiexec "/i `"$msi`" /qn /norestart" -Wait -PassThru).ExitCode) { throw 'The .msi failed' }
+          }
+          $entry = @(Get-ItemProperty HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object DisplayName -eq 'Transfuse')
+          $entry | Format-List DisplayName, DisplayVersion, EstimatedSize
+          if ($entry.Count -ne 1) { throw "Windows lists Transfuse $($entry.Count) times" }
+          if (!(Test-Path "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Transfuse.lnk")) { throw 'The .msi made no entry in the Start menu' }
+          python tests/cli.py "$all\Transfuse.exe"
+          if ($LASTEXITCODE) { exit 1 }
+          if ((Start-Process msiexec "/x `"$msi`" /qn /norestart" -Wait -PassThru).ExitCode) { throw 'Removing the .msi failed' }
+          if (Test-Path $all) { throw 'The .msi left something behind' }
       - name: Measure Postman here too
         if: inputs.postman && matrix.part == 'app' && !cancelled()
         run: ./tests/postman-windows.ps1 "$PWD\build\windows"
@@ -211,6 +236,7 @@ jobs:
             build/*.png
             build/*.zip
             build/*-setup.exe
+            build/*.msi
 
   # Blood has no compiler for Intel Macs, so an Apple silicon Mac builds the app and an Intel one uses it.
   mac-intel-build:

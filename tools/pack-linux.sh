@@ -1,5 +1,5 @@
 #!/bin/sh
-# Makes a .deb and an .AppImage from build/transfuse. Needs dpkg-deb and mksquashfs.
+# Makes a .deb, an .rpm and an .AppImage from build/transfuse. Needs dpkg-deb, rpmbuild and mksquashfs.
 # Usage: pack-linux.sh RUNTIME, the start of every AppImage, from github.com/AppImage/type2-runtime.
 set -eu
 runtime=$(realpath "$1")
@@ -49,6 +49,35 @@ Description: Small API client that needs no account
 C
 chmod -R u=rwX,go=rX "$root"
 dpkg-deb --root-owner-group -Zxz --build "$root" build/transfuse-linux-x86_64.deb
+
+# The .rpm has the same files. rpmbuild finds out by itself which libraries the app asks for.
+cat > "$work/transfuse.spec" <<C
+Name: transfuse
+Version: $version
+Release: 1
+Summary: Small API client that needs no account
+License: MIT
+URL: https://github.com/s-kris/transfuse
+Requires: curl, libvulkan.so.1()(64bit)
+Recommends: mesa-vulkan-drivers, openssl, xdg-utils, zenity
+%global __provides_exclude_from ^/usr/lib/transfuse/.*
+%global __requires_exclude ^libwgpu_native
+%global _build_id_links none
+%global __strip /bin/true
+%description
+Sends HTTP requests, GraphQL queries and WebSocket messages, and keeps
+them as plain files. Imports Postman, Bruno and OpenAPI files.
+%install
+cp -a "$root/usr" "%{buildroot}/usr"
+%files
+/usr/bin/transfuse
+/usr/lib/transfuse
+/usr/share/applications/transfuse.desktop
+/usr/share/icons/hicolor/256x256/apps/transfuse.png
+/usr/share/doc/transfuse
+C
+rpmbuild -bb --quiet --target x86_64 --define "_topdir $work/rpm" --define "_binary_payload w19.zstdio" "$work/transfuse.spec"
+cp "$work"/rpm/RPMS/x86_64/*.rpm build/transfuse-linux-x86_64.rpm
 
 # The AppImage has the same files. It starts with a small program that opens the rest as a disk.
 app=$work/app

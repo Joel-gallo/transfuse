@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Builds the .msi from build/Transfuse.exe, for people who manage many computers. It installs for everyone
+     on the computer, so it needs an administrator. The upgrade code has to stay the same forever. -->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="Transfuse" Language="1033" Version="$(var.Version)" Manufacturer="Transfuse" UpgradeCode="2108F707-4C91-4ACF-AB8E-EAC5EF44130E">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" Platform="x64" Description="Transfuse $(var.Version)" />
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of Transfuse is installed already." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+    <Icon Id="transfuse.ico" SourceFile="assets/transfuse.ico" />
+    <Property Id="ARPPRODUCTICON" Value="transfuse.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/s-kris/transfuse" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramMenuFolder" />
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLFOLDER" Name="Transfuse">
+          <Component Id="App" Guid="*" Win64="yes">
+            <File Id="Exe" Source="build/Transfuse.exe" KeyPath="yes">
+              <Shortcut Id="Menu" Directory="ProgramMenuFolder" Name="Transfuse" WorkingDirectory="INSTALLFOLDER" Icon="transfuse.ico" Advertise="yes" />
+            </File>
+          </Component>
+          <Component Id="License" Guid="*" Win64="yes"><File Source="LICENSE.md" KeyPath="yes" /></Component>
+          <Component Id="Notices" Guid="*" Win64="yes"><File Source="THIRD-PARTY-NOTICES.md" KeyPath="yes" /></Component>
+        </Directory>
+      </Directory>
+    </Directory>
+    <Feature Id="All" Title="Transfuse">
+      <ComponentRef Id="App" /><ComponentRef Id="License" /><ComponentRef Id="Notices" />
+    </Feature>
+  </Product>
+</Wix>

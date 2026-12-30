@@ -13,12 +13,13 @@ A 1.9 MB API client for Mac, Windows and Linux. It imports your Postman and Brun
 Get it from [Releases](https://github.com/s-kris/transfuse/releases).
 
 - **Mac:** Apple silicon, macOS 15 or later. Apple hasn't checked this app, so your Mac blocks it the first time. Try to open it once, then go to System Settings, Privacy & Security, and choose Open Anyway.
-- **Windows (beta):** Windows 10 or 11, x64. `transfuse-windows-x86_64-setup.exe` installs the app for you, without an administrator, and adds it to the Start menu. The `.zip` has only the app, which runs from any folder. Neither is signed. If Windows stops it, choose More info, then Run anyway.
+- **Windows (beta):** Windows 10 or 11, x64. `transfuse-windows-x86_64-setup.exe` installs the app for you, without an administrator, and adds it to the Start menu. The `.zip` has only the app, which runs from any folder. The `.msi` installs the app for everyone on a computer and needs an administrator. It is for people who manage many computers. None of them is signed. If Windows stops it, choose More info, then Run anyway.
 - **Linux (beta):** x64, on Ubuntu 24.04, Debian 13 or newer, or another system with glibc 2.38 or newer.
   - Ubuntu and Debian: download the `.deb`, then run `sudo apt install ./transfuse-linux-x86_64.deb`. This also installs what it needs.
+  - Fedora: download the `.rpm`, then run `sudo dnf install ./transfuse-linux-x86_64.rpm`.
   - Others: download the `.AppImage`, run `chmod +x transfuse-linux-x86_64.AppImage`, and open it. Or unpack the `.tar.gz`. See [what they need](#windows-and-linux).
 
-To remove the app on Windows, use Installed apps in Settings. On Ubuntu and Debian, run `sudo apt remove transfuse`. Your requests in the `Transfuse` folder stay.
+To remove the app on Windows, use Installed apps in Settings. On Ubuntu and Debian, run `sudo apt remove transfuse`, and on Fedora `sudo dnf remove transfuse`. Your requests in the `Transfuse` folder stay.
 
 Transfuse is free and open source, for personal and commercial use.
 
@@ -571,7 +572,7 @@ python3 tests/mcp.py build/Transfuse.app/Contents/MacOS/transfuse   # AI tools
 
 The app is built without the source lines that a crash would name, because they take 0.2 MB. For a build that names them, take `--strip-blame` out of `tools/bundle.sh`.
 
-To build for Windows and Linux, run the Platforms workflow on GitHub and download its files. It also makes the installers, with `tools/setup.nsi` and `tools/pack-linux.sh`.
+To build for Windows and Linux, run the Platforms workflow on GitHub and download its files. It also makes the installers, with `tools/setup.nsi`, `tools/setup.wxs` and `tools/pack-linux.sh`.
 
 ## License
 

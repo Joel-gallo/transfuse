@@ -6,6 +6,7 @@ Transfuse 0.9.2 fixes problems on Windows, 0.10.0 looks for updates, 0.11.0 adds
 
 ### Added
 
+- **Next version:** An `.rpm` for Fedora, and an `.msi` for Windows. The `.msi` installs the app for everyone on a computer without asking anything, for people who manage many computers.
 - **0.15.0:** Installers for Windows and Linux. The Windows one needs no administrator, adds Transfuse to the Start menu, and can be removed in Settings. For Linux there is a `.deb` for Ubuntu and Debian, which also installs what the app needs, and an `.AppImage`, one file that you open. Before, there were only a `.zip` and a `.tar.gz` to unpack. Those stay.
 - **0.15.0:** Backups. In Settings, save all requests, variables, history and settings as one `.zip` file, and restore it later or on another computer. The app says what will be replaced and first keeps a backup of what you have. Before, you had to copy the `~/Transfuse` folder yourself.
 - **0.15.0:** Zoom, from 80% to 140%, with Command and `+`, `-` or `0` (Ctrl on Windows and Linux) or in Settings. The text of requests and replies also has a size of its own. Before, everything had one size.
