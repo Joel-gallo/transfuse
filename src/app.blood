@@ -2,15 +2,23 @@
 namespace transfuse.app
 
 @derive(Copy, Eq)
-pub enum Which { Query, Headers, Body, Auth, Vars, Reply, ReplyHead }
+pub enum Which { Query, Headers, Body, Auth, Vars, Reply, ReplyHead, Rows, Graph, GraphVars, Checks }
 
 /// The lists that open under a button.
 @derive(Copy, Eq)
-pub enum Pick { Method, Env, Scope, Auth, Grant, Shape }
+pub enum Pick { Method, Env, Scope, Auth, Grant, Shape, Op }
 
-/// What a file that is being picked is for: an import, a row of the form, or the whole body.
+/// What a file that is being picked is for: an import, a row of the form, the whole body, the reply, or the rows of a run.
 @derive(Copy, Eq)
-pub enum Want { Import, Row(u64), Body }
+pub enum Want {
+    Import, Row(u64), Body
+    /// Where to save the reply that has this number.
+    Reply(u64)
+    /// The file or the key of a client certificate, by its place in the list.
+    Cert(u64), Key(u64)
+    /// The rows of a run.
+    Data
+}
 
 pub enum Msg {
     Start
@@ -37,6 +45,10 @@ pub enum Msg {
     SignOut
     /// A row of the query or the form, by its place in the rows that are on or off. No row removes it.
     Row { live: bool, i: u64, row: Option<transfuse.Row> }
+    /// What to save from the reply, by its place in the rules. No rule removes it.
+    Rule { i: u64, rule: Option<transfuse.Rule> }
+    /// What the reply has to be like, by its place in the checks. No text removes it.
+    Check { i: u64, text: Option<str> }
     /// Turns a row on or off.
     Flip { live: bool, i: u64 }
     PickFile(Want)
@@ -45,10 +57,31 @@ pub enum Msg {
     Run(str)
     StartRun
     CloseRun
+    /// Runs the folder once again, without the data file.
+    DropData
     /// Turns the daily look for a new version on or off.
     Updates(bool)
     /// Opens the page of the new version.
     GetNew
+    CheckNow
+    /// Opens or closes the settings.
+    Settings
+    /// Dark, light or like the system, by its place in `THEMES`.
+    Theme(u64)
+    /// Shows the history in the list, or the saved requests again.
+    History
+    /// Opens a request from the history, by its place in it.
+    Again(u64)
+    /// Turns the history on or off, which also empties it.
+    KeepHistory(bool)
+    /// Turns cookies on or off, which also removes them.
+    KeepCookies(bool)
+    /// The address of the proxy, or nothing for none.
+    Proxy(str)
+    /// A client certificate, by its place in the list. The next place adds one, and nothing removes it.
+    Cert { i: u64, cert: Option<transfuse.Cert> }
+    /// Shows the folder with the saved requests.
+    ShowFolder
     Url(str)
     Tab(Which)
     Act { which: Which, act: transfuse.Act, pane: transfuse.Pane }
@@ -56,20 +89,57 @@ pub enum Msg {
     Cancel
     HangUp
     CopyReply
+    SaveReply
     Save
     Autosave
     Import
+    PasteCurl
     Quit
 }
+
+priv struct Asked { typed: str = "", full: str = "" }
 
 /// What the reply's status line shows.
 pub struct Result { status: i64, micros: i64, bytes: u64, error: str, revision: u64 }
 
 /// One request of a run, and how it went. `status` is 0 if there was no reply.
-pub struct Step { name: str, method: str, status: i64 = 0, micros: i64 = 0, error: str = "" }
+pub struct Step { name: str, method: str, status: i64 = 0, micros: i64 = 0, error: str = "", well: bool = false }
 
 /// Every request in a folder, sent one after another. `at` is the next one. Without a folder there is no run.
-pub struct Run { dir: str = "", steps: Vec<Step> = [], at: u64 = 0, on: bool = false }
+/// With a data file, that happens once for each of its `rows`. `steps` is then about the row at `row`, and `log` has the ones before it.
+pub struct Run {
+    dir: str = "", steps: Vec<Step> = [], at: u64 = 0, on: bool = false
+    /// How many requests were sent in all, and how many of them failed.
+    sent: u64 = 0, bad: u64 = 0
+    file: str = "", rows: Vec<Vec<transfuse.Pair>> = [], row: u64 = 0, trouble: str = ""
+    log: transfuse.Code = transfuse.Code { lang: "run", editable: false }
+    /// The values for the row. The ones it saves from replies are gone after it.
+    carry: transfuse.Carry = transfuse.Carry {}
+}
+
+/// The same run from the start.
+priv fn Run.again(r: Run) -> Run {
+    let steps: Vec<Step> = []
+    for p in r.steps { steps.push(Step { name: p.name.clone(), method: p.method.clone() }) }
+    Run { dir: r.dir.clone(), steps, file: r.file.clone(), rows: r.rows.clone() }
+}
+
+/// Notes how a row went, and gets the next one ready.
+priv fn Run.end_row(mut r: Run) {
+    let bad = ""
+    let count: u64 = 0
+    for p in r.steps {
+        if p.well { continue }
+        count += 1
+        bad.push("\n    ${if p.status == 0 { "Error" } else { "${p.status}" }}  ${p.method}  ${p.name}${if p.error.is_empty() { "" } else { "  ${p.error.replace("\n", " ")}" }}")
+    }
+    r.log.add_line("Row ${r.row + 1}: ${if count == 0 { "${r.steps.len()} sent" } else { "$count of ${r.steps.len()} failed" }}$bad", LOG_MAX)
+    if r.row + 1 == r.rows.len() { return }
+    r.row += 1
+    r.at = 0
+    r.on = true
+    for i in 0..r.steps.len() { r.steps[i].status = 0; r.steps[i].micros = 0; r.steps[i].error = ""; r.steps[i].well = false }
+}
 
 /// How far the open WebSocket is.
 @derive(Copy, Eq)
@@ -85,6 +155,9 @@ pub struct Talk {
     /// When something last happened.
     last_ms: u64 = 0
 }
+
+/// How the check for a new version went that the user asked for.
+pub enum Check { None, Asking, Newest, Failed }
 
 pub struct App {
     /// The font of the headers, the body and the reply.
@@ -109,6 +182,9 @@ pub struct App {
     url: str = ""
     headers: transfuse.Code = transfuse.Code { lang: "headers" }
     body: transfuse.Code = transfuse.Code { lang: "json" }
+    /// The two halves of a GraphQL body. `body` has both.
+    query: transfuse.Code = transfuse.Code { lang: "js" }
+    query_vars: transfuse.Code = transfuse.Code { lang: "json" }
     ask: Which = .Headers
     menu: Option<Pick> = .None
     /// The option in the menu that the arrow keys are on.
@@ -122,10 +198,21 @@ pub struct App {
     /// The request as it was before it got a token, and whether the browser is open for it.
     held: Option<transfuse.Request> = .None
     browsing: bool = false
+    /// The values from replies, and what the request on its way saves.
+    carry: transfuse.Carry = transfuse.Carry {}
+    rules: Vec<transfuse.Rule> = []
+    /// The headers of that request, as they were typed and with their values. The checks are in them.
+    asked: Asked = Asked {}
     /// Autosave clears dirty even if the reply still belongs to an earlier edit.
     revision: u64 = 0
     sent_revision: u64 = 0
     result: Option<Result> = .None
+    /// The reply as it came, unless the text on show is the same. Goes with `replies`, which counts what was on show.
+    raw: Option<Vec<u8>> = .None
+    replies: u64 = 0
+    /// The stream that is coming in, and whether the user wants no more of it.
+    live: Option<transfuse.Events> = .None
+    cut: bool = false
     reply: transfuse.Code = transfuse.Code { editable: false }
     reply_head: transfuse.Code = transfuse.Code { lang: "headers", editable: false }
     answer: Which = .Reply
@@ -139,6 +226,9 @@ pub struct App {
     pasting: Option<Which> = .None
     /// A `curl` command that was pasted into the address, with its line ends gone.
     curled: Option<str> = .None
+    /// The first screen wants the `curl` command that is on the clipboard, and whether there was none.
+    curling: bool = false
+    no_curl: bool = false
     /// The user wants to pick a file, and what the open dialog is for.
     choosing: Option<Want> = .None
     wants: Option<Want> = .None
@@ -157,7 +247,30 @@ pub struct App {
     look_ms: u64 = 0
     newer: str = ""
     get_new: bool = false
+    /// The check that the user asked for, and whether it is the one on its way.
+    check: Check = .None
+    by_hand: bool = false
     update_url: str = transfuse.UPDATE_URL
+    settings: bool = false
+    /// The colours that the user chose, and whether the system is light.
+    theme: transfuse.Theme = .System
+    light: bool = false
+    /// The requests that were sent, the newest last, and whether they are kept.
+    past: Vec<transfuse.Sent> = []
+    keep_past: bool = true
+    /// Whether the list shows them, the one that is being sent, and the day it is.
+    on_past: bool = false
+    now_past: Option<transfuse.Sent> = .None
+    today: i64 = 0
+    show_folder: bool = false
+    /// Whether Windows should forget the certificates it keeps for the app.
+    forget: bool = false
+    /// How many cookies there are, or nothing if they are off.
+    cookies: Option<u64> = .Some(0)
+    /// Curl writes the cookies when a request ends. So they are cleared once more after that, and are then on or off.
+    wipe: Option<bool> = .None
+    proxy: str = ""
+    certs: Vec<transfuse.Cert> = []
 }
 
 pub fn App.start(folder: str) -> App needs { std.sys.Fs } {
@@ -169,6 +282,11 @@ pub fn App.start(folder: str) -> App needs { std.sys.Fs } {
     s.envs = transfuse.envs_in(folder)
     s.env = transfuse.chosen_env(folder)
     s.show_vars()
+    if transfuse.past_in(folder) is .Some(list) { s.past = list.clone() } else { s.keep_past = false }
+    s.theme = transfuse.theme_in(folder)
+    s.cookies = transfuse.cookies_in(folder)
+    s.proxy = transfuse.proxy_in(folder)
+    s.certs = transfuse.certs_in(folder)
     s.looked = transfuse.look_state(folder)
     // Before 0.11 there was no count of the requests, so someone who comes from there is told about it.
     s.explain = s.looked.is_empty() || s.looked == "seen" || (s.looked != "off" && transfuse.sent_count(folder) is .None)
@@ -177,6 +295,9 @@ pub fn App.start(folder: str) -> App needs { std.sys.Fs } {
     if s.looked.is_empty() { transfuse.keep_look(folder, "seen") }
     s
 }
+
+/// Whether the window is light.
+pub fn App.is_light(s: App) -> bool { match s.theme { .System => s.light, .Light => true, .Dark => false } }
 
 /// Whether the open request is a WebSocket.
 pub fn App.on_socket(s: App) -> bool { transfuse.is_socket(s.url) || !(s.talk.line is .Off) }
@@ -193,11 +314,31 @@ pub fn App.request(s: App) -> transfuse.Request {
 pub fn App.code(s: App, which: Which) -> view transfuse.Code {
     match which {
         .Headers => s.headers
-        .Body | .Auth | .Query => s.body
+        .Body | .Auth | .Query | .Checks => s.body
         .Vars => s.vars
         .Reply => s.reply
         .ReplyHead => s.reply_head
+        .Rows => s.run.log
+        .Graph => s.query
+        .GraphVars => s.query_vars
     }
+}
+
+/// The GraphQL in the body, or an empty one.
+pub fn App.graph(s: App) -> transfuse.Graph {
+    if s.request().shape() is .Graph { transfuse.graph_in(s.body.text) ?? transfuse.Graph {} } else { transfuse.Graph {} }
+}
+
+/// Shows the GraphQL that is in the body.
+priv fn App.show_graph(mut s: App) {
+    let g = s.graph()
+    if s.query.text != g.query { s.query = transfuse.Code.of(g.query, "js", true) }
+    if s.query_vars.text.trim() != g.vars { s.query_vars = transfuse.Code.of(g.vars, "json", true) }
+}
+
+/// Puts what is typed as GraphQL in the body.
+priv fn App.keep_graph(mut s: App, op: str) {
+    s.body = transfuse.Code.of(transfuse.Graph { query: s.query.text.clone(), vars: s.query_vars.text.clone(), op: op.clone() }.text(), "json", true)
 }
 
 fn App.previous_reply(s: App) -> bool {
@@ -205,7 +346,13 @@ fn App.previous_reply(s: App) -> bool {
 }
 
 priv fn App.clear_reply(mut s: App) {
+    s.carry.miss = []
+    s.carry.checks = []
+    s.live = .None
+    s.cut = false
     s.result = .None
+    s.raw = .None
+    s.replies += 1
     s.imported = false
     s.reply = transfuse.Code { editable: false }
     s.reply_head = transfuse.Code { lang: "headers", editable: false }
@@ -217,11 +364,12 @@ priv fn App.show(mut s: App, r: transfuse.Request) {
     s.url = r.url.clone()
     s.headers = transfuse.Code.of(r.headers, "headers", true)
     s.body = transfuse.Code.of(r.body, "json", true)
+    s.show_graph()
     s.ask = if r.body.is_empty() { .Headers } else { .Body }
     s.clear_reply()
     s.kept = ""
     s.kept_type = ""
-    if s.wants != .Some(.Import) { s.wants = .None }
+    if s.wants is .Some(.Row(_)) || s.wants is .Some(.Body) { s.wants = .None }
     s.sure = false
     s.dirty = false
 }
@@ -327,6 +475,7 @@ priv fn App.store_vars(mut s: App) -> bool needs { std.sys.Fs } {
         return false
     }
     s.vars_at = "$name.env"
+    if s.carry.env == s.env { s.carry.env = name.clone() }
     s.use_env(name)
     true
 }
@@ -363,6 +512,10 @@ pub fn App.options(s: App, pick: Pick) -> (Vec<str>, u64) {
             let shape = s.request().shape()
             for i in 0..transfuse.SHAPES.len() { out.push(transfuse.SHAPES[i].clone()); if transfuse.shape_at(i) == shape { now = i } }
         }
+        .Op => {
+            let g = s.graph()
+            for name in transfuse.operations_in(g.query) { if !name.is_empty() { if name == g.op { now = out.len() }; out.push(name.clone()) } }
+        }
         .Scope => for (path, label) in s.scopes() { if path == s.vars_at { now = out.len() }; out.push(label.clone()) }
     }
     (out, now)
@@ -372,6 +525,7 @@ priv fn App.stop(mut s: App) {
     s.run.on = false
     s.sending = false
     s.outbox = .None
+    s.live = .None
     s.browsing = false
     if s.talk.line is .Opening { s.clear_reply() }
     s.talk.line = .Off
@@ -396,11 +550,24 @@ priv fn App.put(mut s: App, r: transfuse.Request) {
     s.url = r.url.clone()
     if s.headers.text != r.headers { s.headers = transfuse.Code.of(r.headers, "headers", true) }
     if s.body.text != r.body { s.body = transfuse.Code.of(r.body, "json", true) }
+    s.show_graph()
     s.dirty = true
+}
+
+priv fn App.store_certs(mut s: App) needs { std.sys.Fs } {
+    if !transfuse.keep_certs(s.folder, s.certs) { s.trouble = "Could not save to ${s.folder}" }
 }
 
 /// Puts the file that the user picked where it belongs.
 pub fn App.picked(mut s: App, path: str) needs { std.sys.Fs } {
+    if s.wants == .Some(.Data) {
+        if s.run.dir.is_empty() || s.run.on { return }
+        s.run = s.run.again()
+        s.run.rows = []
+        s.run.file = path.clone()
+        match transfuse.read_data(path) { .Ok(rows) => s.run.rows = move rows, .Err(why) => s.run.trouble = why }
+        return
+    }
     let r = s.request()
     match s.wants {
         .Some(.Row(i)) if r.shape() is .Parts => {
@@ -409,6 +576,8 @@ pub fn App.picked(mut s: App, path: str) needs { std.sys.Fs } {
             if name.is_empty() { name = "file" }
             s.put(r.with_row(.Parts, true, i, .Some(transfuse.Row { name, value: path.clone(), file: true })))
         }
+        .Some(.Cert(i)) if i < s.certs.len() => { s.certs[i].file = path.clone(); s.store_certs(); s.forget = true; return }
+        .Some(.Key(i)) if i < s.certs.len() => { s.certs[i].key = path.clone(); s.store_certs(); return }
         .Some(.Body) if r.shape() is .File => { r.body = "< $path"; s.put(r) }
         _ => return
     }
@@ -428,6 +597,8 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
     let listed = s.menu
     // Doing anything else closes the menu.
     if !(msg is .Autosave || msg is .Start) { s.menu = .None }
+    // These show something where the settings are.
+    if msg is .New || msg is .NewIn(_) || msg is .Open(_) || msg is .Again(_) || msg is .Send || msg is .Run(_) || msg is .Import { s.settings = false }
     match move msg {
         .Start => cmds.focus(url_id())
         .Updates(on) => {
@@ -439,6 +610,52 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
             transfuse.keep_sent(s.folder, on, 0)
         }
         .GetNew => s.get_new = true
+        .CheckNow => s.check = .Asking
+        .Settings => s.settings = !s.settings
+        .Theme(i) => {
+            s.theme = transfuse.theme_at(i)
+            if !transfuse.keep_theme(s.folder, s.theme) { s.trouble = "Could not save to ${s.folder}" }
+        }
+        .History => { s.on_past = !s.on_past; s.find = "" }
+        .KeepHistory(on) => {
+            transfuse.clear_past(s.folder, on)
+            s.past = []
+            s.keep_past = on
+            s.now_past = .None
+        }
+        .KeepCookies(on) => {
+            if !transfuse.clear_cookies(s.folder, on) { s.trouble = "Could not save to ${s.folder}"; return }
+            s.cookies = if on { .Some(0) } else { .None }
+            if s.sending { s.wipe = .Some(on) }
+        }
+        .Proxy(t) => {
+            s.proxy = move t
+            if !transfuse.keep_proxy(s.folder, s.proxy) { s.trouble = "Could not save to ${s.folder}" }
+        }
+        .Cert { i, cert } => {
+            if cert is .Some(c) { if i < s.certs.len() { s.certs[i] = c.clone() } else { s.certs.push(c.clone()) } } else {
+                let _ = try s.certs.remove(i)
+                s.forget = true
+                // An open dialog could be for one that has moved.
+                if s.wants is .Some(.Cert(_)) || s.wants is .Some(.Key(_)) { s.wants = .None }
+            }
+            s.store_certs()
+        }
+        .ShowFolder => s.show_folder = true
+        .Again(i) => {
+            if i >= s.past.len() { return }
+            let p = s.past[i].clone()
+            if !s.leave() { return }
+            for k in 0..s.saved.len() {
+                if s.saved[k].name == p.name && s.saved[k].request.to_file() == p.request().to_file() { s.open_saved(k); return }
+            }
+            // The saved one is different now or gone, so this is a new one. Its name says which folder's values it uses.
+            s.show(p.request())
+            s.open = .None
+            s.name = p.name.clone()
+            s.show_vars()
+            if p.cut { s.trouble = "The body was too long for the history" }
+        }
         .New => { if s.leave() { s.fresh("", mut cmds) } }
         .NewIn(dir) => { if s.leave() { s.fresh("$dir/", mut cmds) } }
         .Fold(dir) => {
@@ -453,13 +670,7 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
             let name = s.saved[i].name.clone()
             if !s.leave() { return }
             for k in 0..s.saved.len() {
-                if s.saved[k].name != name { continue }
-                let r = s.saved[k].request.clone()
-                s.name = name
-                s.open = .Some(k)
-                s.show(r)
-                s.show_vars()
-                break
+                if s.saved[k].name == name { s.open_saved(k); break }
             }
         }
         .Delete => {
@@ -511,12 +722,17 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
                 if to == r.shape() { return }
                 if r.shape() is .Text { s.kept = r.body.clone(); s.kept_type = transfuse.type_in(r.headers) }
                 let out = r.reshaped(to)
-                if to is .Text {
+                if to is .Graph { s.method = 1 }
+                if to is .Text && out.body.is_empty() {
                     out.body = s.kept.clone()
                     if transfuse.type_in(out.headers).is_empty() && !s.kept_type.is_empty() { out.headers = transfuse.with_type(out.headers, s.kept_type) }
                 }
                 s.put(out)
                 s.edited(mut cmds)
+            }
+            .Op => {
+                let names = s.options(.Op).0
+                if i < names.len() { s.keep_graph(names[i]); s.edited(mut cmds) }
             }
             .Grant => s.sign(.OAuth, transfuse.with_value(transfuse.sign_in_of(s.headers.text).1, "grant", transfuse.grant_name(i)), mut cmds)
             .Scope => {
@@ -548,9 +764,11 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
             let (kind, pairs) = transfuse.sign_in_of(s.headers.text)
             s.sign(kind, transfuse.with_value(pairs, name, value), mut cmds)
         }
-        .SignOut => transfuse.sign_out(s.folder, transfuse.filled(s.folder, s.name, s.env, s.request()).0)
+        .SignOut => transfuse.sign_out(s.folder, s.filled(s.name, s.request()).0)
         .Row { live, i, row } => { if s.table() is .Some(t) { s.put(s.request().with_row(t, live, i, row)); s.edited(mut cmds) } }
         .Flip { live, i } => { if s.table() is .Some(t) { s.put(s.request().flipped(t, live, i)); s.edited(mut cmds) } }
+        .Rule { i, rule } => { s.headers = transfuse.Code.of(transfuse.with_rule(s.headers.text, i, rule), "headers", true); s.edited(mut cmds) }
+        .Check { i, text } => { s.headers = transfuse.Code.of(transfuse.with_check(s.headers.text, i, text), "headers", true); s.edited(mut cmds) }
         .PickFile(want) => s.choosing = .Some(want)
         .Run(dir) => {
             let _ = s.store()
@@ -560,15 +778,18 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
             s.run = Run { dir, steps }
         }
         .StartRun => {
+            // A file that can't be used doesn't mean a run without one.
+            if !s.run.trouble.is_empty() { return }
             let _ = s.store()
             s.stop()
-            for i in 0..s.run.steps.len() { s.run.steps[i] = Step { name: s.run.steps[i].name.clone(), method: s.run.steps[i].method.clone() } }
-            s.run.at = 0
+            s.run = s.run.again()
+            s.run.log.follow = true
             s.run.on = !s.run.steps.is_empty()
         }
         .CloseRun => { s.stop(); s.run = Run {} }
+        .DropData => { s.run = s.run.again(); s.run.rows = []; s.run.file = "" }
         .CopyCurl => {
-            let full = transfuse.filled(s.folder, s.name, s.env, s.request()).0
+            let full = s.filled(s.name, s.request()).0
             // A token that has run out still shows what the command looks like.
             s.copied = .Some(transfuse.signed(s.folder, full, 0).0.to_curl())
         }
@@ -582,7 +803,7 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
             if s.talk.line is .Open {
                 if r.body.is_empty() { s.ask = .Body; return }
                 let _ = s.store()
-                let full = transfuse.filled(s.folder, if s.open is .Some(i) { s.saved[i].name } else { s.name }, s.env, r).0
+                let full = s.filled(if s.open is .Some(i) { s.saved[i].name } else { s.name }, r).0
                 s.talk.say.push(full.body.clone())
                 return
             }
@@ -592,7 +813,11 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
             if s.open is .None { s.dirty = true }
             let _ = s.store()
             s.sent_revision = s.revision
-            let (full, missing) = transfuse.filled(s.folder, if s.open is .Some(i) { s.saved[i].name } else { s.name }, s.env, r)
+            let name = if s.open is .Some(i) { s.saved[i].name.clone() } else { s.name.clone() }
+            s.now_past = .Some(transfuse.Sent.of(name, r))
+            s.rules = transfuse.rules_in(r.headers)
+            let (full, missing) = s.filled(name, r)
+            s.asked = Asked { typed: r.headers.clone(), full: full.headers.clone() }
             if missing is .Some(name) {
                 let where_ = if s.env.is_empty() { ". Choose an environment at the top right, or add it" } else { " in the ${s.env} environment. Add it" }
                 s.stop()
@@ -606,17 +831,34 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
             s.outbox = .Some(move full)
         }
         // Escape is easy to press, so it leaves an open WebSocket alone.
-        .Cancel => if listed is .None && !(s.talk.line is .Open) { s.stop() }
+        .Cancel => if s.settings { s.settings = false } else if listed is .None && !(s.talk.line is .Open) {
+            // What came of a stream stays.
+            if s.sending && s.live is .Some(_) { s.cut = true } else { s.stop() }
+        }
         .HangUp => if s.talk.line is .Open { s.talk.line = .Closing }
         .CopyReply => s.copied = .Some(s.code(s.answer).text.clone())
+        .SaveReply => s.choosing = .Some(.Reply(s.replies))
         .Save => { s.dirty = true; let _ = s.store() }
         .Autosave => {
             s.saving = false
             let _ = if s.open is .Some(_) { s.store() } else { s.store_vars() }
         }
         .Import => s.choosing = .Some(.Import)
+        .PasteCurl => s.curling = true
         .Quit => { let _ = s.store(); cmds.quit() }
     }
+}
+
+/// Whether nothing was saved, typed or sent yet, so the app says how to start.
+pub fn App.is_new(s: App) -> bool {
+    s.saved.is_empty() && s.url.trim().is_empty() && s.headers.text.trim().is_empty() && s.body.text.is_empty() && s.result is .None && !s.sending && !s.imported && s.run.dir.is_empty()
+}
+
+/// Makes a request from the command on the clipboard, for the button of the first screen.
+pub fn App.paste_curl(mut s: App, clip: str) needs { std.sys.Fs } {
+    s.curling = false
+    s.no_curl = transfuse.from_curl(clip) is .None
+    if !s.no_curl { s.curled = .Some(clip.clone()); s.take_curl(clip) }
 }
 
 /// Makes a new request from a pasted command. `clip` is what is on the clipboard, which still has its line ends.
@@ -640,6 +882,25 @@ pub fn App.take_curl(mut s: App, clip: str) needs { std.sys.Fs } {
     s.reply = transfuse.Code.of(report, "", false)
 }
 
+priv fn App.open_saved(mut s: App, k: u64) needs { std.sys.Fs } {
+    let r = s.saved[k].request.clone()
+    s.name = s.saved[k].name.clone()
+    s.open = .Some(k)
+    s.show(r)
+    s.show_vars()
+}
+
+/// The request with its values filled in, and the first name that has none.
+priv fn App.filled(s: App, name: str, r: transfuse.Request) -> (transfuse.Request, Option<str>) needs { std.sys.Fs } {
+    transfuse.filled_with(s.folder, name, s.env, if s.carry.env == s.env { s.carry.vals.clone() } else { Map.new<str, str>() }, r)
+}
+
+/// Puts the request that was sent in the history.
+fn App.remember(mut s: App, status: i64, micros: i64) needs { std.sys.Fs, std.sys.Clock } {
+    let .Some(p) = std.mem.replace(mut s.now_past, .None) else { return }
+    if s.keep_past { transfuse.add_past(s.folder, mut s.past, transfuse.Sent { at: transfuse.local_s(), status, micros, ..p }) }
+}
+
 /// Starts a new request, whose name begins with the folder it goes into.
 priv fn App.fresh(mut s: App, name: str, mut cmds: ui.Cmds<Msg>) needs { std.sys.Fs } {
     s.show(transfuse.Request {})
@@ -652,21 +913,34 @@ priv fn App.fresh(mut s: App, name: str, mut cmds: ui.Cmds<Msg>) needs { std.sys
 fn App.arrived(mut s: App, r: transfuse.Reply) {
     s.sending = false
     s.browsing = false
+    s.carry.under(s.env)
+    let rowed = s.run.on && !s.run.rows.is_empty()
+    let Asked { typed, full } = std.mem.replace(mut s.asked, Asked {})
+    if rowed { s.run.carry.take(s.rules, r); s.run.carry.judge(typed, full, r) } else { s.carry.take(s.rules, r); s.carry.judge(typed, full, r) }
+    s.rules = []
     if s.run.on {
         let i = s.run.at
         s.run.steps[i].status = r.status
         s.run.steps[i].micros = r.micros
-        s.run.steps[i].error = r.error.clone()
+        s.run.steps[i].error = if r.status == 0 { r.error.clone() } else { std.text.join(if rowed { s.run.carry.miss } else { s.carry.miss }, " ") }
+        s.run.steps[i].well = if rowed { s.run.carry.well(r.status) } else { s.carry.well(r.status) }
+        if !s.run.steps[i].well { s.run.bad += 1 }
+        s.run.sent += 1
         s.run.at += 1
         s.run.on = s.run.at < s.run.steps.len()
+        if rowed && !s.run.on { s.run.end_row() }
         return
     }
     s.imported = false
+    s.raw = .None
+    s.replies += 1
     s.result = .Some(Result { revision: s.sent_revision, status: r.status, micros: r.micros, bytes: r.body.len(), error: r.error.clone() })
+    s.reply_head = transfuse.Code.of(r.head.replace("\r\n", "\n").trim(), "headers", false)
+    // Its events are on show already.
+    if std.mem.replace(mut s.live, .None) is .Some(_) { return }
     let shown = r.readable()
     s.reply = if shown is .Some((text, lang)) { transfuse.Code.of(text, lang, false) }
-        else { transfuse.Code.of("This reply isn't text.", "", false) }
-    s.reply_head = transfuse.Code.of(r.head.replace("\r\n", "\n").trim(), "headers", false)
+        else { transfuse.Code.of("This reply isn't text. Click Save to keep it as a file.", "", false) }
 }
 
 priv fn App.act(mut s: App, which: Which, act: transfuse.Act, pane: transfuse.Pane, mut cmds: ui.Cmds<Msg>) {
@@ -680,12 +954,17 @@ priv fn App.act(mut s: App, which: Which, act: transfuse.Act, pane: transfuse.Pa
     }
     let changed = match which {
         .Headers => change(mut s.headers, act, pane)
-        .Body | .Auth | .Query => change(mut s.body, act, pane)
+        .Body | .Auth | .Query | .Checks => change(mut s.body, act, pane)
         .Vars => change(mut s.vars, act, pane)
         .Reply => change(mut s.reply, act, pane)
         .ReplyHead => change(mut s.reply_head, act, pane)
+        .Rows => change(mut s.run.log, act, pane)
+        .Graph => change(mut s.query, act, pane)
+        .GraphVars => change(mut s.query_vars, act, pane)
     }
     if !changed { return }
+    if which is .Graph || which is .GraphVars { s.keep_graph(s.graph().op) }
+    if which is .Headers || which is .Body { s.show_graph() }
     if which is .Vars { s.revision += 1; s.vars_dirty = true; s.save_soon(mut cmds) } else { s.edited(mut cmds) }
 }
 
@@ -695,7 +974,7 @@ priv fn change(mut c: transfuse.Code, act: transfuse.Act, pane: transfuse.Pane) 
     c.revision != before
 }
 
-/// How much text the messages of a WebSocket can take up in the window, and one of them.
+/// How much text the messages of a WebSocket or a stream can take up in the window, and one of them.
 priv const LOG_MAX: u64 = 4_000_000
 priv const SHOWN_MAX: u64 = 100_000
 
@@ -770,7 +1049,19 @@ fn converse(mut s: App, mut socket: Option<transfuse.Socket>) -> bool needs { st
 /// How long to wait before looking for more from a WebSocket. A quiet one can stay open all day.
 fn talk_wait(s: App) -> u64 needs { std.sys.Clock } { if transfuse.now_ms() < s.talk.last_ms + 1000 { LOOK_MS } else { 30 } }
 
-/// Imports what Postman or Bruno saved.
+/// Keeps the bytes of the reply on show for Save. They can be 256 MB, so not if the text on show is the same.
+fn App.keep_raw(mut s: App, move body: Vec<u8>) {
+    if body != std.bytes.of_str(s.reply.text) { s.raw = .Some(move body) }
+}
+
+/// Saves the reply that had the number `n` when the user asked for it.
+pub fn App.save_reply(mut s: App, n: u64, path: str) needs { std.sys.Fs } {
+    if n != s.replies { s.trouble = "Not saved, because another reply came. Click Save again."; return }
+    let done: Option<()> = if s.raw is .Some(body) { try std.sys.Fs.write(path, body) } else { try std.sys.Fs.write(path, std.bytes.of_str(s.reply.text)) }
+    s.trouble = if done is .None { "Could not save the reply there" } else { "" }
+}
+
+/// Imports what Postman or Bruno saved, or an OpenAPI file.
 pub fn App.import_file(mut s: App, path: str) needs { std.sys.Fs } {
     let bytes: Option<Vec<u8>> = try std.sys.Fs.read(path)
     let text = transfuse.read_text(path)
@@ -783,13 +1074,15 @@ pub fn App.import_file(mut s: App, path: str) needs { std.sys.Fs } {
     let taken: Vec<str> = []
     let files: Option<Vec<std.sys.DirEntry>> = try std.sys.Fs.list(s.folder)
     for e in files ?? [] { taken.push(e.name.clone()) }
-    if transfuse.read_backup(bytes ?? []) is .Some(b) {
+    if transfuse.read_openapi(text ?? "") is .Some(d) {
+        s.take(transfuse.import_openapi(d, taken), taken.len())
+    } else if transfuse.read_backup(bytes ?? []) is .Some(b) {
         s.take(transfuse.import_backup(b, taken), taken.len())
     } else if transfuse.read_bruno(path, text ?? "") is .Some(b) {
         s.take(transfuse.import_bruno(b, taken), taken.len())
     } else {
         s.imported = true
-        s.reply = transfuse.Code.of("This isn't a Postman or Bruno collection.\n\nPostman: open the menu beside a collection, choose Export\nand pick the JSON file it saves. For all of them at once, pick\nthe zip from Export Data in Postman's account settings.\n\nBruno: open the collection's folder and pick opencollection.yml\nor bruno.json.", "", false)
+        s.reply = transfuse.Code.of("This isn't a Postman or Bruno collection or an OpenAPI file.\n\nPostman: open the menu beside a collection, choose Export\nand pick the JSON file it saves. For all of them at once, pick\nthe zip from Export Data in Postman's account settings.\n\nBruno: open the collection's folder and pick opencollection.yml\nor bruno.json.\n\nOpenAPI or Swagger: pick the .yaml or .json file. If you did, the\napp couldn't read it. Check it for mistakes.", "", false)
     }
 }
 
@@ -841,7 +1134,7 @@ fn choose(mut s: App, mut picker: Option<transfuse.Picker>) -> bool needs { std.
         .Some(p) => {
             if p.pump() {
                 if transfuse.Picker.finish(move p) is .Some(path) {
-                    if s.wants == .Some(.Import) { s.import_file(path) } else { s.picked(path) }
+                    if s.wants == .Some(.Import) { s.import_file(path) } else if s.wants is .Some(.Reply(n)) { s.save_reply(n, path) } else { s.picked(path) }
                     return true
                 }
                 return false
@@ -852,7 +1145,8 @@ fn choose(mut s: App, mut picker: Option<transfuse.Picker>) -> bool needs { std.
         .None => {
             let .Some(want) = asked else { return false }
             s.wants = asked
-            match try transfuse.Picker.open(want != .Import) {
+            let sent = if s.held is .Some(r) { r.url.clone() } else { "" }
+            match if want is .Reply(_) { try transfuse.Picker.save(transfuse.reply_name(sent, transfuse.Reply { head: s.reply_head.text.clone() }.header("content-type"))) } else { try transfuse.Picker.open(want != .Import) } {
                 .Ok(p) => {
                     if std.mem.replace(mut picker, .Some(move p)) is .Some(old) { transfuse.Picker.drop(move old) }
                     false
@@ -869,11 +1163,17 @@ fn choose(mut s: App, mut picker: Option<transfuse.Picker>) -> bool needs { std.
 /// Gets the next request of a run ready to go. One that can't be sent only counts as failed.
 fn App.step(mut s: App) needs { std.sys.Fs } {
     if s.sending || !s.run.on { return }
+    let rowed = !s.run.rows.is_empty()
+    if rowed && (s.run.at == 0 || s.run.carry.env != s.env) { s.carry.under(s.env); s.run.carry = s.carry.with_row(s.run.rows[s.run.row]) }
     let name = s.run.steps[s.run.at].name.clone()
     let found: Option<transfuse.Request> = .None
     for item in s.saved { if item.name == name { found = .Some(item.request.clone()) } }
     let .Some(r) = found else { s.arrived(transfuse.Reply { error: "It was renamed or deleted" }); return }
-    let (full, missing) = transfuse.filled(s.folder, name, s.env, r)
+    // Many rows would push everything else out of the history.
+    s.now_past = if rowed { .None } else { .Some(transfuse.Sent.of(name, r)) }
+    s.rules = transfuse.rules_in(r.headers)
+    let (full, missing) = if rowed { transfuse.filled_with(s.folder, name, s.env, s.run.carry.vals, r) } else { s.filled(name, r) }
+    s.asked = Asked { typed: r.headers.clone(), full: full.headers.clone() }
     if missing is .Some(what) { s.arrived(transfuse.Reply { error: "{{$what}} has no value" }); return }
     if full.lost_file() is .Some(why) { s.arrived(transfuse.Reply { error: why }); return }
     if full.address().is_empty() { s.arrived(transfuse.Reply { error: "It has no address" }); return }
@@ -890,12 +1190,42 @@ priv fn keep(mut wire: Option<transfuse.Wire>, move w: transfuse.Wire) needs { s
     if std.mem.replace(mut wire, .Some(move w)) is .Some(old) { transfuse.Wire.drop(move old) }
 }
 
+/// Shows what came of a stream, without waiting for its end. Says whether there is something new to show.
+fn App.follow(mut s: App, w: transfuse.Wire, over: bool) -> bool needs { std.sys.Clock } {
+    if s.live is .None {
+        // Something else shows once it is complete.
+        let .Some((head, at)) = w.head() else { return false }
+        let r = transfuse.Reply { head }
+        if !r.is_stream() { return false }
+        s.clear_reply()
+        s.answer = .Reply
+        s.reply = transfuse.Code { lang: "events", editable: false, follow: true }
+        s.reply_head = transfuse.Code.of(r.head.replace("\r\n", "\n").trim(), "headers", false)
+        s.live = .Some(transfuse.Events { at, last_ms: transfuse.now_ms() })
+        let _ = s.hear(w, over)
+        return true
+    }
+    s.hear(w, over)
+}
+
+priv fn App.hear(mut s: App, w: transfuse.Wire, over: bool) -> bool needs { std.sys.Clock } {
+    let .Some(e) = std.mem.replace(mut s.live, .None) else { return false }
+    let news: Vec<str> = []
+    e.read(w.out, over, mut news)
+    if !news.is_empty() { e.last_ms = transfuse.now_ms() }
+    for text in news { s.log("< $text") }
+    s.live = .Some(move e)
+    !news.is_empty()
+}
+
 /// Sends what is waiting and takes in what came back. Says whether there is something new to show.
-fn exchange(mut s: App, mut wire: Option<transfuse.Wire>, mut sign: Option<transfuse.SignIn>) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Random, std.sys.Clock } {
+fn exchange(mut s: App, mut wire: Option<transfuse.Wire>, mut sign: Option<transfuse.SignIn>) -> bool needs { transfuse.Keys, std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Random, std.sys.Clock } {
+    if wire is .None && s.forget { transfuse.Keys.clear(); s.forget = false }
+    if wire is .None && s.wipe is .Some(on) { let _ = transfuse.clear_cookies(s.folder, on); s.wipe = .None }
     // Only what a run did since the last look is new.
-    let before = s.run.at
+    let before = s.run.sent
     s.step()
-    if s.run.at != before { return true }
+    if s.run.sent != before { return true }
     let next = std.mem.replace(mut s.outbox, .None)
     let now = std.mem.replace(mut wire, .None)
     if std.mem.replace(mut sign, .None) is .Some(i) {
@@ -917,20 +1247,35 @@ fn exchange(mut s: App, mut wire: Option<transfuse.Wire>, mut sign: Option<trans
     }
     if s.sending && next is .None {
         let .Some(w) = move now else { return false }
-        if w.pump() {
-            let got = transfuse.Wire.finish(move w)
+        let over = w.pump()
+        let new = !s.run.on && s.follow(w, over)
+        if over || s.cut {
+            let some: Option<transfuse.Reply> = if s.live is .Some(_) { w.so_far(transfuse.now_ms() - s.sent_ms) } else { .None }
+            let got = transfuse.Reply {}
+            if s.cut { transfuse.Wire.drop(move w); s.log("  Stopped") } else { got = transfuse.Wire.finish(move w) }
+            // A stream that breaks off keeps what came.
+            if got.status == 0 && some is .Some(r) { if !s.cut { s.log("  ${got.error}") }; got = r.clone() }
+            s.cut = false
             if got.status == 401 && s.held is .Some(r) { transfuse.expire_token(s.folder, r) }
+            s.remember(got.status, got.micros)
+            if s.wipe is .None { s.cookies = transfuse.cookies_in(s.folder) }
+            let in_run = s.run.on
             s.arrived(got)
+            if !in_run { s.keep_raw(move got.body) }
             return true
         }
         // One request that never ends would hold up the others.
         if s.run.on && transfuse.now_ms() > s.sent_ms + RUN_WAIT_MS {
+            let some = w.so_far(RUN_WAIT_MS)
             transfuse.Wire.drop(move w)
+            // A stream can go on for ever, so what came is the reply.
+            if some is .Some(r) { s.remember(r.status, r.micros); s.arrived(r); return true }
+            s.remember(0, 0)
             s.arrived(transfuse.Reply { error: "There was no complete reply within a minute" })
             return true
         }
         keep(mut wire, move w)
-        return false
+        return new
     }
     if move now is .Some(old) { transfuse.Wire.drop(move old) }
     let .Some(r) = next else { return false }
@@ -941,7 +1286,7 @@ fn exchange(mut s: App, mut wire: Option<transfuse.Wire>, mut sign: Option<trans
     }
     if transfuse.is_socket(r.url) {
         s.sending = false
-        if s.run.on { s.sending = true; s.arrived(transfuse.Reply { error: "A WebSocket can't be part of a run" }) } else { transfuse.count_sent(s.folder); s.talk.dial = .Some(r) }
+        if s.run.on { s.sending = true; s.arrived(transfuse.Reply { error: "A WebSocket can't be part of a run" }) } else { transfuse.count_sent(s.folder); s.remember(0, 0); s.talk.dial = .Some(r) }
         return true
     }
     // Curl reads settings of up to 10 MB.
@@ -949,7 +1294,9 @@ fn exchange(mut s: App, mut wire: Option<transfuse.Wire>, mut sign: Option<trans
         s.arrived(transfuse.Reply { error: "The body is too large. It can be up to 9 MB." })
         return true
     }
-    match try transfuse.Wire.start(r) {
+    let way = match transfuse.route_config(s.folder, r) { .Ok(text) => text, .Err(why) => { s.arrived(transfuse.Reply { error: why }); return true } }
+    let way = match transfuse.with_key(way) { .Ok(text) => text, .Err(why) => { s.arrived(transfuse.Reply { error: why }); return true } }
+    match try transfuse.Wire.start_with(r, "$way${transfuse.cookie_config(s.folder, r)}") {
         .Ok(w) => { transfuse.count_sent(s.folder); keep(mut wire, move w); s.sent_ms = transfuse.now_ms(); false }
         .Err(_) => { s.arrived(transfuse.Reply { error: "Could not start curl" }); true }
     }
@@ -958,11 +1305,28 @@ fn exchange(mut s: App, mut wire: Option<transfuse.Wire>, mut sign: Option<trans
 /// How long to wait before trying again. The day of the last check says whether there is anything to do.
 priv const LOOK_AGAIN_MS: u64 = 3_600_000
 
+priv fn ask_version(s: App, url: str) -> Option<transfuse.Wire> needs { std.sys.Fs, std.sys.Process } {
+    let .Ok(way) = transfuse.proxy_config(s.folder) else { return .None }
+    let sent: Option<transfuse.Wire> = try transfuse.Wire.start_with(transfuse.Request { url: url.clone() }, way)
+    move sent
+}
+
 /// Looks for a new version, at most once a day. Says whether there is one to show.
 fn look(mut s: App, mut asked: Option<transfuse.Wire>) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
     if s.get_new { s.get_new = false; let _ = transfuse.open_page(transfuse.RELEASES) }
     let today = transfuse.now_s() / 86_400
     if std.mem.replace(mut asked, .None) is .Some(w) {
+        if s.by_hand {
+            if !w.pump() { keep(mut asked, move w); return false }
+            let got = transfuse.Wire.finish(move w)
+            let text = std.text.from_utf8_lossy(got.body)
+            s.by_hand = false
+            // Something else can answer, such as the sign-in page of a hotel.
+            if got.status != 200 || !transfuse.is_version(text) { s.check = .Failed; return true }
+            s.newer = transfuse.newer(text) ?? ""
+            s.check = if s.newer.is_empty() { .Newest } else { .None }
+            return true
+        }
         if s.looked == "off" { transfuse.Wire.drop(move w); return false }
         if !w.pump() { keep(mut asked, move w); return false }
         let got = transfuse.Wire.finish(move w)
@@ -973,6 +1337,12 @@ fn look(mut s: App, mut asked: Option<transfuse.Wire>) -> bool needs { std.sys.F
         s.newer = transfuse.newer(std.text.from_utf8_lossy(got.body)) ?? ""
         return !s.newer.is_empty()
     }
+    if s.check is .Asking {
+        // This says nothing about the app, so it isn't counted. It also works with the daily check off.
+        let sent = ask_version(s, s.update_url)
+        if move sent is .Some(w) { s.by_hand = true; keep(mut asked, move w) } else { s.check = .Failed }
+        return s.check is .Failed
+    }
     let now = transfuse.now_ms()
     if s.looked.is_empty() || now < s.look_ms { return false }
     s.look_ms = now + LOOK_AGAIN_MS
@@ -980,28 +1350,59 @@ fn look(mut s: App, mut asked: Option<transfuse.Wire>) -> bool needs { std.sys.F
         // The number only goes along once the user has seen that it does.
         s.told = if s.explain { 0 } else { transfuse.sent_count(s.folder) ?? 0 }
         let count = if s.told > 0 { "&requests=${s.told}" } else { "" }
-        let sent: Option<transfuse.Wire> = try transfuse.Wire.start(transfuse.Request { url: "${s.update_url}$query$count" })
+        let sent = ask_version(s, "${s.update_url}$query$count")
         if move sent is .Some(w) { keep(mut asked, move w) }
     }
     false
 }
 
+priv fn window_spec(s: App) -> ui.app.WindowSpec {
+    ui.app.WindowSpec {
+        kind: .Standard {
+            initial_size: ui.app.Size { w: 1180.0, h: 740.0 }
+            min: .Some(ui.app.Size { w: 820.0, h: 460.0 })
+        }
+        theme: s.paint().kit
+        capacity: 256
+    }
+}
+
+/// Learns whether the system is light. Linux has to be asked with a program, so that happens when the
+/// window opens and each time it comes to the front. Says whether that changed.
+fn see_system(mut s: App, front: bool, mut was_front: bool, mut asked: Option<transfuse.Picker>) -> bool needs { std.sys.Process, MacWindow } {
+    let before = s.light
+    if std.os.target() is .Linux {
+        if std.mem.replace(mut asked, .None) is .Some(a) {
+            if a.pump() { if transfuse.Picker.finish(move a) is .Some(text) { s.light = transfuse.says_light(text) } }
+            else if std.mem.replace(mut asked, .Some(move a)) is .Some(old) { transfuse.Picker.drop(move old) }
+        } else if front && !was_front {
+            let new: Option<transfuse.Picker> = try transfuse.Picker.ask_theme()
+            if std.mem.replace(mut asked, move new) is .Some(old) { transfuse.Picker.drop(move old) }
+        }
+        was_front = front
+    } else { s.light = MacWindow.light() }
+    s.light != before
+}
+
 pub fn main() -> u8 {
-    provide { std.sys.Host, ui.WindowHost } {
+    provide { std.sys.Host, ui.WindowHost, MacWindow, transfuse.Keys } {
         if std.sys.Env.arg(0) == .Some("mcp") {
             let ended: Option<()> = try transfuse.serve(folder())
             return if ended is .Some(_) { 0 } else { 1 }
         }
+        let words = std.os.args()
+        if !words.is_empty() {
+            let word = words[0].clone()
+            if word == "run" || word == "--help" || word == "-h" || !word.starts_with("-") {
+                MacWindow.console()
+                if word == "run" { let _ = try words.remove(0); return transfuse.run_command(words, folder()) }
+                if word.starts_with("-") { transfuse.say(transfuse.USAGE.trim()); return 0 }
+                return transfuse.wrong("There is no command $word.")
+            }
+        }
         let s = App.start(folder())
         let r = ui.app.Runner.open<ui.app.Main, Msg>()
         defer r.close()
-        let spec = ui.app.WindowSpec {
-            kind: .Standard {
-                initial_size: ui.app.Size { w: 1180.0, h: 740.0 }
-                min: .Some(ui.app.Size { w: 820.0, h: 460.0 })
-            }
-            capacity: 256
-        }
         let wire: Option<transfuse.Wire> = .None
         defer if move wire is .Some(w) { transfuse.Wire.drop(move w) }
         let sign: Option<transfuse.SignIn> = .None
@@ -1012,15 +1413,20 @@ pub fn main() -> u8 {
         defer if move asked is .Some(w) { transfuse.Wire.drop(move w) }
         let picker: Option<transfuse.Picker> = .None
         defer if move picker is .Some(p) { transfuse.Picker.drop(move p) }
+        let theme: Option<transfuse.Picker> = .None
+        defer if move theme is .Some(p) { transfuse.Picker.drop(move p) }
+        let front = false
+        let _ = see_system(mut s, true, mut front, mut theme)
         let first = true
         let running = true
         while running {
             let host = r.window_handle(ui.app.MAIN)
-            r.set_idle_wait_ms(if wire is .Some(_) || s.run.on { LOOK_MS } else if socket is .Some(_) { talk_wait(s) } else if sign is .Some(_) { 20 } else if picker is .Some(_) || asked is .Some(_) { 50 } else { ui.app.DEFAULT_IDLE_WAIT_MS })
+            s.today = transfuse.local_s() / 86_400
+            r.set_idle_wait_ms(if s.live is .Some(e) && transfuse.now_ms() > e.last_ms + 1000 { 30 } else if wire is .Some(_) || s.run.on { LOOK_MS } else if socket is .Some(_) { talk_wait(s) } else if sign is .Some(_) { 20 } else if picker is .Some(_) || asked is .Some(_) || theme is .Some(_) { 50 } else { ui.app.DEFAULT_IDLE_WAIT_MS })
             running = r.next(
                 mut s,
-                { _s, mut sh =>
-                    sh.window_with(ui.app.MAIN, "Transfuse", spec)
+                { s, mut sh =>
+                    sh.window_with(ui.app.MAIN, "Transfuse", window_spec(s))
                     sh.on_quit(.Quit)
                     sh.at("start", 0, .Start)
                 },
@@ -1031,6 +1437,7 @@ pub fn main() -> u8 {
                         let _ = ui.engine.host_clipboard_write(host, text)
                         s.copied = .None
                     }
+                    if s.curling { s.paste_curl(ui.engine.host_clipboard_read(host) ?? "") }
                     if s.curled is .Some(_) { s.take_curl(ui.engine.host_clipboard_read(host) ?? "") }
                     if s.pasting is .Some(_) { s.paste(ui.engine.host_clipboard_read(host) ?? "", mut cmds) }
                 },
@@ -1041,7 +1448,14 @@ pub fn main() -> u8 {
                 let _ = r.with_window(ui.app.MAIN, { mut w => found = w.font(ui.FACE_USER, "Noto Sans Mono CJK SC", 0) })
                 if found { s.code_face = ui.FACE_USER; r.invalidate(ui.app.MAIN) }
             }
+            if first { MacWindow.start() }
             first = false
+            if MacWindow.settings() { s.settings = !s.settings; s.menu = .None; r.invalidate(ui.app.MAIN) }
+            let (x, y, w): (f32, f32, f32) = (0.0, 0.0, 0.0)
+            if MacWindow.doubled(mut x, mut y, mut w) && on_bar(s, x, y, w) { MacWindow.zoom() }
+            let info = r.window(ui.app.MAIN) ?? ui.WindowInfo {}
+            if see_system(mut s, info.focused, mut front, mut theme) { r.invalidate(ui.app.MAIN) }
+            if s.show_folder { s.show_folder = false; let _ = transfuse.open_page(s.folder) }
             if choose(mut s, mut picker) { r.invalidate(ui.app.MAIN) }
             if exchange(mut s, mut wire, mut sign) { r.invalidate(ui.app.MAIN) }
             if converse(mut s, mut socket) { r.invalidate(ui.app.MAIN) }

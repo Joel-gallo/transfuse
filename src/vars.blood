@@ -85,25 +85,33 @@ priv fn values_for(folder: str, name: str, env: str) -> Map<str, str> needs { st
 }
 
 /// The request with its values filled in, and the first name in its address or headers that has none.
-pub fn filled(folder: str, name: str, env: str, r: Request) -> (Request, Option<str>) needs { std.sys.Fs } {
+pub fn filled(folder: str, name: str, env: str, r: Request) -> (Request, Option<str>) needs { std.sys.Fs } { filled_with(folder, name, env, Map.new<str, str>(), r) }
+
+/// The same, with the values from replies and from a data file. These win over the ones in files.
+pub fn filled_with(folder: str, name: str, env: str, more: Map<str, str>, r: Request) -> (Request, Option<str>) needs { std.sys.Fs } {
     let vars = values_for(folder, name, env)
+    for key in more.keys() { if more.lookup(key) is .Some(value) { vars.insert(key.clone(), value) } }
     let form = false
-    let out = Request { method: r.method.clone(), url: fill(r.url, vars, false) }
-    let sent = out.url.clone()
+    let out = Request { method: r.method.clone(), url: one_line(fill(r.url, vars, false)) }
+    let sent = r.url.clone()
     for line in r.headers.lines() {
         // A header that is off can name what it likes.
         let live = !line.trim().starts_with("#")
-        let full = if live { fill_line(line, vars) } else { line.clone() }
-        if live { sent.push("\n"); sent.push(full) }
+        let full = if live { one_line(fill_line(line, vars)) } else if check_on(line) is .Some(_) { one_line(fill(line, vars, false)) } else { line.clone() }
+        if live { sent.push("\n"); sent.push(line) }
         if !out.headers.is_empty() { out.headers.push("\n") }
         out.headers.push(full)
         let colon = full.find(":") ?? 0
         if live && same_name(full[0..colon].trim(), "content-type") && full.contains("x-www-form-urlencoded") { form = true }
     }
     pack(mut out, r, vars, form)
-    let left = left_in(sent)
-    (out, if left.is_empty() { .None } else { .Some(left[0].clone()) })
+    // What a server or a data file gave can have brackets that aren't names, so this looks before they are filled in.
+    for left in left_in(fill_own(sent, vars, false)) { if !vars.contains(left) { return (out, .Some(left.clone())) } }
+    (out, .None)
 }
+
+/// A line break in a value would start another header.
+priv fn one_line(text: str) -> str { text.replace("\r", " ").replace("\n", " ") }
 
 /// Whether a text uses a value that is likely to be a password or a token, also by way of another value.
 priv fn uses_secret(text: str, vars: Map<str, str>, deep: u64) -> bool {
@@ -117,31 +125,42 @@ priv fn uses_secret(text: str, vars: Map<str, str>, deep: u64) -> bool {
 priv const FILL_MAX: u64 = 4_000_000
 
 /// Puts the values of `{{names}}` in. A value can have names of its own. In a form, values are escaped.
-priv fn fill(text: str, vars: Map<str, str>, form: bool) -> str {
+priv fn fill(text: str, vars: Map<str, str>, form: bool) -> str { put_in(fill_own(text, vars, form), vars, form, true).0 }
+
+/// Puts in only the values that the user wrote, which can have names of their own.
+priv fn fill_own(text: str, vars: Map<str, str>, form: bool) -> str {
     let s = text.clone()
     for _ in 0..5u64 {
-        let out = ""
-        let at: u64 = 0
-        let changed = false
-        while (try s.find_from("{{", at)) is .Ok(open) {
-            // A file can have values that multiply without end.
-            if out.len() > FILL_MAX { return out }
-            let close = s.find_from("}}", open) ?? s.len()
-            if close == s.len() { break }
-            out.push(s[at..open])
-            if vars.lookup(s[open + 2..close].trim().clone()) is .Some(value) {
-                out.push(if form { escaped(value) } else { value })
-                changed = true
-            } else {
-                out.push(s[open..close + 2])
-            }
-            at = close + 2
-        }
-        out.push(s[at..s.len()])
+        let (out, changed) = put_in(s, vars, form, false)
         s = out
         if !changed { break }
     }
     s
+}
+
+/// Goes through a text once, for the values that are filled in last or for the others.
+priv fn put_in(s: str, vars: Map<str, str>, form: bool, late: bool) -> (str, bool) {
+    let out = ""
+    let at: u64 = 0
+    let changed = false
+    while (try s.find_from("{{", at)) is .Ok(open) {
+        // A file can have values that multiply without end.
+        if out.len() > FILL_MAX { return (out, false) }
+        let close = s.find_from("}}", open) ?? s.len()
+        if close == s.len() { break }
+        out.push(s[at..open])
+        if vars.lookup(s[open + 2..close].trim().clone()) is .Some(value) && is_late(value) == late {
+            // The mark is one byte.
+            if late { value = value[1..value.len()].clone() }
+            out.push(if form { escaped(value) } else { value })
+            changed = true
+        } else {
+            out.push(s[open..close + 2])
+        }
+        at = close + 2
+    }
+    out.push(s[at..s.len()])
+    (out, changed)
 }
 
 /// The `{{names}}` that are still in a text, each once.

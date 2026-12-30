@@ -3,8 +3,10 @@ namespace transfuse
 
 priv const AT: str = "http://127.0.0.1:8765"
 
-priv fn send(r: Request) -> Reply needs { std.sys.Process } fails { std.sys.IoError } {
-    let w = Wire.start(r)?
+priv fn send(r: Request) -> Reply needs { std.sys.Process } fails { std.sys.IoError } { send_with(r, "")? }
+
+fn send_with(r: Request, more: str) -> Reply needs { std.sys.Process } fails { std.sys.IoError } {
+    let w = Wire.start_with(r, more)?
     while !w.pump() {}
     Wire.finish(move w)
 }
@@ -49,7 +51,7 @@ priv fn sign_config_for(grant: str, more: str) -> Request {
 priv fn browse(page: str) -> Wire needs { std.sys.Process } fails { std.sys.IoError } { Wire.start(Request { url: page.clone() })? }
 
 test "real sign-ins" {
-    provide { std.sys.SystemEnv, std.sys.SystemProcess, std.sys.MemFs, std.sys.Clock.Live, std.sys.Net.Live, std.sys.Random.Live } {
+    provide { Keys, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.MemFs, std.sys.Clock.Live, std.sys.Net.Live, std.sys.Random.Live } {
         if std.sys.Env.var("TRANSFUSE_LIVE") is .None { return }
         assert send(Request { url: "$AT/digest", headers: "Authorization: Digest ann:p w" })?.status == 200
         let post = send(Request { method: "POST", url: "$AT/digest", headers: "Authorization: Digest ann:p w", body: "hello" })?
@@ -125,6 +127,17 @@ test "real files and forms" {
     }
 }
 
+test "a real GraphQL request" {
+    provide { std.sys.Host } {
+        if std.sys.Env.var("TRANSFUSE_LIVE") is .None { return }
+        let r = Request { method: "POST", url: "$AT/graphql" }.with_graph(Graph { query: "query A { a(b: \"é\\n\") }\nquery B { b }", vars: "{\"id\": 1}", op: "B" })
+        let got = std.json.decode_value_bytes(send(filled("/nowhere", "r", "", r).0)?.body, 9)?
+        let sent = std.json.decode_value_bytes(std.bytes.of_str(text_of(got, "body")), 9)?
+        assert text_of(got, "method") == "POST" && text_of(member(got, "headers"), "Content-Type") == "application/json"
+        assert text_of(sent, "query") == "query A { a(b: \"é\\n\") }\nquery B { b }" && text_of(sent, "operationName") == "B" && member(sent, "variables").encode() == "{\"id\":1}"
+    }
+}
+
 /// What a shell gets back for a command that was copied.
 test "a copied curl command works in a shell" {
     provide { std.sys.Host } {
@@ -140,5 +153,36 @@ test "a copied curl command works in a shell" {
             let sent = std.json.decode_value_bytes(send(r)?.body, 9)?
             assert text_of(sent, "body") == body && text_of(member(sent, "headers"), "Content-Type") == text_of(member(got, "headers"), "Content-Type")
         }
+    }
+}
+
+test "a real stream shows its events as they come" {
+    provide { std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Live } {
+        if std.sys.Env.var("TRANSFUSE_LIVE") is .None { return }
+        let kinds: Vec<(str, Vec<str>)> = [("/events", ["{\"n\": 1}", "é\ntwo", "done [DONE]"]), ("/events/broken", ["{\"n\": 1}", "é\ntwo"]), ("/events/forever", ["{\"n\": 1}", "é\ntwo"])]
+        for (path, want) in kinds {
+            let w = Wire.start(Request { url: "$AT$path" })?
+            let e = Events {}
+            let out: Vec<str> = []
+            let began = now_ms()
+            let first: u64 = 0
+            let over = false
+            while !over && out.len() < (if path == "/events/forever" { 2 } else { 9 }) && now_ms() < began + 5000 {
+                over = w.pump()
+                let .Some((_, at)) = w.head() else { continue }
+                if e.at == 0 { e.at = at }
+                e.read(w.out, over, mut out)
+                if first == 0 && !out.is_empty() { first = now_ms() }
+            }
+            // The first one shows before the others are there.
+            assert out == want && now_ms() >= first + 100
+            let .Some(r) = w.so_far(5) else { assert false; return }
+            assert r.status == 200 && r.is_stream() && std.text.from_utf8_lossy(r.body).starts_with(": hello\n\nid: 1\n")
+            Wire.drop(move w)
+        }
+        let w = Wire.start(Request { url: "$AT/users" })?
+        while !w.pump() {}
+        assert w.so_far(5) is .None
+        Wire.drop(move w)
     }
 }

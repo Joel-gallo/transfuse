@@ -1,0 +1,28 @@
+/// Dark, light or like the system. The choice is one word in a file beside the saved requests.
+namespace transfuse
+
+@derive(Copy, Eq)
+pub enum Theme { System, Light, Dark }
+
+pub const THEMES: [str; 3] = ["System", "Light", "Dark"]
+priv const THEME: str = ".theme"
+
+pub fn theme_at(i: u64) -> Theme { match i { 1 => .Light, 2 => .Dark, _ => .System } }
+
+pub fn Theme.at(t: Theme) -> u64 { match t { .System => 0, .Light => 1, .Dark => 2 } }
+
+pub fn theme_in(folder: str) -> Theme needs { std.sys.Fs } {
+    let text = (read_text(std.path.join(folder, THEME)) ?? "").trim().clone()
+    for i in 0..THEMES.len() { if THEMES[i] == text { return theme_at(i) } }
+    .System
+}
+
+/// Says whether that worked.
+pub fn keep_theme(folder: str, t: Theme) -> bool needs { std.sys.Fs } {
+    let done: Option<()> = try replace_file(std.path.join(folder, THEME), "${THEMES[t.at()]}\n")
+    done is .Some(_)
+}
+
+/// Reads what a Linux desktop says, such as `(<<uint32 2>>,)`. 1 is dark and 2 is light. 0 is no
+/// preference, which GNOME gives for its light style.
+pub fn says_light(text: str) -> bool { text.contains("uint32 2") || text.contains("uint32 0") }

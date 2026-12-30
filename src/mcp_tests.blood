@@ -2,7 +2,12 @@ namespace transfuse
 
 priv fn tool(name: str, args: str) -> str { "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"$name\",\"arguments\":$args}}" }
 
-priv fn said(line: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Random } {
+priv fn reply_to(line: str, folder: str) -> Option<str> needs { Keys, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Random } {
+    let carry = Carry {}
+    respond(line, folder, mut carry)
+}
+
+priv fn said(line: str) -> str needs { Keys, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Random } {
     let read: Option<std.json.Value> = try std.json.decode_value_bytes(std.bytes.of_str(reply_to(line, "/box") ?? "{}"), 20)
     let list = list_of(member(read ?? .Null, "result"), "content")
     if list.is_empty() { "" } else { text_of(list[0], "text") }
@@ -15,7 +20,7 @@ test "secrets in headers and addresses are hidden" {
 }
 
 test "an AI tool can look at requests and save new ones" {
-    provide { std.sys.MemFs, std.sys.SystemProcess, std.sys.Clock.Live, std.sys.Net.Live, std.sys.Random.Live } {
+    provide { Keys, std.sys.MemFs, std.sys.SystemProcess, std.sys.Clock.Live, std.sys.Net.Live, std.sys.Random.Live } {
         assert std.json.decode_value_bytes(std.bytes.of_str(TOOLS), 20)?.at_view(4) is .Some(_)
         let hello = reply_to("{\"jsonrpc\":\"2.0\",\"id\":\"a\",\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\"}}", "/box") ?? ""
         assert hello.starts_with("{\"jsonrpc\":\"2.0\",\"id\":\"a\",\"result\":{\"protocolVersion\":\"2025-06-18\"")
