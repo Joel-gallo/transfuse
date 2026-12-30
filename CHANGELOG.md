@@ -2,13 +2,13 @@
 
 ## 2026-12-30
 
-Transfuse 0.9.2 fixes problems on Windows, 0.10.0 looks for updates, 0.11.0 adds WebSockets, 0.12.0 adds a history and settings, 0.13.0 adds GraphQL, event streams, checks, cookies and a command line, and 0.14.0 adds a first screen and client certificates on Windows.
+Transfuse 0.9.2 fixes problems on Windows, 0.10.0 looks for updates, 0.11.0 adds WebSockets, 0.12.0 adds a history and settings, 0.13.0 adds GraphQL, event streams, checks, cookies and a command line, 0.14.0 adds a first screen and client certificates on Windows, and 0.15.0 adds backups, zoom and installers.
 
 ### Added
 
-- **Next version:** Installers for Windows and Linux. The Windows one needs no administrator, adds Transfuse to the Start menu, and can be removed in Settings. For Linux there is a `.deb` for Ubuntu and Debian, which also installs what the app needs, and an `.AppImage`, one file that you open. Before, there were only a `.zip` and a `.tar.gz` to unpack. Those stay.
-- **Next version:** Backups. In Settings, save all requests, variables, history and settings as one `.zip` file, and restore it later or on another computer. The app says what will be replaced and first keeps a backup of what you have. Before, you had to copy the `~/Transfuse` folder yourself.
-- **Next version:** Zoom, from 80% to 140%, with Command and `+`, `-` or `0` (Ctrl on Windows and Linux) or in Settings. The text of requests and replies also has a size of its own. Before, everything had one size.
+- **0.15.0:** Installers for Windows and Linux. The Windows one needs no administrator, adds Transfuse to the Start menu, and can be removed in Settings. For Linux there is a `.deb` for Ubuntu and Debian, which also installs what the app needs, and an `.AppImage`, one file that you open. Before, there were only a `.zip` and a `.tar.gz` to unpack. Those stay.
+- **0.15.0:** Backups. In Settings, save all requests, variables, history and settings as one `.zip` file, and restore it later or on another computer. The app says what will be replaced and first keeps a backup of what you have. Before, you had to copy the `~/Transfuse` folder yourself.
+- **0.15.0:** Zoom, from 80% to 140%, with Command and `+`, `-` or `0` (Ctrl on Windows and Linux) or in Settings. The text of requests and replies also has a size of its own. Before, everything had one size.
 - **0.14.0:** A first screen for new users. It says how to send a request, and has buttons to import a collection and to paste a curl command. It goes away when you type an address, and stays away once a request is saved.
 - **0.14.0:** Client certificates work on Windows too, from a `.p12` or `.pfx` file. While it is in Settings, Windows keeps a copy in a certificate store of its own, called Transfuse, because `curl` can only use the key from there.
 - **0.13.0:** Checks. In the new Checks tab, write what a reply has to be like, such as `status is 200` or `data.id exists`. The app says above the reply which ones failed. In a run of a folder and with `transfuse run`, a failed check makes the request fail. A request that should give an error can say so with `status is 404`, and then counts as good.
@@ -33,15 +33,15 @@ Transfuse 0.9.2 fixes problems on Windows, 0.10.0 looks for updates, 0.11.0 adds
 
 ### Changed
 
-- **Next version:** When you change a request after its reply came, the app says "Request changed. Send again to refresh." above the reply. Before, the old reply looked as if it belonged to the changed request. Thanks to vjymisal0.
+- **0.15.0:** When you change a request after its reply came, the app says "Request changed. Send again to refresh." above the reply. Before, the old reply looked as if it belonged to the changed request. Thanks to vjymisal0.
 - **0.13.0:** Settings scrolls when the window is too small for it.
 - **0.13.0:** The red in the dark look is softer, on the Send button, in errors and in selected text. Before, it was harsh to look at for long.
 - **0.13.0:** Imports are saved much faster. On our Mac, a thousand requests took about 10 seconds, and now take about 0.1.
 
 ### Fixed
 
-- **Next version:** A query row that you switch off and on again goes back to its place. Before, it went to the end, so in an address such as `?tag=one&tag=two` the order changed, and an API that reads only the first `tag` got another value. While a row is off, the request's file has a line that starts with `# query order:`, which isn't sent. Thanks to vjymisal0.
-- **Next version:** A pasted `curl --json` command gets the header `Accept: application/json`, as `curl` itself sends it, unless the command sets its own. Before, it was left out, so some APIs answered in another format. Thanks to vjymisal0.
+- **0.15.0:** A query row that you switch off and on again goes back to its place. Before, it went to the end, so in an address such as `?tag=one&tag=two` the order changed, and an API that reads only the first `tag` got another value. While a row is off, the request's file has a line that starts with `# query order:`, which isn't sent. Thanks to vjymisal0.
+- **0.15.0:** A pasted `curl --json` command gets the header `Accept: application/json`, as `curl` itself sends it, unless the command sets its own. Before, it was left out, so some APIs answered in another format. Thanks to vjymisal0.
 - **0.13.0:** An imported collection or a pasted curl command can't name a file of your computer to send. Before, a body written as `< /path`, or a file row in a form that was written as text, was taken over with its path. The path is now left out and listed, and you choose the file yourself.
 - **0.12.0:** On a Mac, a double-click on an empty part of the top of the window fills the screen, and another one puts it back. Before, nothing happened. If you chose another action for this in System Settings, it does that.
 - **0.9.2:** On Windows, files saved as UTF-8 by Windows PowerShell or an older editor are read correctly. They start with a hidden mark, which broke them: a request lost its method, the first variable of an environment had no value, the chosen environment was forgotten, and Postman and Bruno files couldn't be imported.

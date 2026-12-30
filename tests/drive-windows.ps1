@@ -172,10 +172,26 @@ if (!(Test-Path "$box\Old\Old ping.http")) { Fail 'importing .bru files' }
 Import postman-backup.zip backup Billing\Pay.http
 if (!(Test-Path "$box\Billing\Pay.http") -or !(Select-String -Quiet -SimpleMatch 'GET {{host}}/users' "$box\Shop 2\Users\List.http")) { Fail 'importing a Postman backup' }
 
-Keys '^,'; Shot settings-top; Wheel 700 400 -3600; Click 945 708; Start-Sleep 3; Shot settings   # Check now, in the last row of the settings
+Keys '^,'; Shot settings-top; Wheel 700 400 -3600; Click 936 639; Start-Sleep 3; Shot settings   # Check now, in the last row of the settings
 Wheel 700 400 3600; Click 872 111; Shot light; Click 945 111; Shot dark; Keys '{ESC}'   # The light look, and then the dark one
 Click 600 66; Keys '{END}'; Keys '?changed=1'
 Keys '%{F4}'
 if (!(WaitFor { $p.HasExited })) { Fail 'closing' }
 if (!(Get-ChildItem $box -Recurse -Filter *.http | Select-String -Quiet 'changed=1')) { Fail 'saving on close' }
+
+# Opens the app again, saves a backup, loses a request and gets it back.
+$p = Start-Process $App -PassThru
+[void](WaitFor { $p.Refresh(); $p.MainWindowHandle -ne 0 }); Start-Sleep 2; Front
+Keys '^,'; Start-Sleep -Milliseconds 300; Wheel 700 400 -3600
+Click 929 570; Pick "$HOME\kept.zip" keep
+if (!(WaitFor { Test-Path "$HOME\kept.zip" })) { Fail 'saving a backup' }
+Start-Sleep -Milliseconds 500; Shot kept
+Remove-Item "$box\Billing\Pay.http"
+Click 849 570; Pick "$HOME\kept.zip" restore
+Start-Sleep -Milliseconds 500; Shot restore-ask; Click 936 582
+if (!(WaitFor { Test-Path "$box\Billing\Pay.http" })) { Fail 'restoring a backup' }
+if (!(Get-ChildItem $box -Filter *.zip)) { Fail 'keeping what was there before restoring' }
+Start-Sleep -Milliseconds 500; Shot restored
+Keys '%{F4}'
+if (!(WaitFor { $p.HasExited })) { Fail 'closing after restoring' }
 'RESULT everything worked'

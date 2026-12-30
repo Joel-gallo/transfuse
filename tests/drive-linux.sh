@@ -153,4 +153,23 @@ xdotool key --clearmodifiers alt+F4
 closed() { ! kill -0 $pid; }
 wait_for closed || fail 'closing'
 grep -rq 'changed=1' "$box" || fail 'saving on close'
+
+# Opens the app again, saves a backup, loses a request and gets it back.
+"$app" & pid=$!
+wait_for xdotool search --onlyvisible --name '^Transfuse$'
+win=$(xdotool search --onlyvisible --name '^Transfuse$' | head -1)
+xdotool windowactivate --sync "$win"; sleep .5
+settings_end() { key ctrl+comma; sleep .3; xdotool mousemove --window "$win" 700 400 click --repeat 30 5; sleep .4; }
+settings_end
+click 934 631; dialog "$HOME/kept.zip" keep 'Save a backup'
+wait_for test -s "$HOME/kept.zip" || fail 'saving a backup'
+sleep .4; shot kept
+rm "$box/Billing/Pay.http"
+click 848 631; dialog "$HOME/kept.zip" restore 'Choose a file'
+sleep .5; shot restore-ask; click 950 641
+wait_for test -f "$box/Billing/Pay.http" || fail 'restoring a backup'
+ls "$box"/*.zip || fail 'keeping what was there before restoring'
+sleep .4; shot restored
+xdotool key --clearmodifiers alt+F4
+wait_for closed || fail 'closing after restoring'
 echo "RESULT everything worked"
