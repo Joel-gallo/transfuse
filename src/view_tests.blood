@@ -33,6 +33,11 @@ priv fn Rig.click(mut r: Rig, x: f32, y: f32) needs { std.sys.Fs } {
     r.does(.Up { x, y })
 }
 
+/// Opens a tab of the request. Where it is depends on the system.
+priv fn Rig.tab(mut r: Rig, key: str) needs { std.sys.Fs } {
+    r.does(.Activate { id: ui.key("root").child("main").child("panes").child("ask").child("bar").child(key) })
+}
+
 priv fn Rig.type_text(mut r: Rig, text: str) needs { std.sys.Fs } { r.does(.Commit { text: text.clone() }) }
 
 test "the mouse and the keyboard work every part of the window" {
@@ -75,7 +80,7 @@ test "the mouse and the keyboard work every part of the window" {
         r.does(.Key { key: .Enter })
         r.type_text("Accept: a/b")
         assert r.s.headers.text == "X-Token: abc\nAccept: a/b"
-        r.click(400.0, 116.0)
+        r.tab("body")
         assert r.s.ask is .Body
         r.click(400.0, 400.0)
         r.type_text("[1]")
@@ -154,7 +159,7 @@ test "an import brings its environments, and one of them is used" {
         assert r.s.name == "Shop/People/Get"
 
         // Edit the environment, its name and then the folder's values.
-        r.click(518.0, 116.0)
+        r.tab("vars")
         assert r.s.ask is .Vars && r.s.on_env()
         r.click(400.0, 400.0)
         r.does(.Key { key: .End, mods: ui.Mods { cmd: true } })
@@ -210,7 +215,7 @@ test "the Auth tab writes the sign-in into the headers" {
     provide { std.sys.MemFs } {
         let r = rig()
         r.s.headers = transfuse.Code.of("A: b", "headers", true)
-        r.click(455.0, 116.0)
+        r.tab("auth")
         assert r.s.ask is .Auth
         r.click(400.0, 156.0)
         assert r.s.menu == .Some(.Auth)
@@ -247,7 +252,7 @@ test "the Query and Body tables change the address and the body" {
     provide { std.sys.MemFs } {
         let r = rig()
         r.s.url = "a.test?a=1"
-        r.click(262.0, 116.0)
+        r.tab("query")
         assert r.s.ask is .Query
         // The empty row adds one, and typing goes on in it.
         r.click(320.0, 190.0)
@@ -267,7 +272,7 @@ test "the Query and Body tables change the address and the body" {
         // The text comes back when the body stops being a form.
         r.s.body = transfuse.Code.of("{\"a\": 1}", "json", true)
         r.s.headers = transfuse.Code.of("Content-Type: text/x", "headers", true)
-        r.click(400.0, 116.0)
+        r.tab("body")
         assert r.s.ask is .Body
         r.click(400.0, 156.0)
         assert r.s.menu == .Some(.Shape)
@@ -495,7 +500,7 @@ test "what to save from a reply is typed in the Variables tab" {
     provide { std.sys.MemFs } {
         let r = rig()
         r.s.url = "a.test"
-        r.click(518.0, 116.0)
+        r.tab("vars")
         assert r.s.ask is .Vars
         // The rules are at the bottom, and the empty one adds another.
         r.click(320.0, 720.0)
@@ -601,7 +606,7 @@ test "a GraphQL query and its variables have a pane each" {
     provide { std.sys.MemFs } {
         let r = rig()
         r.s.url = "a.test/graphql"
-        r.click(400.0, 116.0)
+        r.tab("body")
         r.click(400.0, 156.0)
         r.does(.Activate { id: pick_id(.Shape).child("menu").index(4).child("item") })
         assert r.s.request().shape() == .Graph && r.s.request().method == "POST"
@@ -657,7 +662,7 @@ test "checks are typed in their tab, and show how the reply was" {
         r.s.url = "a.test"
         r.w.invalidate()
         r.frame()
-        r.click(588.0, 116.0)
+        r.tab("checks")
         assert r.s.ask is .Checks
         r.click(400.0, 190.0)
         r.type_text("status is 200")

@@ -379,15 +379,15 @@ If a service needs more settings, add them to the line in Headers, such as `audi
 
 ## Size and memory
 
-Postman 12.42.3 and Transfuse, on the same machine for each system. The sizes are from Transfuse 0.12.0 and the memory is from 0.1.0, on 29 and 30 December 2026.
+Postman 12.42.3 and Transfuse, on the same machine for each system. The sizes are from Transfuse 0.13.0 and the memory is from 0.1.0, on 29 and 30 December 2026.
 
 | | Transfuse | Postman |
 |---|---|---|
-| **Mac**, installed | 1.8 MB | 479 MB |
+| **Mac**, installed | 1.9 MB | 479 MB |
 | **Mac**, memory when idle | 59 MB | about 400 MB |
-| **Windows**, installed | 2.1 MB | 583 MB |
+| **Windows**, installed | 2.3 MB | 583 MB |
 | **Windows**, memory when idle | 82 MB | 361 MB |
-| **Linux**, installed | 9.5 MB | 580 MB |
+| **Linux**, installed | 9.7 MB | 580 MB |
 | **Linux**, memory when idle | 162 MB | 556 MB |
 
 - Postman was on its first screen, before any request. It also does far more than Transfuse, and that is part of the difference.
