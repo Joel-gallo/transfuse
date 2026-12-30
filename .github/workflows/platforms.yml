@@ -8,6 +8,10 @@ on:
         type: choice
         options: [all, linux, windows, mac-intel]
         default: all
+      postman:
+        description: Measure Postman too
+        type: boolean
+        default: false
 permissions:
   contents: read
 env:
@@ -16,37 +20,59 @@ env:
 jobs:
   linux:
     if: inputs.only == 'all' || inputs.only == 'linux'
+    # The tests and the app run beside each other, each on a machine of its own.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [test, app]
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
       - name: Install what the build needs
         run: |
+          cd "$RUNNER_TEMP"
+          (curl -fsSL --parallel -O "$BLOOD/blood-0.0.25-linux-x86_64.tar.gz" \
+            -O https://github.com/gfx-rs/wgpu-native/releases/download/v29.0.1.1/wgpu-linux-x86_64-release.zip) & downloads=$!
+          # Only Ubuntu's own packages, without the manual pages and the safe but slow writes.
+          sudo find /etc/apt/sources.list.d -type f ! -name 'ubuntu*' -delete
+          echo 'set man-db/auto-update false' | sudo debconf-communicate >/dev/null; sudo rm -f /var/lib/man-db/auto-update
+          echo force-unsafe-io | sudo tee /etc/dpkg/dpkg.cfg.d/fast
+          export NEEDRESTART_SUSPEND=1
           # GitHub's package mirror sometimes hangs.
           printf 'Acquire::Retries "5";\nAcquire::http::Timeout "15";\nAcquire::https::Timeout "15";\n' | sudo tee /etc/apt/apt.conf.d/99retry
           for i in 1 2 3; do sudo timeout 60 apt-get update -q && break; done
-          sudo timeout 240 apt-get install -yq clang-19 lld-19 patchelf libwayland-dev wayland-protocols libxcb1-dev 'libxcb-*-dev' \
-            libxkbcommon-dev libxkbcommon-x11-dev libfreetype-dev libharfbuzz-dev libfontconfig-dev libdbus-1-dev \
-            mesa-vulkan-drivers xvfb xauth openbox xdotool xclip zenity imagemagick fonts-dejavu-core fonts-noto-cjk
-          cd "$RUNNER_TEMP"
-          curl -fsSLO "$BLOOD/blood-0.0.25-linux-x86_64.tar.gz"
+          sudo -E timeout 240 apt-get install -yq --no-install-recommends --no-upgrade clang-19 lld-19 patchelf libwayland-dev wayland-protocols libxcb1-dev 'libxcb-*-dev' \
+            libxkbcommon-dev libxkbcommon-x11-dev libfreetype-dev libharfbuzz-dev libfontconfig-dev libdbus-1-dev
+          # What using the app needs can arrive while the app is being built.
+          if [ ${{ matrix.part }} = app ]; then
+            nohup sh -c 'sudo -E timeout 240 apt-get install -yq --no-install-recommends --no-upgrade \
+              mesa-vulkan-drivers xvfb xauth openbox xdotool xclip zenity imagemagick fonts-dejavu-core fonts-noto-cjk; echo $? > tools.done' > tools.log 2>&1 &
+          fi
+          wait $downloads
           echo "0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84  blood-0.0.25-linux-x86_64.tar.gz" | sha256sum -c
           mkdir blood && tar xzf blood-0.0.25-linux-x86_64.tar.gz -C blood
           find blood -maxdepth 3 -name 'blood*'
-          curl -fsSLO https://github.com/gfx-rs/wgpu-native/releases/download/v29.0.1.1/wgpu-linux-x86_64-release.zip
           echo "95a4d90c071005a98d03eab348beaa6b07e16eb00d1dcdb9f8348f75eb97ec5a  wgpu-linux-x86_64-release.zip" | sha256sum -c
           sudo unzip -q wgpu-linux-x86_64-release.zip -d /usr/local
           sudo ldconfig
           dirname "$(find "$PWD/blood" -name blood -type f | head -1)" >> "$GITHUB_PATH"
           echo "BLOOD_CC=/usr/bin/clang-19" >> "$GITHUB_ENV"
           echo "BLOOD_CPU=x86-64" >> "$GITHUB_ENV"
+          echo "BLOOD_PKG_CACHE=$RUNNER_TEMP/pkgs" >> "$GITHUB_ENV"
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/pkgs
+          key: pkgs-${{ runner.os }}-0.0.25-${{ hashFiles('package.lock') }}
       - run: blood pkg fetch
       - name: Test, with a real server
+        if: matrix.part == 'test'
         run: |
           nohup python3 tests/server.py >/dev/null 2>&1 &
           sleep 2
           TRANSFUSE_LIVE=1 blood test
       - name: Build
+        if: matrix.part == 'app'
         run: |
           mkdir -p build/transfuse
           sudo cp tools/clang.sh /usr/lib/llvm-19/bin/clang-small
@@ -60,15 +86,19 @@ jobs:
           sudo rm /usr/local/lib/libwgpu_native*
           ldd build/transfuse/transfuse
       - name: Use it
+        if: matrix.part == 'app'
         run: |
-          pgrep -f tests/server.py || (nohup python3 tests/server.py >/dev/null 2>&1 &)
+          until [ -s "$RUNNER_TEMP/tools.done" ]; do sleep .2; done
+          [ "$(cat "$RUNNER_TEMP/tools.done")" = 0 ] || { cat "$RUNNER_TEMP/tools.log"; exit 1; }
+          nohup python3 tests/server.py >/dev/null 2>&1 &
+          until curl -s localhost:8765/seen; do sleep .1; done
           python3 tests/mcp.py build/transfuse/transfuse
           xvfb-run -a -s '-screen 0 1280x800x24' bash tests/drive-linux.sh "$PWD/build/transfuse/transfuse" "$PWD/build/linux"
       - name: Measure Postman here too
-        if: always()
+        if: inputs.postman && matrix.part == 'app' && !cancelled()
         run: xvfb-run -a -s '-screen 0 1280x800x24' bash tests/postman-linux.sh "$PWD/build/linux"
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: matrix.part == 'app' && !cancelled()
         with:
           name: linux
           path: |
@@ -77,6 +107,11 @@ jobs:
 
   windows:
     if: inputs.only == 'all' || inputs.only == 'windows'
+    # The tests and the app run beside each other, each on a machine of its own.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [test, app]
     runs-on: windows-2025
     timeout-minutes: 15
     steps:
@@ -93,8 +128,14 @@ jobs:
           "$env:RUNNER_TEMP\blood\bin" >> $env:GITHUB_PATH
           "C:\Program Files\LLVM\bin" >> $env:GITHUB_PATH
           "BLOOD_CPU=x86-64" >> $env:GITHUB_ENV
+          "BLOOD_PKG_CACHE=$env:RUNNER_TEMP\pkgs" >> $env:GITHUB_ENV
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/pkgs
+          key: pkgs-${{ runner.os }}-0.0.25-${{ hashFiles('package.lock') }}
       - run: blood pkg fetch
       - name: Test, with a real server
+        if: matrix.part == 'test'
         run: |
           $s = Start-Process python tests/server.py -PassThru -WindowStyle Hidden
           Start-Sleep 3
@@ -103,6 +144,7 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           Stop-Process $s
       - name: Build
+        if: matrix.part == 'app'
         run: |
           mkdir build
           # `--lto full` asks for these two functions once it is too late to find them.
@@ -112,16 +154,18 @@ jobs:
           Compress-Archive build/Transfuse.exe build/transfuse-windows-x86_64.zip
           Get-ChildItem build
       - name: Use it
+        if: matrix.part == 'app'
         run: |
           $s = Start-Process python tests/server.py -PassThru -WindowStyle Hidden
+          while (!(curl.exe -s localhost:8765/seen)) { Start-Sleep -Milliseconds 100 }
           python tests/mcp.py build/Transfuse.exe
           if ($LASTEXITCODE) { exit 1 }
           ./tests/drive-windows.ps1 "$PWD\build\Transfuse.exe" "$PWD\build\windows"
       - name: Measure Postman here too
-        if: always()
+        if: inputs.postman && matrix.part == 'app' && !cancelled()
         run: ./tests/postman-windows.ps1 "$PWD\build\windows"
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: matrix.part == 'app' && !cancelled()
         with:
           name: windows
           path: |

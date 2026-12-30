@@ -1,0 +1,58 @@
+#!/bin/bash
+# Uses the app on the Mac you work on. It stays in the background and leaves the mouse, the keyboard and the clipboard alone.
+# It tries less than tests/drive-mac.sh, which needs a spare Mac: no pasting and no file dialogs.
+# Usage: use-mac.sh APP PICTURES
+set -eu
+app=$(cd "$1" && pwd) out=$2 here=$(cd "$(dirname "$0")" && pwd)
+home=$(mktemp -d) pid=
+box=$home/Transfuse
+if curl -s localhost:8765/seen >/dev/null; then echo 'Another test is using port 8765.'; exit 1; fi
+python3 "$here/server.py" 2>/dev/null & server=$!
+trap 'kill $server $pid 2>/dev/null || true' EXIT
+wait_for() { for _ in $(seq 100); do "$@" >/dev/null 2>&1 && return; sleep .1; done; return 1; }
+fail() { echo "FAILED: $1"; exit 1; }
+seen() { curl -s localhost:8765/seen; }
+wait_for seen || fail 'starting the test server'
+cc -fobjc-arc -dynamiclib "$here/inside.m" -o "$home/inside.dylib" -framework Cocoa
+mkdir -p "$box/Shop"
+printf 'GET http://127.0.0.1:8765/users\n' > "$box/Test.http"
+printf 'GET http://127.0.0.1:8765/users\n' > "$box/Shop/List.http"
+printf 'GET http://127.0.0.1:8765/teapot\n' > "$box/Shop/Teapot.http"
+echo off > "$box/.updates"
+cat > "$home/steps" <<STEPS
+mark $home/open
+click 75 163
+click 1124 66
+wait .4
+mark $home/sent
+click 178 134
+click 1094 159
+wait .5
+mark $home/run
+click 79 56
+click 302 66
+click 300 134
+click 700 66
+type localhost:8765/typed
+key 36 return
+wait .5
+mark $home/typed
+click 700 66
+type ?changed=1
+key 12 q cmd
+STEPS
+open -g -n --env HOME="$home" --env STEPS="$home/steps" --env DYLD_INSERT_LIBRARIES="$home/inside.dylib" "$app"
+wait_for pgrep -f "$app/Contents/MacOS/transfuse" || fail opening
+pid=$(pgrep -nf "$app/Contents/MacOS/transfuse")
+for name in open sent run typed; do
+    wait_for test -f "$home/$name" || fail "reaching $name"
+    # Only the app's own window. It needs the Screen Recording permission, and the test goes on without it.
+    screencapture -x -o -l "$(cat "$home/$name")" "$out-$name.png" || true
+    rm "$home/$name"
+done
+closed() { ! kill -0 "$pid"; }
+wait_for closed || fail closing
+echo "$(seen)"
+[ "$(seen)" = '["GET /users", "GET /users", "GET /teapot", "POST /typed"]' ] || fail 'sending, running a folder and picking a method'
+grep -rq 'changed=1' "$box" || fail 'saving on close'
+echo "RESULT everything worked"

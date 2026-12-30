@@ -1,0 +1,53 @@
+// Clicks and types inside the app, for tests/use-mac.sh. The app stays in the background.
+// $STEPS is a file with a step on each line: click X Y | type TEXT | key CODE CHARACTER [cmd] | wait SECONDS | mark FILE
+#import <Cocoa/Cocoa.h>
+
+static void on(void (^b)(void)) { dispatch_sync(dispatch_get_main_queue(), b); }
+static NSWindow *window(void) {
+    for (NSWindow *w in NSApp.windows) if (w.isVisible && w.frame.size.width > 900) return w;
+    return nil;
+}
+static double now(void) { return NSProcessInfo.processInfo.systemUptime; }
+static void key(int code, NSString *s, NSUInteger flags) {
+    on(^{
+        NSEventType t[] = {NSEventTypeKeyDown, NSEventTypeKeyUp};
+        for (int i = 0; i < 2; i++)
+            [NSApp postEvent:[NSEvent keyEventWithType:t[i] location:NSZeroPoint modifierFlags:flags timestamp:now() windowNumber:window().windowNumber
+                context:nil characters:s charactersIgnoringModifiers:s isARepeat:NO keyCode:code] atStart:NO];
+    });
+    usleep(15000);
+}
+static void click(double x, double y) {
+    on(^{
+        NSWindow *w = window();
+        NSPoint at = NSMakePoint(x, w.contentView.frame.size.height - y);
+        NSEventType t[] = {NSEventTypeMouseMoved, NSEventTypeLeftMouseDown, NSEventTypeLeftMouseUp};
+        for (int i = 0; i < 3; i++)
+            [NSApp postEvent:[NSEvent mouseEventWithType:t[i] location:at modifierFlags:0 timestamp:now() windowNumber:w.windowNumber
+                context:nil eventNumber:i clickCount:i > 0 pressure:i == 1] atStart:NO];
+    });
+    usleep(200000);
+}
+static void run(void) {
+    __block bool open = false;
+    while (!open) { usleep(100000); on(^{ open = window() != nil; }); }
+    sleep(1);
+    NSString *steps = [NSString stringWithContentsOfFile:@(getenv("STEPS")) encoding:NSUTF8StringEncoding error:nil];
+    for (NSString *line in [steps componentsSeparatedByString:@"\n"]) {
+        NSArray<NSString *> *p = [line componentsSeparatedByString:@" "];
+        if ([p[0] isEqual:@"click"]) click(p[1].doubleValue, p[2].doubleValue);
+        else if ([p[0] isEqual:@"wait"]) usleep(p[1].doubleValue * 1e6);
+        else if ([p[0] isEqual:@"key"]) { key(p[1].intValue, [p[2] isEqual:@"return"] ? @"\r" : p[2], p.count > 3 ? NSEventModifierFlagCommand : 0); usleep(150000); }
+        else if ([p[0] isEqual:@"type"]) for (NSUInteger i = 5; i < line.length; i++) key(0, [line substringWithRange:NSMakeRange(i, 1)], 0);
+        // A mark writes the window's number, then waits until the test has taken its picture and removed the file.
+        else if ([p[0] isEqual:@"mark"]) {
+            __block long number;
+            on(^{ number = window().windowNumber; });
+            [[NSString stringWithFormat:@"%ld", number] writeToFile:p[1] atomically:YES encoding:NSUTF8StringEncoding error:nil];
+            for (int i = 0; i < 50 && !access(p[1].UTF8String, F_OK); i++) usleep(100000);
+        }
+    }
+}
+__attribute__((constructor)) static void start(void) {
+    if (getenv("STEPS")) dispatch_async(dispatch_get_global_queue(0, 0), ^{ @autoreleasepool { run(); } });
+}

@@ -11,6 +11,10 @@ public static class Win {
     [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, UIntPtr e);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr w);
     [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern int GetClassName(IntPtr w, System.Text.StringBuilder s, int n);
+    // Whether the window in front is one of the system's dialogs.
+    public static bool Dialog() { var s = new System.Text.StringBuilder(99); GetClassName(GetForegroundWindow(), s, 99); return s.ToString() == "#32770"; }
 }
 '@
 [void][Win]::SetProcessDPIAware()
@@ -20,10 +24,14 @@ if ($shown -ne $version) { throw "FAILED: Windows shows version $shown, not $ver
 [Drawing.Icon]::ExtractAssociatedIcon($App).ToBitmap().Save("$Out-icon.png")
 $box = "$HOME\Transfuse"
 $p = Start-Process $App -PassThru
-Start-Sleep 6
-$p.Refresh()
+# Tries something until it is true, for up to 20 seconds.
+function WaitFor($ready) { foreach ($try in 1..200) { if (& $ready) { return $true }; Start-Sleep -Milliseconds 100 }; $false }
+[void](WaitFor { $p.Refresh(); $p.MainWindowHandle -ne 0 })
+Start-Sleep 3
 
+$clock = [Diagnostics.Stopwatch]::StartNew()
 function Shot($name) {
+    Write-Host "$([int]$clock.Elapsed.TotalSeconds) s: $name"
     $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds
     $i = New-Object Drawing.Bitmap $b.Width, $b.Height
     [Drawing.Graphics]::FromImage($i).CopyFromScreen($b.Location, [Drawing.Point]::Empty, $b.Size)
@@ -33,22 +41,46 @@ function Fail($what) { Shot failed; throw "FAILED: $what" }
 function Click($x, $y) {
     $at = New-Object Win+P; $at.X = $x; $at.Y = $y
     [void][Win]::ClientToScreen($p.MainWindowHandle, [ref]$at)
-    [void][Win]::SetCursorPos($at.X, $at.Y); Start-Sleep -Milliseconds 200
-    [Win]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 60
-    [Win]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 500
+    [void][Win]::SetCursorPos($at.X, $at.Y); Start-Sleep -Milliseconds 60
+    [Win]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 30
+    [Win]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 150
 }
-function Keys($k) { [Windows.Forms.SendKeys]::SendWait($k); Start-Sleep -Milliseconds 500 }
-function Reply { Click 800 400; Keys '^a'; Keys '^c'; Get-Clipboard -Raw }
+function Keys($k) { [Windows.Forms.SendKeys]::SendWait($k); Start-Sleep -Milliseconds 150 }
+function Reply { Click 800 400; Keys '^a'; Keys '^c'; "$(Get-Clipboard -Raw)" }
+# Whether the reply pane comes to hold all of these texts.
+function Expect { foreach ($i in 1..15) { $got = Reply; if (!($args | Where-Object { !$got.Contains($_) })) { return $true } }; $false }
+# Waits until these are the last requests the server got, and for the window to show the reply.
+function Sent($what) {
+    if (!(WaitFor { (curl.exe -s localhost:8765/seen).EndsWith("$what`"]") })) { Fail "sending $what" }
+    Start-Sleep -Milliseconds 500
+}
+function Front { [void][Win]::SetForegroundWindow($p.MainWindowHandle); Start-Sleep -Milliseconds 100 }
+# Picks a file in the dialog that a click has opened, then waits for the dialog to go.
+function Pick($file, $name) {
+    if (!(WaitFor { [Win]::Dialog() })) { Fail 'opening the file dialog' }
+    Start-Sleep 1
+    Shot "$name-dialog"
+    Keys $file; Keys '{ENTER}'
+    if (!(WaitFor { ![Win]::Dialog() })) { Fail 'closing the file dialog' }
+    Front
+}
+# Imports a file, which makes the file $made.
+function Import($file, $name, $made) {
+    Front
+    Click 190 28; Pick "$PSScriptRoot\$file" $name
+    [void](WaitFor { Test-Path "$box\$made" }); Start-Sleep -Milliseconds 500
+    Shot $name
+}
 function Memory {
     (Get-CimInstance Win32_PerfRawData_PerfProc_Process -Filter "IDProcess=$($p.Id)").WorkingSetPrivate / 1KB
 }
 
-[void][Win]::SetForegroundWindow($p.MainWindowHandle)
+Front
 "RESULT memory idle: $(Memory) KB"
-Click 600 66; Keys 'localhost:8765/users'; Keys '{ENTER}'; Start-Sleep 3
+Click 600 66; Keys 'localhost:8765/users'; Keys '{ENTER}'; Sent 'GET /users'
 Shot reply
 "RESULT memory with a reply: $(Memory) KB"
-if ((Reply) -notmatch 'Ada Lovelace') { Fail 'copying a reply' }
+if (!(Expect 'Ada Lovelace')) { Fail 'copying a reply' }
 
 Click 80 28                      # New request
 Click 600 66; Keys 'localhost:8765/x'
@@ -57,11 +89,10 @@ Click 396 116                    # Body
 $word = -join [char[]](0x65E5, 0x672C, 0x8A9E, 0x20, 0xE9)
 Set-Clipboard "{`"pasted`": `"$word`", `"n`": 1}"
 Click 400 300; Keys '^v'; Keys ' '
-Keys '^{ENTER}'; Start-Sleep 3
+Keys '^{ENTER}'; Sent '/x'
 Shot post
-$got = Reply
-if ($got -notmatch '"method": "POST"') { Fail 'picking POST' }
-if (!$got.Contains($word)) { Fail 'pasting a body' }
+if (!(Expect '"method": "POST"')) { Fail 'picking POST' }
+if (!(Expect $word)) { Fail 'pasting a body' }
 
 Click 80 28                      # A request that signs in through the browser
 Click 600 66; Keys 'localhost:8765/mine'
@@ -70,82 +101,62 @@ Set-Clipboard 'Authorization: OAuth2 grant=authorization_code token_url=http://l
 Click 400 300; Keys '^v'
 Click 456 116; Shot auth         # Auth
 Click 600 66; Keys '{ENTER}'
-foreach ($i in 1..30) { if (Test-Path "$box\.tokens") { break }; Start-Sleep 1 }
-Start-Sleep 2
+[void](WaitFor { Test-Path "$box\.tokens" })
+Sent 'GET /mine'
 Shot browser
 Get-Process msedge, chrome, firefox -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-Start-Sleep 1
-[void][Win]::SetForegroundWindow($p.MainWindowHandle)
+Start-Sleep -Milliseconds 500
+Front
 Shot signed-in
-if (!(Reply).Contains('Bearer authorization_code-1')) { Fail 'signing in through the browser' }
+if (!(Expect 'Bearer authorization_code-1')) { Fail 'signing in through the browser' }
 
 Click 80 28                      # A form with a file
 Click 600 66; Keys 'localhost:8765/upload'
 Click 300 66; Click 300 134      # POST
 Click 396 116; Click 400 156; Click 400 252   # Body, Form with files
 Set-Content -NoNewline -Encoding utf8 "$HOME\my file.txt" 'inside the file'
-Click 510 196; Start-Sleep 8
-Shot upload-dialog
-Keys "$HOME\my file.txt"; Keys '{ENTER}'; Start-Sleep 3
-[void][Win]::SetForegroundWindow($p.MainWindowHandle)
-Click 600 66; Keys '{ENTER}'; Start-Sleep 3
+Click 510 196; Pick "$HOME\my file.txt" upload
+Click 600 66; Keys '{ENTER}'; Sent 'POST /upload'
 Shot uploaded
-$got = Reply
-if (!$got.Contains('inside the file') -or !$got.Contains('my file.txt')) { Fail 'uploading a file' }
-Click 267 116; Click 300 156; Keys 'q'; Click 430 156; Keys 'a b'; Start-Sleep 3   # Query
+if (!(Expect 'inside the file' 'my file.txt')) { Fail 'uploading a file' }
+Click 267 116; Click 300 156; Keys 'q'; Click 430 156; Keys 'a b'   # Query
 Shot query
-if (!(Get-ChildItem $box -Recurse -Filter *.http | Select-String -Quiet -SimpleMatch '/upload?q=a%20b')) { Fail 'changing the query' }
+if (!(WaitFor { Get-ChildItem $box -Recurse -Filter *.http | Select-String -Quiet -SimpleMatch '/upload?q=a%20b' })) { Fail 'changing the query' }
 
 Click 80 28; Click 600 66        # A pasted curl command
 Set-Clipboard "curl 'localhost:8765/pasted' \`n  -H 'X-A: yes' \`n  -d '{`"a`":`n 1}'"
-Keys '^v'; Keys '^{ENTER}'; Start-Sleep 3
+Keys '^v'; Keys '^{ENTER}'; Sent 'POST /pasted'
 Shot curl
-$got = Reply
-if (!$got.Contains('"X-A": "yes"') -or !$got.Contains('{\"a\":\n 1}')) { Fail 'pasting a curl command' }
+if (!(Expect '"X-A": "yes"' '{\"a\":\n 1}')) { Fail 'pasting a curl command' }
 
-Click 190 28; Start-Sleep 8      # Import
-Shot dialog
-Keys "$PSScriptRoot\collection.json"; Keys '{ENTER}'; Start-Sleep 4
-Shot import
+Import collection.json import Shop\Teapot.http
 Get-ChildItem $box | ForEach-Object Name
 if (!(Test-Path "$box\Shop\Users\Add.http") -or !(Test-Path "$box\Shop\Teapot.http")) { Fail 'importing' }
 
-[void][Win]::SetForegroundWindow($p.MainWindowHandle)
-Click 178 106; Shot run-ask; Click 916 159; Start-Sleep 4   # Runs the Shop folder
+Click 178 106; Shot run-ask; Click 916 159   # Runs the Shop folder
+Sent 'GET /teapot", "POST /users", "GET /users'
 Shot run
-if (!(curl.exe -s localhost:8765/seen).Contains('"GET /teapot", "POST /users", "GET /users", "GET /seen"')) { Fail 'running a folder' }
-Click 800 220; Click 600 66; Keys '{ENTER}'; Start-Sleep 2
+Click 800 220; Click 600 66; Keys '{ENTER}'; Start-Sleep -Milliseconds 500
 
-[void][Win]::SetForegroundWindow($p.MainWindowHandle)
-Click 190 28; Start-Sleep 5
-Keys "$PSScriptRoot\bruno\opencollection.yml"; Keys '{ENTER}'; Start-Sleep 4
-Shot bruno
+Import bruno\opencollection.yml bruno Ward\Ping.http
 if (!(Test-Path "$box\Ward\Ping.http")) { Fail 'importing from Bruno' }
 if (!(Get-Content -Raw "$box\Ward\Ping.http").Contains('GET {{host}}/ping') -or !(Get-Content -Raw "$box\Local.env").Contains('token=abc')) { Fail 'keeping the environment' }
-[void][Win]::SetForegroundWindow($p.MainWindowHandle)
-Click 100 222; Click 600 66; Keys '{ENTER}'; Start-Sleep 3   # Ping, in the Ward folder
+Click 100 222; Click 600 66; Keys '{ENTER}'; Sent 'GET /ping'   # Ping, in the Ward folder
 Shot bruno-sent
-$got = Reply
-if (!$got.Contains('/ping') -or !$got.Contains('Bearer abc')) { Fail 'filling in the environment' }
+if (!(Expect '/ping' 'Bearer abc')) { Fail 'filling in the environment' }
 Click 930 26; Shot envs; Click 930 121   # The Prod environment
-if ((Get-Content "$box\.environment") -ne 'Prod') { Fail 'switching the environment' }
+if (!(WaitFor { (Get-Content "$box\.environment") -eq 'Prod' })) { Fail 'switching the environment' }
 Click 516 116; Shot variables
 Click 930 26; Click 930 91               # and Local again
 
-Click 190 28; Start-Sleep 5
-Keys "$PSScriptRoot\bru\bruno.json"; Keys '{ENTER}'; Start-Sleep 4
-Shot bru
+Import bru\bruno.json bru 'Old\Old ping.http'
 if (!(Test-Path "$box\Old\Old ping.http")) { Fail 'importing .bru files' }
 
-[void][Win]::SetForegroundWindow($p.MainWindowHandle)
-Click 190 28; Start-Sleep 5
-Keys "$PSScriptRoot\postman-backup.zip"; Keys '{ENTER}'; Start-Sleep 4
-Shot backup
+Import postman-backup.zip backup Billing\Pay.http
 if (!(Test-Path "$box\Billing\Pay.http") -or !(Select-String -Quiet -SimpleMatch 'GET {{host}}/users' "$box\Shop 2\Users\List.http")) { Fail 'importing a Postman backup' }
 
-[void][Win]::SetForegroundWindow($p.MainWindowHandle)
 Click 600 66; Keys '{END}'; Keys '?changed=1'
-Keys '%{F4}'; Start-Sleep 3
-if (!$p.HasExited) { Fail 'closing' }
+Keys '%{F4}'
+if (!(WaitFor { $p.HasExited })) { Fail 'closing' }
 if (!(Get-ChildItem $box -Recurse -Filter *.http | Select-String -Quiet 'changed=1')) { Fail 'saving on close' }
 'RESULT everything worked'

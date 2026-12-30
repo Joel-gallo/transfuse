@@ -44,7 +44,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         body = self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode()
         out = json.dumps({"method": self.command, "path": self.path, "headers": dict(self.headers), "body": body}, ensure_ascii=False).encode()
         status, extra = 200, {"Content-Type": "application/json"}
-        seen.append(self.command + " " + self.path)
+        if self.path != "/seen":
+            seen.append(self.command + " " + self.path)
         if self.path == "/seen":
             out = json.dumps(seen[-20:]).encode()
         elif self.path.startswith("/latest?version="):
