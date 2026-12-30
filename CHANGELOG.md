@@ -2,17 +2,17 @@
 
 ## 2026-12-30
 
-Transfuse 0.9.2 fixes problems on Windows, 0.10.0 looks for updates, 0.11.0 adds WebSockets, 0.12.0 adds a history and settings, 0.13.0 adds GraphQL, event streams, checks, cookies and a command line, 0.14.0 adds a first screen and client certificates on Windows, and 0.15.0 adds backups, zoom and installers.
+Transfuse 0.9.2 fixes problems on Windows, 0.10.0 looks for updates, 0.11.0 adds WebSockets, 0.12.0 adds a history and settings, 0.13.0 adds GraphQL, event streams, checks, cookies and a command line, 0.14.0 adds a first screen and client certificates on Windows, 0.15.0 adds backups, zoom and installers, and 0.16.0 adds gRPC, colours, fonts and shortcuts of your choice, and is much smaller on Linux.
 
 ### Added
 
-- **Next version:** gRPC. Type an address such as `grpc://localhost:50051`, click Find methods and choose one. The app writes a message to fill in, and shows the reply as JSON with its gRPC status. Calls with many messages work in both directions. The server has to have reflection on, because the app can't read `.proto` files yet. Before, there was no way to call a gRPC server.
-- **Next version:** A choice of six colours for the button that sends, the caret and selected text. Choose one beside Colour in Settings. Before, they were always red.
-- **Next version:** Another font for the text of requests and replies. Type the name of a fixed-width font on your computer beside Font in Settings. Before, there was only the built-in one.
-- **Next version:** Shortcuts can be changed. In Settings, click Change beside an action and press the new keys. Before, they were fixed.
-- **Next version:** An `.rpm` for Fedora, and an `.msi` for Windows. The `.msi` installs the app for everyone on a computer without asking anything, for people who manage many computers.
-- **Next version:** The `QUERY` method, which asks for something with a body. It can be sent, saved, imported, pasted and copied as curl, and AI tools can use it. Before, an import turned it into GET. Thanks to Joel-gallo.
-- **Next version:** The list, the request and the reply can be made wider or narrower. Drag the line between them. The app remembers the sizes. Before, they had fixed sizes. Thanks to Joel-gallo.
+- **0.16.0:** gRPC. Type an address such as `grpc://localhost:50051`, click Find methods and choose one. The app writes a message to fill in, and shows the reply as JSON with its gRPC status. Calls with many messages work in both directions. The server has to have reflection on, because the app can't read `.proto` files yet. Before, there was no way to call a gRPC server.
+- **0.16.0:** A choice of six colours for the button that sends, the caret and selected text. Choose one beside Colour in Settings. Before, they were always red.
+- **0.16.0:** Another font for the text of requests and replies. Type the name of a fixed-width font on your computer beside Font in Settings. Before, there was only the built-in one.
+- **0.16.0:** Shortcuts can be changed. In Settings, click Change beside an action and press the new keys. Before, they were fixed.
+- **0.16.0:** An `.rpm` for Fedora, and an `.msi` for Windows. The `.msi` installs the app for everyone on a computer without asking anything, for people who manage many computers.
+- **0.16.0:** The `QUERY` method, which asks for something with a body. It can be sent, saved, imported, pasted and copied as curl, and AI tools can use it. Before, an import turned it into GET. Thanks to Joel-gallo.
+- **0.16.0:** The list, the request and the reply can be made wider or narrower. Drag the line between them. The app remembers the sizes. Before, they had fixed sizes. Thanks to Joel-gallo.
 - **0.15.0:** Installers for Windows and Linux. The Windows one needs no administrator, adds Transfuse to the Start menu, and can be removed in Settings. For Linux there is a `.deb` for Ubuntu and Debian, which also installs what the app needs, and an `.AppImage`, one file that you open. Before, there were only a `.zip` and a `.tar.gz` to unpack. Those stay.
 - **0.15.0:** Backups. In Settings, save all requests, variables, history and settings as one `.zip` file, and restore it later or on another computer. The app says what will be replaced and first keeps a backup of what you have. Before, you had to copy the `~/Transfuse` folder yourself.
 - **0.15.0:** Zoom, from 80% to 140%, with Command and `+`, `-` or `0` (Ctrl on Windows and Linux) or in Settings. The text of requests and replies also has a size of its own. Before, everything had one size.
@@ -40,7 +40,7 @@ Transfuse 0.9.2 fixes problems on Windows, 0.10.0 looks for updates, 0.11.0 adds
 
 ### Changed
 
-- **Next version:** The app is smaller. On Linux it takes about 5 MB in place of 9.7, because its graphics library now has only the parts that the app uses. On Mac and Windows it saves 0.13 MB, which is about what gRPC takes, so those apps stay about as small as they were. Nothing was removed from the app.
+- **0.16.0:** The app is smaller. On Linux it takes about 5 MB in place of 9.7, because its graphics library now has only the parts that the app uses. On Mac and Windows it saves 0.13 MB, which is about what gRPC takes, so those apps stay about as small as they were. Nothing was removed from the app.
 - **0.15.0:** When you change a request after its reply came, the app says "Request changed. Send again to refresh." above the reply. Before, the old reply looked as if it belonged to the changed request. Thanks to vjymisal0.
 - **0.13.0:** Settings scrolls when the window is too small for it.
 - **0.13.0:** The red in the dark look is softer, on the Send button, in errors and in selected text. Before, it was harsh to look at for long.
