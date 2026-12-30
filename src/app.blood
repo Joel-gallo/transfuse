@@ -8,6 +8,10 @@ pub enum Which { Query, Headers, Body, Auth, Vars, Reply, ReplyHead, Rows, Graph
 @derive(Copy, Eq)
 pub enum Pick { Method, Env, Scope, Auth, Grant, Shape, Op }
 
+/// A line between two parts of the window: after the list, or after the request.
+@derive(Copy, Eq)
+pub enum Grip { Side, Ask }
+
 /// What a file that is being picked is for: an import, a row of the form, the whole body, the reply, or the rows of a run.
 @derive(Copy, Eq)
 pub enum Want {
@@ -78,6 +82,12 @@ pub enum Msg {
     TextSize(bool)
     /// The answer to whether the picked backup should be restored.
     Restore(bool)
+    /// Moves a line to `x`, in a window that is `w` wide.
+    Size { grip: Grip, x: f32, w: f32 }
+    /// The line was let go, so its place is kept.
+    Sized
+    /// Whether the mouse is on such a line.
+    Near(bool)
     /// Shows the history in the list, or the saved requests again.
     History
     /// Opens a request from the history, by its place in it.
@@ -271,6 +281,10 @@ pub struct App {
     back: Option<Back> = .None
     /// How the last backup went.
     backed: str = ""
+    /// How the window is divided, and whether the mouse is on one of its lines or moves one.
+    layout: transfuse.Layout = transfuse.Layout {}
+    near: bool = false
+    sizing: bool = false
     /// The requests that were sent, the newest last, and whether they are kept.
     past: Vec<transfuse.Sent> = []
     keep_past: bool = true
@@ -301,6 +315,7 @@ pub fn App.start(folder: str) -> App needs { std.sys.Fs } {
     if transfuse.past_in(folder) is .Some(list) { s.past = list.clone() } else { s.keep_past = false }
     s.theme = transfuse.theme_in(folder)
     s.sizes = transfuse.sizes_in(folder)
+    s.layout = transfuse.layout_in(folder)
     s.cookies = transfuse.cookies_in(folder)
     s.proxy = transfuse.proxy_in(folder)
     s.certs = transfuse.certs_in(folder)
@@ -618,7 +633,7 @@ priv fn App.leave(mut s: App) -> bool needs { std.sys.Fs } {
 pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys.Fs } {
     let listed = s.menu
     // Doing anything else closes the menu.
-    if !(msg is .Autosave || msg is .Start) { s.menu = .None }
+    if !(msg is .Autosave || msg is .Start || msg is .Near(_)) { s.menu = .None }
     // These show something where the settings are.
     if msg is .New || msg is .NewIn(_) || msg is .Open(_) || msg is .Again(_) || msg is .Send || msg is .Run(_) || msg is .Import { s.settings = false }
     match move msg {
@@ -649,6 +664,16 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
         .Restore(yes) => {
             if std.mem.replace(mut s.back, .None) is .Some(b) && yes { s.restore(b) }
         }
+        .Size { grip, x, w } => {
+            s.sizing = true
+            s.layout = match grip { .Side => s.layout.side_to(x, w), .Ask => s.layout.ask_to(x, w) }
+        }
+        .Sized => {
+            let moved = s.sizing
+            s.sizing = false
+            if moved && !transfuse.keep_layout(s.folder, s.layout) { s.trouble = "Could not save to ${s.folder}" }
+        }
+        .Near(on) => s.near = on
         .History => { s.on_past = !s.on_past; s.find = "" }
         .KeepHistory(on) => {
             transfuse.clear_past(s.folder, on)
@@ -1542,6 +1567,8 @@ pub fn main() -> u8 {
                 r.invalidate(ui.app.MAIN)
             }
             if first { MacWindow.start() }
+            let cursor: ui.PointerCursor = if s.near || s.sizing { .ResizeEW } else { .Default }
+            let _ = r.with_window(ui.app.MAIN, { mut w => let _ = w.set_cursor(cursor) })
             first = false
             if MacWindow.settings() { s.settings = !s.settings; s.menu = .None; r.invalidate(ui.app.MAIN) }
             let (x, y, w): (f32, f32, f32) = (0.0, 0.0, 0.0)

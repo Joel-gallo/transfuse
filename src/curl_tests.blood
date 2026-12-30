@@ -48,6 +48,8 @@ test "a copied command gives the same request back" {
     ]
     for r in all { let back = read(r.to_curl()); assert back == r }
     assert Request { url: "a.test" }.to_curl() == "curl 'https://a.test'"
+    let ask = Request { method: "QUERY", url: "https://a.test", headers: "Content-Type: application/json", body: "{}" }
+    assert ask.to_curl().starts_with("curl -X QUERY ") && read(ask.to_curl()) == ask
     let r = Request { method: "PUT", url: "a.test", headers: "Content-Type: multipart/form-data", parts: [Row { name: "a", value: "@b" }, Row { name: "f", value: "/a \"b", file: true }] }
     assert r.to_curl() == "curl -X PUT 'https://a.test' \\\n  --form-string 'a=@b' \\\n  -F 'f=@\"/a \\\"b\"'"
 }

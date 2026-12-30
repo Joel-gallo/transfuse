@@ -180,7 +180,7 @@ priv fn bru_request(text: str) -> Option<str> {
     let ask: Vec<Pair> = []
     for b in all {
         match b.name {
-            "get" | "post" | "put" | "delete" | "patch" | "options" | "head" | "connect" | "trace" => {
+            "get" | "post" | "put" | "delete" | "patch" | "options" | "head" | "query" | "connect" | "trace" => {
                 method = b.name.clone()
                 ask = pairs_of(all, b.name)
             }

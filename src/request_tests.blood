@@ -9,6 +9,8 @@ test "a request survives being saved" {
     assert old.method == "DELETE" && old.url == "https://a.test/é" && old.headers == "A: b" && old.body == "hi"
     assert Request.from_file("https://a.test").method == "GET"
     assert Request.from_file("") == Request {}
+    let ask = Request { method: "QUERY", url: "a.test/x", body: "{\"a\": 1}" }
+    assert Request.from_file(ask.to_file()) == ask
 }
 
 test "an address without a scheme gets one" {

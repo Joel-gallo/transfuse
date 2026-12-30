@@ -27,7 +27,7 @@ Transfuse is free and open source, for personal and commercial use.
 
 ## What it does
 
-1. Sends a request with a method, an address, headers and a body.
+1. Sends a request with a method, an address, headers and a body. The methods include `QUERY`, which asks for something with a body.
 2. Edits the query and forms as tables, and [uploads files](#queries-forms-and-files).
 3. Makes a request from a pasted [curl command](#curl-commands), and copies one as curl.
 4. [Runs a whole folder](#run-a-folder) of requests, also [from the command line](#run-from-the-command-line) and [once for each row of a file](#run-a-folder-with-a-data-file), and [uses a value from one reply](#use-a-value-from-a-reply) in the next request.
@@ -148,6 +148,13 @@ To restore one, click Restore, pick the file and click Restore again.
 - **Keep it private.** A backup can hold passwords and tokens that you typed into requests, variables or the proxy.
 - **Only restore a backup you made yourself.** Its requests can name files of your computer to send, and its settings can name a proxy.
 - **What isn't in it:** cookies, the tokens of OAuth 2.0, and files that your requests send. Sign in again, and copy those files yourself.
+
+## Resize the parts of the window
+
+- To make the list wider or narrower, drag the line to its right.
+- To give the request or the reply more room, drag the line between them.
+
+Each part has a smallest size. The app remembers the sizes in `~/Transfuse/.layout`. To go back to the first ones, close the app and delete that file.
 
 ## Run a folder
 

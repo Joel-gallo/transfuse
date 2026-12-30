@@ -1,0 +1,56 @@
+/// How the window is divided. The choice is two numbers in a file beside the saved requests.
+namespace transfuse
+
+priv const LAYOUT: str = ".layout"
+
+/// How wide the list is, and how much of the rest the request takes.
+@derive(Copy, Eq)
+pub struct Layout { side: f32 = 232.0, split: f32 = 0.42 }
+
+priv const SIDE_MIN: f32 = 210.0
+priv const SIDE_MAX: f32 = 480.0
+/// The six tabs of the request need this much, and the reply needs its status and buttons.
+priv const ASK_MIN: f32 = 346.0
+priv const ANSWER_MIN: f32 = 241.0
+
+/// The width of the list in a window that is `w` wide.
+pub fn Layout.side_in(l: Layout, w: f32) -> f32 {
+    let most = std.num.min(SIDE_MAX, w - ASK_MIN - ANSWER_MIN - 1.0)
+    std.num.max(std.num.min(l.side, most), SIDE_MIN)
+}
+
+/// The width of the request, in what the list leaves.
+pub fn Layout.ask_in(l: Layout, w: f32) -> f32 {
+    let main = w - l.side_in(w)
+    std.num.max(std.num.min(std.f32.round(main * l.split), main - ANSWER_MIN - 1.0), ASK_MIN)
+}
+
+/// The same with the end of the list at `x`.
+pub fn Layout.side_to(l: Layout, x: f32, w: f32) -> Layout {
+    let side = Layout { side: std.f32.round(x), ..l }.side_in(w)
+    Layout { side, ..l }
+}
+
+/// The same with the end of the request at `x`.
+pub fn Layout.ask_to(l: Layout, x: f32, w: f32) -> Layout {
+    let side = l.side_in(w)
+    let main = w - side
+    let ask = Layout { split: (x - side) / main, ..l }.ask_in(w)
+    Layout { split: ask / main, ..l }
+}
+
+pub fn layout_in(folder: str) -> Layout needs { std.sys.Fs } {
+    let words = (read_text(std.path.join(folder, LAYOUT)) ?? "").trim().split(" ")
+    if words.len() != 2 { return Layout {} }
+    let side: Option<u64> = try std.num.parse_u64(words[0])
+    let split: Option<u64> = try std.num.parse_u64(words[1])
+    let (Some(side), Some(split)) = (side, split) else { return Layout {} }
+    if side > 10_000 || split > 1000 { return Layout {} }
+    Layout { side: side.to_f32(), split: split.to_f32() / 1000.0 }
+}
+
+/// Says whether that worked.
+pub fn keep_layout(folder: str, l: Layout) -> bool needs { std.sys.Fs } {
+    let done: Option<()> = try replace_file(std.path.join(folder, LAYOUT), "${l.side.to_u64()} ${std.f32.round(l.split * 1000.0).to_u64()}\n")
+    done is .Some(_)
+}
