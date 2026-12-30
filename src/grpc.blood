@@ -1,0 +1,380 @@
+/// What a gRPC server says about its methods, and its messages as JSON and back. src/rpc.blood talks to the server.
+/// The server describes itself with protobuf's own messages: https://github.com/protocolbuffers/protobuf/blob/main/src/google/protobuf/descriptor.proto
+namespace transfuse
+
+/// A field of a message. `kind` is protobuf's number for its type, and `of` names the message or enum it holds.
+pub struct Slot { name: str = "", json: str = "", num: u64 = 0, kind: u64 = 0, many: bool = false, of: str = "", choice: Option<u64> = .None }
+/// A message. `map` is one that stands for a name and a value in a map.
+pub struct MsgType { name: str = "", slots: Vec<Slot> = [], map: bool = false }
+pub struct Names { name: str = "", all: Vec<(str, i64)> = [] }
+/// `path` is such as `/shop.Orders/List`.
+pub struct Call { path: str = "", takes: str = "", gives: str = "", sends_many: bool = false, gets_many: bool = false }
+pub struct Api {
+    shapes: Vec<MsgType> = []
+    names: Vec<Names> = []
+    calls: Vec<Call> = []
+    /// The files that were read, and those that they need.
+    files: Vec<str> = []
+    needs_: Vec<str> = []
+}
+
+priv const DOUBLE: u64 = 1
+priv const FLOAT: u64 = 2
+priv const BOOL: u64 = 8
+priv const TEXT: u64 = 9
+priv const MESSAGE: u64 = 11
+priv const BYTES: u64 = 12
+priv const ENUM: u64 = 14
+
+/// How deep messages can be inside each other.
+priv const DEEP: u64 = 60
+
+/// A field as it comes. One with a length is at `a..b`.
+@derive(Copy)
+struct Part { num: u64, wire: u64, v: u64 = 0, a: u64 = 0, b: u64 = 0 }
+
+priv fn varint(b: [u8], mut at: u64) -> Option<u64> {
+    let out: u64 = 0
+    let shift: u64 = 0
+    while at < b.len() && shift < 64 {
+        let x = b[at].to_u64()
+        at += 1
+        out |= (x & 127) << shift
+        if x < 128 { return .Some(out) }
+        shift += 7
+    }
+    .None
+}
+
+priv fn fixed(b: [u8], at: u64, n: u64) -> u64 {
+    let out: u64 = 0
+    for i in 0..n { out |= b[at + i].to_u64() << (8 * i) }
+    out
+}
+
+/// The fields of a message, or nothing if it is broken.
+fn parts(b: [u8]) -> Option<Vec<Part>> {
+    let out: Vec<Part> = []
+    let at: u64 = 0
+    while at < b.len() {
+        let key = varint(b, mut at)?
+        let p = Part { num: key >> 3, wire: key & 7 }
+        match p.wire {
+            0 => p.v = varint(b, mut at)?
+            1 | 5 => {
+                let n: u64 = if p.wire == 1 { 8 } else { 4 }
+                if n > b.len() - at { return .None }
+                p.v = fixed(b, at, n)
+                at += n
+            }
+            2 => {
+                let n = varint(b, mut at)?
+                if n > b.len() - at { return .None }
+                p.a = at
+                p.b = at + n
+                at += n
+            }
+            _ => return .None
+        }
+        out.push(p)
+    }
+    .Some(out)
+}
+
+priv fn put_varint(mut out: std.bytes.Bytes, v: u64) {
+    let left = v
+    while left >= 128 { out.push_byte((left & 127 | 128).to_u8()); left = left >> 7 }
+    out.push_byte(left.to_u8())
+}
+priv fn put_fixed(mut out: std.bytes.Bytes, v: u64, n: u64) { for i in 0..n { out.push_byte((v >> (8 * i) & 255).to_u8()) } }
+fn put_bytes(mut out: std.bytes.Bytes, num: u64, b: [u8]) { put_varint(mut out, num << 3 | 2); put_varint(mut out, b.len()); out.push_bytes(b) }
+
+fn words(b: [u8], p: Part) -> str { std.text.from_utf8_lossy(b[p.a..p.b]) }
+
+/// Takes in the description of one file.
+pub fn Api.learn(mut api: Api, b: [u8]) {
+    let all = parts(b) ?? []
+    let pack = ""
+    for p in all { if p.num == 1 { let name = words(b, p); if api.files.contains(name) { return }; api.files.push(name) } }
+    for p in all { if p.num == 2 { pack = "${words(b, p)}." } }
+    for p in all {
+        let part = b[p.a..p.b]
+        match p.num {
+            3 => api.needs_.push(words(b, p))
+            4 => api.learn_shape(part, ".$pack")
+            5 => api.learn_names(part, ".$pack")
+            6 => {
+                let service = ""
+                for q in parts(part) ?? [] {
+                    if q.num == 1 { service = words(part, q) }
+                    if q.num != 2 { continue }
+                    let m = part[q.a..q.b]
+                    let c = Call {}
+                    for x in parts(m) ?? [] { match x.num {
+                        1 => c.path = "/$pack$service/${words(m, x)}"
+                        2 => c.takes = words(m, x)
+                        3 => c.gives = words(m, x)
+                        5 => c.sends_many = x.v != 0
+                        6 => c.gets_many = x.v != 0
+                        _ => {}
+                    } }
+                    api.calls.push(move c)
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+priv fn Api.learn_names(mut api: Api, b: [u8], pack: str) {
+    let e = Names {}
+    for p in parts(b) ?? [] {
+        if p.num == 1 { e.name = "$pack${words(b, p)}" }
+        if p.num != 2 { continue }
+        let v = b[p.a..p.b]
+        let (name, n) = ("", 0i64)
+        for q in parts(v) ?? [] { if q.num == 1 { name = words(v, q) } else if q.num == 2 { n = std.u64.cast_signed(q.v) } }
+        e.all.push((name, n))
+    }
+    api.names.push(move e)
+}
+
+priv fn Api.learn_shape(mut api: Api, b: [u8], pack: str) {
+    let s = MsgType {}
+    let all = parts(b) ?? []
+    for p in all { if p.num == 1 { s.name = "$pack${words(b, p)}" } }
+    for p in all {
+        let part = b[p.a..p.b]
+        match p.num {
+            2 => {
+                let x = Slot {}
+                for q in parts(part) ?? [] { match q.num {
+                    1 => x.name = words(part, q)
+                    3 => x.num = q.v
+                    4 => x.many = q.v == 3
+                    5 => x.kind = q.v
+                    6 => x.of = words(part, q)
+                    9 => x.choice = .Some(q.v)
+                    10 => x.json = words(part, q)
+                    _ => {}
+                } }
+                if x.json.is_empty() { x.json = x.name.clone() }
+                s.slots.push(move x)
+            }
+            3 => api.learn_shape(part, "${s.name}.")
+            4 => api.learn_names(part, "${s.name}.")
+            7 => for q in parts(part) ?? [] { if q.num == 7 && q.v != 0 { s.map = true } }
+            _ => {}
+        }
+    }
+    api.shapes.push(move s)
+}
+
+/// A file that is needed and wasn't read yet.
+pub fn Api.missing(api: Api) -> Option<str> {
+    for f in api.needs_ { if !api.files.contains(f) { return .Some(f.clone()) } }
+    .None
+}
+
+pub fn Api.call(api: Api, path: str) -> Option<Call> {
+    for c in api.calls { if c.path == path { return .Some(c.clone()) } }
+    .None
+}
+
+priv fn Api.shape(api: Api, name: str) -> Option<u64> {
+    for i in 0..api.shapes.len() { if api.shapes[i].name == name { return .Some(i) } }
+    .None
+}
+
+/// JSON as a message, or what is wrong with it.
+pub fn Api.pack(api: Api, of: str, v: std.json.Value) -> Result<std.bytes.Bytes, str> { api.pack_at(of, v, 0) }
+
+priv fn bare_type(of: str) -> str { if of.starts_with(".") { of[1..of.len()].clone() } else { of.clone() } }
+
+priv fn Api.pack_at(api: Api, of: str, v: std.json.Value, deep: u64) -> Result<std.bytes.Bytes, str> {
+    let out = std.bytes.Bytes.new()
+    let .Some(at) = api.shape(of) else { return .Err("The server didn't describe ${bare_type(of)}.") }
+    if deep > DEEP { return .Err("The message is too deep.") }
+    let .Object { keys, .. } = v else { return .Err("${bare_type(of)} has to be an object, not ${v.encode()}.") }
+    for at_key in 0..keys.len() {
+        let key = keys[at_key].clone()
+        let slot: Option<u64> = .None
+        for i in 0..api.shapes[at].slots.len() { let s = api.shapes[at].slots[i].clone(); if s.json == key || s.name == key { slot = .Some(i) } }
+        let .Some(i) = slot else { return .Err("${bare_type(of)} has no field called $key.") }
+        let s = api.shapes[at].slots[i].clone()
+        let m = member(v, key)
+        if m is .Null { continue }
+        let list: Vec<std.json.Value> = []
+        let map = s.kind == MESSAGE && s.many && (if api.shape(s.of) is .Some(n) { api.shapes[n].map } else { false })
+        if map {
+            let .Object { keys: names, .. } = m else { return .Err("$key has to be an object, not ${m.encode()}.") }
+            for n in 0..names.len() {
+                let name = names[n].clone()
+                let pair: Option<std.json.Value> = try std.json.decode_value_bytes(std.bytes.of_str("{\"key\":${json_text(name)},\"value\":${member(m, name).encode()}}"), 200)
+                list.push(pair ?? .Null)
+            }
+        } else if s.many {
+            if !m.is_array() { return .Err("$key has to be a list, not ${m.encode()}.") }
+            list = list_of(v, key)
+        } else { list.push(m) }
+        for x in list { if api.pack_one(mut out, s, x, deep) is .Some(why) { return .Err(why) } }
+    }
+    .Ok(move out)
+}
+
+/// Says what is wrong, if anything.
+priv fn Api.pack_one(api: Api, mut out: std.bytes.Bytes, s: Slot, v: std.json.Value, deep: u64) -> Option<str> {
+    let text = match v { .Str { value } => value.clone(), _ => v.encode() }
+    let bad = "${s.json} can't be ${v.encode()}."
+    match s.kind {
+        11 => match api.pack_at(s.of, v, deep + 1) { .Ok(b) => put_bytes(mut out, s.num, b.view_of()), .Err(why) => return .Some(why) }
+        9 => { if !(v is .Str { .. }) { return .Some(bad) }; put_bytes(mut out, s.num, std.bytes.of_str(text)) }
+        12 => {
+            let raw: Option<Vec<u8>> = try std.enc.base64_decode_vec(std.bytes.of_str(text), .Standard)
+            let .Some(raw) = raw else { return .Some("$bad It has to be Base64.") }
+            put_bytes(mut out, s.num, raw)
+        }
+        1 | 2 => {
+            let n: Option<f64> = match text { "NaN" => .Some(std.f64.NAN), "Infinity" => .Some(std.f64.INFINITY), "-Infinity" => .Some(-std.f64.INFINITY), _ => try std.num.parse_f64(text) }
+            let .Some(n) = n else { return .Some(bad) }
+            put_varint(mut out, s.num << 3 | (if s.kind == DOUBLE { 1 } else { 5 }))
+            if s.kind == DOUBLE { put_fixed(mut out, std.f64.to_bits(n), 8) } else { put_fixed(mut out, std.f32.to_bits(n.to_f32()).to_u64(), 4) }
+        }
+        10 => return .Some("${s.json} is a group, an old kind of field that Transfuse can't send.")
+        _ => {
+            let .Some(n) = api.whole(s, text) else { return .Some(bad) }
+            let wide = s.kind == 6 || s.kind == 16
+            let half = s.kind == 7 || s.kind == 15
+            put_varint(mut out, s.num << 3 | (if wide { 1 } else if half { 5 } else { 0 }))
+            if wide { put_fixed(mut out, n, 8) } else if half { put_fixed(mut out, n, 4) } else { put_varint(mut out, n) }
+        }
+    }
+    .None
+}
+
+/// A whole number, a name of an enum or a yes or no, the way it is sent.
+priv fn Api.whole(api: Api, s: Slot, text: str) -> Option<u64> {
+    if s.kind == BOOL { return if text == "true" { .Some(1) } else if text == "false" { .Some(0) } else { .None } }
+    if s.kind == ENUM { for e in api.names { if e.name == s.of { for (name, i) in e.all { if name == text { return .Some(std.i64.cast_unsigned(i)) } } } } }
+    // 13, 7, 4 and 6 have no sign.
+    if s.kind == 13 || s.kind == 7 || s.kind == 4 || s.kind == 6 {
+        let n: Option<u64> = try std.num.parse_u64(text)
+        return if (s.kind == 13 || s.kind == 7) && (n ?? 0) > 0xffff_ffff { .None } else { n }
+    }
+    let i: Option<i64> = try std.num.parse_i64(text)
+    let i = i?
+    let long = s.kind == 3 || s.kind == 16 || s.kind == 18
+    if !long && (i > 2_147_483_647 || i < -2_147_483_648) { return .None }
+    let n = std.i64.cast_unsigned(i)
+    // 17 and 18 keep the sign in the last bit.
+    if s.kind == 17 || s.kind == 18 { n = n << 1 ^ (if i < 0 { 0xffff_ffff_ffff_ffff } else { 0 }) }
+    .Some(n)
+}
+
+/// A message as JSON, or nothing if it is broken. Fields that aren't there are left out, as other tools do.
+pub fn Api.show(api: Api, of: str, b: [u8]) -> Option<str> { api.show_at(of, b, 0) }
+
+priv fn Api.show_at(api: Api, of: str, b: [u8], deep: u64) -> Option<str> {
+    let at = api.shape(of)?
+    if deep > DEEP { return .None }
+    let all = parts(b)?
+    let out: Vec<str> = []
+    for i in 0..api.shapes[at].slots.len() {
+        let s = api.shapes[at].slots[i].clone()
+        let list: Vec<str> = []
+        let map = false
+        for p in all {
+            if p.num != s.num { continue }
+            let part = b[p.a..p.b]
+            if s.kind == MESSAGE {
+                if p.wire != 2 { return .None }
+                map = api.shapes[api.shape(s.of)?].map
+                if map {
+                    let shown = api.show_at(s.of, part, deep + 1)?
+                    let v: Option<std.json.Value> = try std.json.decode_value_bytes(std.bytes.of_str(shown), 200)
+                    let v = v?
+                    // Nothing, 0 and false aren't sent.
+                    let slots = api.shapes[api.shape(s.of)?].slots.clone()
+                    let (key, value) = (member(v, "key"), member(v, "value"))
+                    let name = match key { .Null => if slots[0].kind == TEXT { "" } else { api.blank(slots[0], []).replace("\"", "") }, .Str { value } => value.clone(), _ => key.encode() }
+                    list.push("${json_text(name)}: ${if !(value is .Null) { value.encode() } else if slots[1].kind == MESSAGE { "{}" } else { api.blank(slots[1], []) }}")
+                } else { list.push(api.show_at(s.of, part, deep + 1)?) }
+            } else if s.kind == TEXT || s.kind == BYTES {
+                if p.wire != 2 { return .None }
+                list.push(if s.kind == TEXT { json_text(words(b, p)) } else { "\"${std.enc.base64_str(part, .Standard)}\"" })
+            } else if p.wire == 2 {
+                // Numbers in a list come packed.
+                let next = p.a
+                while next < p.b {
+                    let size: u64 = if s.kind == DOUBLE || s.kind == 6 || s.kind == 16 { 8 } else if s.kind == FLOAT || s.kind == 7 || s.kind == 15 { 4 } else { 0 }
+                    if size == 0 { list.push(api.number(s, varint(b, mut next)?)); continue }
+                    if size > p.b - next { return .None }
+                    list.push(api.number(s, fixed(b, next, size)))
+                    next += size
+                }
+            } else { list.push(api.number(s, p.v)) }
+        }
+        if list.is_empty() { continue }
+        let text = std.text.join(list, ", ")
+        out.push("${json_text(s.json)}: ${if map { "{$text}" } else if s.many { "[$text]" } else { list[list.len() - 1].clone() }}")
+    }
+    .Some("{${std.text.join(out, ", ")}}")
+}
+
+/// 64-bit numbers are text in JSON, because many programs can't hold them.
+priv fn Api.number(api: Api, s: Slot, n: u64) -> str {
+    match s.kind {
+        1 => real("${std.f64.from_bits(n)}")
+        2 => real("${std.f32.from_bits((n & 0xffff_ffff).to_u32())}")
+        8 => if n != 0 { "true" } else { "false" }
+        4 | 6 => "\"$n\""
+        3 | 16 => "\"${std.u64.cast_signed(n)}\""
+        17 | 18 => {
+            let v = std.u64.cast_signed(n >> 1 ^ (if n & 1 == 1 { 0xffff_ffff_ffff_ffff } else { 0 }))
+            if s.kind == 18 { "\"$v\"" } else { "$v" }
+        }
+        5 | 14 | 15 => {
+            let v = std.u64.cast_signed(if n >> 31 & 1 == 1 { n | 0xffff_ffff_0000_0000 } else { n })
+            if s.kind == ENUM { for e in api.names { if e.name == s.of { for (name, i) in e.all { if i == v { return json_text(name) } } } } }
+            "$v"
+        }
+        _ => "$n"
+    }
+}
+
+/// JSON has no word for a number that isn't one, or has no end.
+priv fn real(text: str) -> str {
+    let low = low(text)
+    if low.contains("nan") { "\"NaN\"" } else if low.contains("inf") { if low.starts_with("-") { "\"-Infinity\"" } else { "\"Infinity\"" } } else { text.clone() }
+}
+
+/// A message with every field, to start from. Of fields that exclude each other, it has the first. A message that can hold another
+/// of its own kind has an empty one.
+pub fn Api.sample(api: Api, of: str) -> str { api.sample_in(of, []) }
+
+priv fn Api.sample_in(api: Api, of: str, outer: Vec<str>) -> str {
+    let .Some(at) = api.shape(of) else { return "{}" }
+    if outer.contains(of) || outer.len() > 3 { return "{}" }
+    let around = outer.clone()
+    around.push(of.clone())
+    let out: Vec<str> = []
+    let seen: Vec<u64> = []
+    for s in api.shapes[at].slots {
+        if s.choice is .Some(n) { if seen.contains(n) { continue }; seen.push(n) }
+        out.push("${json_text(s.json)}: ${api.blank(s, around)}")
+    }
+    "{${std.text.join(out, ", ")}}"
+}
+
+priv fn Api.blank(api: Api, s: Slot, outer: Vec<str>) -> str {
+    if s.many { return if api.shape(s.of) is .Some(n) && api.shapes[n].map { "{}" } else { "[]" } }
+    match s.kind {
+        11 => api.sample_in(s.of, outer)
+        9 | 12 => "\"\""
+        8 => "false"
+        14 => { for e in api.names { if e.name == s.of && !e.all.is_empty() { return json_text(e.all[0].0) } }; "0" }
+        // 64-bit numbers.
+        3 | 4 | 6 | 16 | 18 => "\"0\""
+        _ => "0"
+    }
+}

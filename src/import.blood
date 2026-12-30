@@ -361,7 +361,7 @@ priv fn note(mut out: Imported, path: str, text: str) {
     out.notes.push("$path: $text")
 }
 
-priv fn member(v: std.json.Value, key: str) -> std.json.Value {
+fn member(v: std.json.Value, key: str) -> std.json.Value {
     if v.get_view(key) is .Some(m) { m.to_owned() } else { .Null }
 }
 
@@ -377,7 +377,7 @@ priv fn list_of(v: std.json.Value, key: str) -> Vec<std.json.Value> {
 }
 
 /// A member as text. Numbers and booleans keep the way they are written.
-priv fn text_of(v: std.json.Value, key: str) -> str {
+fn text_of(v: std.json.Value, key: str) -> str {
     let m = member(v, key)
     match m {
         .Str { value } => value.clone()

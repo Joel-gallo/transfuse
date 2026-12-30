@@ -446,6 +446,44 @@ test "a WebSocket is typed, opened, used and closed in the window" {
     }
 }
 
+test "a gRPC method is chosen, called and finished in the window" {
+    provide { std.sys.MemFs, std.sys.Clock.Live } {
+        let r = rig()
+        r.click(600.0, 66.0)
+        r.type_text("grpc://a.test")
+        r.click(300.0, 66.0)
+        assert r.s.menu is .None && r.s.request().method == "POST"
+        // Asks for the methods, which come with a menu.
+        let bar = ui.key("root").child("main").child("panes").child("ask").child("body").child("say")
+        r.tab("body")
+        r.does(.Activate { id: bar.child("find") })
+        assert r.s.finding && std.mem.replace(mut r.s.outbox, .None) is .Some(q) && q.url == "grpc://a.test"
+        r.s.rang(.Learned(transfuse.Api { calls: [transfuse.Call { path: "/a.B/One" }, transfuse.Call { path: "/a.B/Many", sends_many: true, gets_many: true }] }), "")
+        r.w.invalidate()
+        r.frame()
+        assert !r.s.finding && r.s.menu == .Some(.Call)
+        r.does(.Key { key: .Down })
+        r.does(.Key { key: .Down })
+        r.does(.Key { key: .Enter })
+        assert r.s.url == "grpc://a.test/a.B/Many" && r.s.menu is .None
+        // A call with many messages: one more goes out, and then the button says that it was the last.
+        r.s.rang(.Called(transfuse.Call { path: "/a.B/Many", sends_many: true, gets_many: true }), "{}")
+        r.w.invalidate()
+        r.frame()
+        r.does(.Activate { id: bar.child("send") })
+        assert r.s.talk.say.len() == 1 && r.s.talk.line is .Open && r.s.reply.text.contains("> {}")
+        r.click(1120.0, 66.0)
+        assert r.s.talk.line is .Closing
+        r.s.rang(.Ended { status: "0 OK", said: "", head: "a: b" }, "")
+        assert r.s.talk.line is .Off && r.s.reply.text.ends_with("  0 OK") && r.s.reply_head.text == "a: b"
+        tell(mut r.s, .Save)
+        assert r.s.saved[0].request.to_file().starts_with("POST grpc://a.test/a.B/Many\n")
+        // A run leaves it out.
+        r.s.saved[0].name = "F/a"
+        assert transfuse.in_folder(r.s.saved, "F").is_empty()
+    }
+}
+
 test "the history, the settings and the top of the window work with the mouse" {
     provide { std.sys.MemFs } {
         let r = rig()

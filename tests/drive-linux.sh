@@ -121,6 +121,17 @@ expect '  Connected' '> {"n": 1}' '< {"n": 1}' || fail 'using a WebSocket'
 click 1120 66; wait_for eval 'curl -s localhost:8765/seen | grep -q "WS 8"' || fail 'closing a WebSocket'
 expect '  Closed' || fail 'showing that a WebSocket is closed'
 
+click 90 28; click 700 66; say 'grpc://localhost:8771'   # gRPC: finds the methods, takes the first and calls it
+click 300 116; click 300 152; sleep 1; shot grpc-menu; key Down; key Return; click 1120 66; sleep .5
+shot grpc
+expect '"all": {' '"maybe": 0' || fail 'calling a gRPC method'
+click 700 66; key ctrl+a; say 'grpc://localhost:8771/shop.Orders/Chat'; key Return; sleep 1; click 1120 66
+expect '> {' '< {' '  0 OK' || fail 'using a gRPC stream'
+shot grpc-stream
+click 700 66; key ctrl+a; say 'grpcs://demo.connectrpc.com/connectrpc.eliza.v1.ElizaService/Say'; key Return; sleep 2
+shot grpc-encrypted
+expect '"sentence": "' || fail 'calling a gRPC method with encryption'
+
 pick "$here/collection.json" import Shop/Teapot.http
 ls -1 "$box"
 [ -f "$box/Shop/Users/Add.http" ] && [ -f "$box/Shop/Teapot.http" ] || fail 'importing'

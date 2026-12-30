@@ -35,6 +35,12 @@ void transfuse_window_console(void) {
     }
 }
 
+int transfuse_window_path(unsigned char *out, size_t n) {
+    static wchar_t path[4096];
+    DWORD length = GetModuleFileNameW(NULL, path, 4096);
+    return length && length < 4096 ? WideCharToMultiByte(CP_UTF8, 0, path, (int)length, (char *)out, (int)n, NULL, NULL) : 0;
+}
+
 #include <wincrypt.h>
 #include <ncrypt.h>
 #pragma comment(lib, "crypt32")
@@ -120,6 +126,8 @@ void transfuse_keys_clear(void) {
 int transfuse_keys_load(const unsigned char *path, size_t n, const unsigned char *pass, size_t pass_n, unsigned char *print, size_t print_n) { return 4; }
 void transfuse_keys_clear(void) {}
 void transfuse_window_console(void) {}
+int transfuse_window_path(unsigned char *out, size_t n) { return 0; }
+int transfuse_window_pipe(const unsigned char *host, size_t n, unsigned port) { return 1; }
 // See Picker.ask_theme in src/pick.blood.
 bool transfuse_window_light(void) { return false; }
 #endif

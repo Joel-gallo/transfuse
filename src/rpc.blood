@@ -1,0 +1,316 @@
+/// gRPC calls. An address such as `grpcs://example.com/shop.Orders/List` makes one, and `grpc://` is one without encryption.
+/// HTTP/2 comes from Blood's `http` package, over the same kind of pipe as WebSockets.
+namespace transfuse
+
+pub fn is_rpc(url: str) -> bool {
+    let low = low(url.trim())
+    low.starts_with("grpc://") || low.starts_with("grpcs://")
+}
+
+/// Whether the address is for something that stays open and that curl can't do.
+pub fn beyond_curl(url: str) -> bool { is_socket(url) || is_rpc(url) }
+
+/// The address up to the method, which stands for the server, and the method. Such as `grpc://a.test` and `/shop.Orders/List`.
+pub fn split_rpc(url: str) -> (str, str) {
+    let url = url.trim()
+    let start = (url.find("://") ?? 0) + 3
+    let end = url.find_from("/", std.num.min(start, url.len())) ?? url.len()
+    (url[0..end].clone(), url[end..url.len()].clone())
+}
+
+/// The names of gRPC's own answers, by their number.
+const RPC_NAMES: [str; 17] = ["OK", "CANCELLED", "UNKNOWN", "INVALID_ARGUMENT", "DEADLINE_EXCEEDED", "NOT_FOUND", "ALREADY_EXISTS", "PERMISSION_DENIED", "RESOURCE_EXHAUSTED", "FAILED_PRECONDITION", "ABORTED", "OUT_OF_RANGE", "UNIMPLEMENTED", "INTERNAL", "UNAVAILABLE", "DATA_LOSS", "UNAUTHENTICATED"]
+
+/// Such as `5 NOT_FOUND`.
+fn rpc_name(status: str) -> str {
+    let n: Option<u64> = try std.num.parse_u64(status)
+    if n is .Some(n) && n < RPC_NAMES.len() { "$n ${RPC_NAMES[n]}" } else { status.clone() }
+}
+
+pub enum RpcNews {
+    /// The server has said what it can do.
+    Learned(Api)
+    /// The call has started.
+    Called(Call)
+    /// A message, as JSON.
+    Came(str)
+    /// The server's answer at the end, such as `0 OK`, what it said about it, and its headers.
+    Ended { status: str, said: str, head: str }
+    /// It didn't work, and why.
+    Failed(str)
+}
+
+/// What is going on: the server is being asked about itself in the newer or the older way, or the call is on its way.
+@derive(Copy, Eq)
+priv enum Stage { Ask, AskOld, Call }
+
+pub linear struct Rpc {
+    pipe: Pipe
+    c: http.H2Conn
+    out: std.bytes.Bytes
+    got: std.bytes.Bytes
+    /// What has come of messages that aren't whole yet.
+    body: std.bytes.Bytes
+    host: str
+    tls: bool
+    heads: Vec<(str, str)>
+    path: str
+    /// The first message, until the call starts. Nothing means that only the methods are wanted.
+    first: Option<str>
+    stage: Stage = .Ask
+    id: u32 = 0
+    api: Api
+    call: Call
+    /// The services and files that are still to ask about.
+    todo: Vec<str> = []
+    asked: bool = false
+    /// Whether this side has said that nothing more comes.
+    done: bool = false
+    http: str = ""
+    status: str = ""
+    said: str = ""
+    head: str = ""
+    heard: bool = false
+    until_ms: u64
+}
+
+/// Starts a call with `r.body`, or only asks for the methods. With an `api` from before, the server isn't asked about itself again.
+/// `exe` is where this app is.
+pub fn Rpc.open(r: Request, only_ask: bool, api: Option<Api>, exe: str) -> Result<Rpc, str> needs { std.sys.Process, std.sys.Clock } {
+    let (base, path) = split_rpc(r.url)
+    let bad = "This address isn't right for gRPC. It should look like grpcs://example.com/shop.Orders/List"
+    let made: Result<http.Url, http.WsError> = try http.ws_parse_url("${if low(base).starts_with("grpcs") { "wss" } else { "ws" }}${base[base.find("://") ?? 0..base.len()]}/")
+    let .Ok(at) = made else { return .Err(bad) }
+    for i in 0..path.len() { if path.byte(i) <= 32 || path.byte(i) > 126 { return .Err(bad) } }
+    let tls = at.scheme is .Https
+    let (named, _, all) = match socket_headers(r) { .Ok(h) => h, .Err(_) => return .Err("gRPC can't use this kind of sign-in. Basic, a token and OAuth 2.0 work.") }
+    let heads: Vec<(str, str)> = []
+    for (name, value) in all {
+        let name = low(name)
+        if name == "te" || name.starts_with("grpc-") && name != "grpc-timeout" { continue }
+        for i in 0..name.len() { let b = name.byte(i); if b <= 32 || b > 126 || b == 58 { return .Err("The header $name has a character that isn't allowed.") } }
+        for i in 0..value.len() { if value.byte(i) < 32 || value.byte(i) > 126 { return .Err("The header $name has a character that gRPC doesn't allow.") } }
+        heads.push((name, value.clone()))
+    }
+    let pipe: Option<Pipe> = try Pipe.open(at.host, at.port, tls, true, exe)
+    let .Some(pipe) = move pipe else { return .Err("Could not start ${if WINDOWS { "a second Transfuse" } else if MAC { "Perl" } else if tls { "openssl" } else { "bash" }}. gRPC needs it.") }
+    let out = std.bytes.Bytes.new()
+    let c = http.H2Conn.open(.Client, http.H2Config.streaming(), mut out)
+    let host = if !named.is_empty() { named } else if at.port == (if tls { 443 } else { 80 }) { at.host.clone() } else { "${at.host}:${at.port}" }
+    let w = Rpc { pipe: move pipe, c: move c, out: move out, got: std.bytes.Bytes.new(), body: std.bytes.Bytes.new(), host: move host, tls, heads: move heads, path: path.clone(), first: if only_ask { .None } else { .Some(r.body.clone()) }, api: Api {}, call: Call {}, until_ms: now_ms() + OPEN_MS }
+    if api is .Some(api) && !only_ask && api.call(path) is .Some(_) { w.api = api.clone(); w.stage = .Call }
+    .Ok(move w)
+}
+
+/// Opens a stream on the connection. Says whether that worked.
+priv fn Rpc.stream(mut w: Rpc, path: str) -> bool {
+    let heads: Vec<http.H2Field> = []
+    for (name, value) in [(":method", "POST"), (":scheme", if w.tls { "https" } else { "http" }), (":path", path.clone()), (":authority", w.host.clone()), ("content-type", "application/grpc"), ("te", "trailers")] { heads.push(http.H2Field.new(name, value)) }
+    for (name, value) in w.heads { heads.push(http.H2Field.new(name, value)) }
+    let id: Option<u32> = try w.c.open_stream(move heads, false, mut w.out)
+    w.id = id ?? 0
+    w.body.clear()
+    w.done = false
+    w.http = ""
+    w.status = ""
+    w.said = ""
+    w.head = ""
+    id is .Some(_)
+}
+
+/// Queues a message, with its length in front.
+priv fn Rpc.put(mut w: Rpc, b: [u8]) -> bool {
+    let framed = std.bytes.Bytes.new()
+    framed.push_byte(0u8)
+    for i in 0..4 { framed.push_byte((b.len() >> (24 - 8 * i) & 255).to_u8()) }
+    framed.push_bytes(b)
+    let sent = try w.c.send_data(w.id, framed.view_of(), false, mut w.out)
+    sent is .Ok(_)
+}
+
+/// Says that nothing more comes from this side.
+pub fn Rpc.finish(mut w: Rpc) {
+    if w.done { return }
+    w.done = true
+    let _: Option<()> = try w.c.send_data(w.id, [], true, mut w.out)
+}
+
+/// Queues a message of the call, or says what is wrong with it.
+pub fn Rpc.say(mut w: Rpc, text: str) -> Option<str> {
+    let v: Option<std.json.Value> = try std.json.decode_value_bytes(std.bytes.of_str(if text.trim().is_empty() { "{}" } else { text }), 200)
+    let .Some(v) = v else { return .Some("The message isn't valid JSON.") }
+    match w.api.pack(w.call.takes, v) {
+        .Err(why) => .Some(why)
+        .Ok(b) => if w.put(b.view_of()) { .None } else { .Some("The message is too large. It can be up to 4 MB.") }
+    }
+}
+
+const REFLECTION: str = "ServerReflection/ServerReflectionInfo"
+
+/// Asks the server about itself: 7 is for the names of its services, 4 for what has a name, and 3 for a file.
+priv fn Rpc.ask(mut w: Rpc, what: u64, name: str) -> bool {
+    let b = std.bytes.Bytes.new()
+    put_bytes(mut b, what, std.bytes.of_str(name))
+    w.asked = true
+    w.put(b.view_of())
+}
+
+/// Starts what comes next once there is a connection. Says what went wrong, if anything.
+priv fn Rpc.start(mut w: Rpc, mut news: Vec<RpcNews>) -> Option<str> {
+    if !(w.stage is .Call) {
+        if !w.stream("/grpc.reflection.${if w.stage is .Ask { "v1" } else { "v1alpha" }}.$REFLECTION") || !w.ask(7, "*") { return .Some("The connection was lost") }
+        return .None
+    }
+    let .Some(first) = w.first.clone() else { return .None }
+    let .Some(call) = w.api.call(w.path) else {
+        return .Some(if w.path.len() < 2 { "Choose a method first, in the Message tab." } else { "The server has no method ${w.path[1..w.path.len()]}. Choose one in the Message tab." })
+    }
+    w.call = call.clone()
+    if !w.stream(w.path) { return .Some("The connection was lost") }
+    if w.say(first) is .Some(why) { return .Some("Not sent. $why") }
+    if !call.sends_many { w.finish() }
+    news.push(.Called(move call))
+    .None
+}
+
+/// Takes in an answer about the server, and asks the next question.
+priv fn Rpc.learn(mut w: Rpc, b: [u8]) -> Option<str> {
+    w.asked = false
+    for p in parts(b) ?? [] {
+        let part = b[p.a..p.b]
+        match p.num {
+            // The descriptions of files.
+            4 => for q in parts(part) ?? [] { if q.num == 1 { w.api.learn(part[q.a..q.b]) } }
+            // The names of the services.
+            6 => for q in parts(part) ?? [] {
+                let service = part[q.a..q.b]
+                for x in parts(service) ?? [] { if x.num == 1 { let name = words(service, x); if !name.starts_with("grpc.reflection.") { w.todo.push(name) } } }
+            }
+            7 => { let why = ""; for q in parts(part) ?? [] { if q.num == 2 { why = words(part, q) } }; return .Some("The server couldn't describe itself: $why") }
+            _ => {}
+        }
+    }
+    let next: Option<str> = try w.todo.pop()
+    if next is .Some(name) { let _ = w.ask(4, name); return .None }
+    if w.api.missing() is .Some(file) {
+        // A server that doesn't give the file is asked only once.
+        let rest: Vec<str> = []
+        for f in w.api.needs_ { if f != file { rest.push(f.clone()) } }
+        w.api.needs_ = move rest
+        let _ = w.ask(3, file)
+        return .None
+    }
+    w.finish()
+    .None
+}
+
+/// Sends what waits and takes in what has come, without waiting. Says whether it is over.
+pub fn Rpc.pump(mut w: Rpc, mut news: Vec<RpcNews>) -> bool needs { std.sys.Clock } {
+    if w.id == 0 { if w.start(mut news) is .Some(why) { news.push(.Failed(why)); return true } }
+    let gone = w.pipe.pump(mut w.got)
+    if w.got.len() > 0 { w.heard = true; w.until_ms = 0 }
+    let at: u64 = 0
+    let ended = false
+    let broken: Option<str> = .None
+    while !ended && broken is .None {
+        let e = try w.c.receive_stream(w.got.view_of(), mut at, mut w.out)
+        let e = match move e {
+            .Err(_) => { broken = .Some("${w.pipe.host} didn't answer with HTTP/2, which gRPC needs."); break }
+            .Ok(.None) => break
+            .Ok(.Some(e)) => move e
+        }
+        // A server can still say something about a stream that is over.
+        let of = match e { .Headers { stream, .. } | .Trailers { stream, .. } | .Data { stream, .. } | .Reset { stream, .. } => stream, _ => w.id }
+        if of != w.id { continue }
+        match move e {
+            .Headers { headers, end_stream, .. } => { w.note(headers); ended = end_stream }
+            .Trailers { trailers, .. } => { w.note(trailers); ended = true }
+            .Data { bytes, end_stream, .. } => {
+                w.body.push_bytes(bytes)
+                let _: Option<()> = try w.c.release_stream_capacity(w.id, bytes.len(), mut w.out)
+                ended = end_stream
+                if w.body.len() > MESSAGE_MAX { broken = .Some("The server sent a message of more than ${MESSAGE_MAX / 1_048_576} MB.") }
+            }
+            .Reset { code, .. } => broken = .Some("The server stopped the call (HTTP/2 code $code).")
+            .GoAway { code, .. } => if code != 0 { broken = .Some("The server closed the connection (HTTP/2 code $code).") }
+            _ => {}
+        }
+    }
+    let rest = w.got.view_of()[at..w.got.len()].to_vec()
+    w.got.clear()
+    w.got.push_bytes(rest)
+    if w.take(mut news) is .Some(why) { broken = .Some(why) }
+    if ended && broken is .None { return w.end(mut news) }
+    if broken is .None && w.out.len() > 0 {
+        let n = w.pipe.write(w.out.view_of())
+        if n is .Some(n) && n > 0 {
+            let rest = w.out.view_of()[n..w.out.len()].to_vec()
+            w.out.clear()
+            w.out.push_bytes(rest)
+        }
+    }
+    if broken is .None && gone {
+        let why = w.pipe.why()
+        broken = .Some(if w.heard { "The connection was lost" } else if w.pipe.err.len() == 0 { "The server closed the connection without an answer${if w.tls { "" } else { ". Try grpcs:// if it uses encryption" }}" } else { why })
+    }
+    if broken is .None && w.until_ms > 0 && now_ms() > w.until_ms { broken = .Some("The server didn't answer within ${OPEN_MS / 1000} seconds") }
+    if broken is .Some(why) { news.push(.Failed(why)); return true }
+    false
+}
+
+/// Keeps the headers, and what they say about how the call went.
+priv fn Rpc.note(mut w: Rpc, fields: Vec<http.H2Field>) {
+    for f in fields {
+        let value = std.text.from_utf8_lossy(f.value)
+        if f.named(":status") { w.http = move value; continue }
+        if f.named("grpc-status") { w.status = value.clone() }
+        if f.named("grpc-message") { w.said = ""; std.enc.push_percent_decode_lossy(mut w.said, value) }
+        w.head.push("${std.text.from_utf8_lossy(f.name)}: $value\n")
+    }
+}
+
+/// Takes the whole messages out of what has come.
+priv fn Rpc.take(mut w: Rpc, mut news: Vec<RpcNews>) -> Option<str> {
+    // This is a web page or something else that isn't gRPC.
+    if w.http != "200" { w.body.clear(); return .None }
+    let at: u64 = 0
+    let all = w.body.view_of().to_vec()
+    while all.len() - at >= 5 {
+        let n: u64 = 0
+        for i in 1..5 { n = n << 8 | all[at + i].to_u64() }
+        if n > MESSAGE_MAX { return .Some("The server sent a message of more than ${MESSAGE_MAX / 1_048_576} MB.") }
+        if all[at] != 0 { return .Some("The server sent a packed message, which Transfuse can't read.") }
+        if all.len() - at - 5 < n { break }
+        let b = all.view_of()[at + 5..at + 5 + n]
+        at += 5 + n
+        if !(w.stage is .Call) { if w.learn(b) is .Some(why) { return .Some(why) }; continue }
+        let .Some(text) = w.api.show(w.call.gives, b) else { return .Some("The server sent a message that isn't a ${w.call.gives[std.num.min(1, w.call.gives.len())..w.call.gives.len()]}.") }
+        news.push(.Came(text))
+    }
+    if at > 0 { w.body.clear(); w.body.push_bytes(all.view_of()[at..all.len()]) }
+    .None
+}
+
+/// The server has said its last word on this stream.
+priv fn Rpc.end(mut w: Rpc, mut news: Vec<RpcNews>) -> bool {
+    // Some servers answer that way when they don't know a method.
+    if w.status.is_empty() && w.http == "404" && !(w.stage is .Call) { w.status = "12" }
+    if w.status.is_empty() && w.http != "200" { news.push(.Failed("This server doesn't seem to do gRPC. It answered with HTTP status ${w.http}.")); return true }
+    if w.stage is .Call {
+        if w.status.is_empty() { w.status = "2"; w.said = "The server gave no status." }
+        news.push(.Ended { status: rpc_name(w.status), said: w.said.clone(), head: w.head.clone() })
+        return true
+    }
+    if w.status == "12" && w.stage is .Ask { w.stage = .AskOld; w.id = 0; return false }
+    if w.status == "12" { news.push(.Failed("The server doesn't list its methods. Check the address, or turn on server reflection in the server.")); return true }
+    if w.status != "0" { news.push(.Failed("The server didn't list its methods: ${rpc_name(w.status)}${if w.said.is_empty() { "" } else { ". ${w.said}" }}")); return true }
+    news.push(.Learned(w.api.clone()))
+    w.stage = .Call
+    w.id = 0
+    w.first is .None
+}
+
+pub fn Rpc.drop(move w: Rpc) needs { std.sys.Process } {
+    let Rpc { pipe, .. } = move w
+    Pipe.drop(move pipe)
+}

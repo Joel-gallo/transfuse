@@ -146,6 +146,24 @@ Click 960 66
 if (!(WaitFor { (curl.exe -s localhost:8765/seen).Contains('WS 8') })) { Fail 'closing a WebSocket' }
 if (!(Expect '  Closed')) { Fail 'showing that a WebSocket is closed' }
 
+Click 80 28; Click 600 66; Keys 'grpc://localhost:8771'   # gRPC: finds the methods, takes the first and calls it
+Click 300 116; Click 300 152; Start-Sleep 3; Shot grpc-menu; Keys '{DOWN}'; Keys '{ENTER}'; Click 960 66; Start-Sleep 2
+Shot grpc
+if (!(Expect '"all": {' '"maybe": 0')) { Fail 'calling a gRPC method' }
+Click 600 66; Keys '^a'; Keys 'grpc://localhost:8771/shop.Orders/Chat'; Keys '{ENTER}'; Start-Sleep 3; Click 960 66
+if (!(Expect '> {' '< {' '  0 OK')) { Fail 'using a gRPC stream' }
+Shot grpc-stream
+Click 600 66; Keys '^a'; Keys 'grpcs://demo.connectrpc.com/connectrpc.eliza.v1.ElizaService/Say'; Keys '{ENTER}'; Start-Sleep 3
+Shot grpc-encrypted
+if (!(Expect '"sentence": "')) { Fail 'calling a gRPC method with encryption' }
+# What carries that connection says no to these, and why.
+foreach ($try in @('localhost 8772', 'certificate: not trusted'), @('localhost 8771', 'encryption:'), @('localhost 9', 'refused'), @('nosuch.invalid 443', 'not known'), @('expired.badssl.com 443', 'certificate: expired'), @('wrong.host.badssl.com 443', 'certificate: name mismatch')) {
+    $pipe = Start-Process $App "h2-pipe $($try[0])" -Wait -PassThru -RedirectStandardError "$Out-pipe.txt"
+    $said = Get-Content -Raw "$Out-pipe.txt"
+    Write-Host "$($try[0]): $said"
+    if (!$pipe.ExitCode -or !"$said".Contains($try[1])) { Fail "refusing $($try[0])" }
+}
+
 Import collection.json import Shop\Teapot.http
 Get-ChildItem $box | ForEach-Object Name
 if (!(Test-Path "$box\Shop\Users\Add.http") -or !(Test-Path "$box\Shop\Teapot.http")) { Fail 'importing' }

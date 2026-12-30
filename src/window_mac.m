@@ -82,6 +82,8 @@ bool transfuse_window_light(void) {
 
 // Only Windows needs these.
 void transfuse_window_console(void) {}
+int transfuse_window_path(unsigned char *out, size_t n) { return 0; }
+int transfuse_window_pipe(const unsigned char *host, size_t n, unsigned port) { return 1; }
 int transfuse_keys_load(const unsigned char *path, size_t n, const unsigned char *pass, size_t pass_n, unsigned char *print, size_t print_n) { return 4; }
 void transfuse_keys_clear(void) {}
 

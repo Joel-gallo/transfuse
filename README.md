@@ -2,7 +2,7 @@
 
 A 1.9 MB API client for Mac, Windows and Linux. It imports your Postman and Bruno collections and OpenAPI files, and needs no account. Written in [Blood](https://blood-lang.org).
 
-> **Transfuse is new.** Version 0.1.0 came out in December 2026, and it's built with Blood, a language that is still in early development. Expect some bugs, and keep a backup of requests you can't lose. Your requests are sent by your system's own `curl`, and [WebSockets](#websockets) use other programs of your system. Blood's own networking code isn't used for them.
+> **Transfuse is new.** Version 0.1.0 came out in December 2026, and it's built with Blood, a language that is still in early development. Expect some bugs, and keep a backup of requests you can't lose. Your requests are sent by your system's own `curl`, and [WebSockets](#websockets) and encrypted [gRPC](#grpc) calls use other parts of your system for the connection. Blood's own encryption isn't used.
 
 [![Watch the 21-second film](docs/film.jpg)](docs/film.mp4)
 
@@ -38,7 +38,7 @@ Transfuse is free and open source, for personal and commercial use.
 9. [Signs in](#sign-ins) with a token, a password, Digest, NTLM, an AWS signature or OAuth 2.0.
 10. Sends [GraphQL](#graphql) queries.
 11. Imports Postman collections, in the v2.0 and v2.1 formats, and Bruno collections, in the YAML and `.bru` formats. Also makes requests from [OpenAPI and Swagger files](#import-from-openapi).
-12. Opens [WebSockets](#websockets), and shows [event streams](#event-streams) live.
+12. Opens [WebSockets](#websockets), and shows [event streams](#event-streams) live. Makes [gRPC](#grpc) calls.
 13. [Checks](#check-a-reply) that a reply is what you expect.
 14. Keeps a [history](#history) of what you sent.
 15. Keeps [cookies](#cookies) between requests.
@@ -95,7 +95,7 @@ When a server sets a cookie, Transfuse keeps it and sends it back to that server
 2. To stop keeping cookies, click Turn off. This also removes them.
 3. To send a cookie of your own, add a `Cookie` header to the request. Then only that one is sent, and cookies from the reply aren't kept.
 
-The cookies are in one file, `~/Transfuse/.cookies`, in plain text. They can sign someone in as you, so don't share that file. Only your user account can read it on Mac and Linux. [AI tools](#use-it-from-ai-tools) and [WebSockets](#websockets) don't use these cookies.
+The cookies are in one file, `~/Transfuse/.cookies`, in plain text. They can sign someone in as you, so don't share that file. Only your user account can read it on Mac and Linux. [AI tools](#use-it-from-ai-tools), [WebSockets](#websockets) and [gRPC](#grpc) don't use these cookies.
 
 ## Proxy
 
@@ -104,7 +104,7 @@ The cookies are in one file, `~/Transfuse/.cookies`, in plain text. They can sig
 3. To stop using it, empty the field.
 
 - Requests, folder runs, requests from AI tools, OAuth 2.0 tokens and the [update check](#updates) go through the proxy. The page where you sign in opens in your browser, which has its own settings.
-- **WebSockets don't use the proxy.** They connect directly.
+- **WebSockets and gRPC don't use the proxy.** They connect directly.
 - `localhost`, `127.0.0.1` and `[::1]` are always reached directly.
 - With `socks5://`, your computer looks up the names of servers. Write `socks5h://` to let the proxy do that.
 - If the address isn't right, nothing is sent. The app doesn't go around the proxy.
@@ -129,7 +129,7 @@ To make a `.p12` file from PEM files, run `openssl pkcs12 -export -in cert.pem -
 
 - The certificate is used only for the host you typed, also when that host gives out OAuth 2.0 tokens. Subdomains need their own.
 - Redirects from that host aren't followed, because `curl` would show the certificate to the next server too. You see the redirect as the reply.
-- WebSockets don't use it, and Copy as curl leaves it out.
+- WebSockets and gRPC don't use it, and Copy as curl leaves it out.
 - An AI tool uses it when it sends a saved request to that host, but not for a request that isn't saved. It can't add a certificate, and neither can an import.
 - The files stay where they are. Their paths and the passphrases are in `~/Transfuse/.certificates`, in plain text. Only your user account can read it on Mac and Linux.
 - On Windows, the first request puts a copy in the certificate store of your user account, under the name Transfuse, because `curl` can only use it from there. Windows protects its key. Removing the certificate in Settings removes the copy.
@@ -386,6 +386,26 @@ A folder run leaves WebSockets out, and AI tools can't open them.
 
 `wss://` is encrypted, and the server's certificate is checked. Your system's own programs do this: Perl on a Mac, PowerShell on Windows and OpenSSL on Linux.
 
+## gRPC
+
+1. Type the address of the server, with `grpcs://` if it uses encryption and `grpc://` if it doesn't. For example, `grpc://localhost:50051`.
+2. Click Find methods in the Message tab, and choose one. The app writes a message with all its fields for you to fill in.
+3. Click Send. The reply is shown as JSON, with the gRPC status, such as `0 OK` or `5 NOT_FOUND`.
+
+The server has to list its own methods, which is called server reflection. Many servers have it off until someone turns it on. The app can't read `.proto` files yet.
+
+All four kinds of calls work. If a method takes or gives many messages, they are listed on the right as they come, like those of a [WebSocket](#websockets). Send message sends one more, and Finish says that it was the last. Stop ends a call that is still going.
+
+Headers are sent as metadata. Variables, checks, saved values and sign-ins with a token, a password or OAuth 2.0 work as they do for other requests. Digest, NTLM and AWS sign-ins don't, and neither do cookies, the proxy and client certificates from Settings.
+
+- 64-bit numbers are text in the JSON, such as `"42"`, and bytes are Base64. That is how gRPC's own JSON does it.
+- gRPC doesn't send a field that is `0`, `false` or empty, so the reply leaves it out.
+- Times and durations show as `seconds` and `nanos`.
+- A message that you send can be up to 4 MB, and one that comes up to 64 MB. Compressed messages aren't read.
+- A folder run leaves gRPC out, and AI tools can't make these calls.
+
+Your system does the encryption and checks the server's certificate: Perl on a Mac, Schannel on Windows and OpenSSL on Linux.
+
 ## Event streams
 
 Some servers send a reply bit by bit, as events. Many AI services do this while they write an answer. It is also called server-sent events, or SSE.
@@ -465,8 +485,8 @@ Postman 12.42.3 and Transfuse, on the same machine for each system. The sizes ar
 ![Transfuse on Linux](docs/linux.png)
 
 - **Windows** needs Windows 10 or 11 on x64, which come with curl. The app isn't signed, so Windows warns about it.
-- **Linux** needs x64, `curl`, a Vulkan driver, FreeType, HarfBuzz and Fontconfig. Import, Save and choosing files also need `zenity`, and WebSockets need `openssl` and `bash`. Chinese, Japanese and Korean text needs the Noto Sans Mono CJK font, and still shows as boxes in request names and addresses.
-- The Platforms workflow on GitHub uses the app on both like a person would. It sends requests, opens a WebSocket, pastes a body, copies a reply, imports a collection through the system's file dialog and checks that closing the window saves. We have not tried it on other Windows or Linux computers.
+- **Linux** needs x64, `curl`, a Vulkan driver, FreeType, HarfBuzz and Fontconfig. Import, Save and choosing files also need `zenity`, and WebSockets and gRPC need `openssl` and `bash`. Chinese, Japanese and Korean text needs the Noto Sans Mono CJK font, and still shows as boxes in request names and addresses.
+- The Platforms workflow on GitHub uses the app on both like a person would. It sends requests, opens a WebSocket, makes gRPC calls, pastes a body, copies a reply, imports a collection through the system's file dialog and checks that closing the window saves. We have not tried it on other Windows or Linux computers.
 
 ## Import from Postman
 
@@ -577,6 +597,7 @@ The app's own code is Blood. It relies on three things that are not:
 
 - The system's `curl` program sends the requests. Blood's own TLS is early and unaudited, so it isn't used. The address, headers and body go to curl through a pipe, so they don't show in the list of running programs.
 - For WebSockets, Blood packs and unpacks the messages. A short script in [src/pipe.blood](src/pipe.blood) carries them over the encrypted connection, in Perl on a Mac and PowerShell on Windows. On Linux, `openssl` and `bash` do it.
+- gRPC works the same way, with Blood's HTTP/2 code. On Windows, PowerShell can't set up encryption for HTTP/2, so the app starts itself once more for it, with [src/pipe_win.c](src/pipe_win.c).
 - Blood's `ui` package draws the window. Its lowest layer is Objective-C on the Mac and C on Windows and Linux. [src/window_mac.m](src/window_mac.m) adds the Settings menu and the double-click on a Mac, and sees when the system goes light or dark.
 
 ## Build and test
@@ -597,6 +618,13 @@ python3 tests/server.py &
 TRANSFUSE_LIVE=1 blood test
 python3 tests/cli.py build/Transfuse.app/Contents/MacOS/transfuse   # the command line
 python3 tests/mcp.py build/Transfuse.app/Contents/MacOS/transfuse   # AI tools
+```
+
+The gRPC tests need Go for their servers:
+
+```sh
+sh tests/grpc/run.sh &
+TRANSFUSE_GRPC=1 blood test
 ```
 
 The app is built without the source lines that a crash would name, because they take 0.2 MB. For a build that names them, take `--strip-blame` out of `tools/bundle.sh`.

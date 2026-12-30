@@ -1,0 +1,3 @@
+syntax = "proto3";
+package part;
+message Part { string part_id = 1; }

@@ -1,0 +1,33 @@
+// What tests/grpc/main.go offers. It has every kind of field.
+syntax = "proto3";
+package shop;
+import "part.proto";
+
+service Orders {
+  // Gives back what it got, and how the server's own JSON looks.
+  rpc Echo(All) returns (Echoed);
+  // Fails with the number that it is given.
+  rpc Fail(Number) returns (Number);
+  rpc Count(Number) returns (stream Number);
+  rpc Add(stream Number) returns (Number);
+  rpc Chat(stream Text) returns (stream Text);
+}
+
+message Number { int32 n = 1; }
+message Text { string text = 1; map<string, string> heads = 2; }
+message Echoed { All all = 1; string json = 2; }
+
+message All {
+  double d = 1; float f = 2; int32 i32 = 3; int64 i64 = 4; uint32 u32 = 5; uint64 u64 = 6;
+  sint32 s32 = 7; sint64 s64 = 8; fixed32 x32 = 9; fixed64 x64 = 10; sfixed32 y32 = 11; sfixed64 y64 = 12;
+  bool yes = 13; string text = 14; bytes raw = 15;
+  enum Size { SMALL = 0; LARGE = 5; LESS = -1; }
+  Size size = 16;
+  repeated int32 list = 17; repeated string names = 18; repeated Size sizes = 19;
+  map<string, int32> stock = 20; map<int64, Item> items = 21; map<bool, Size> flags = 22;
+  message Item { string item_name = 1; Item inside = 2; }
+  Item item = 23; repeated Item more = 24;
+  oneof pay { string card = 25; bool cash = 26; }
+  optional int32 maybe = 27;
+  part.Part part = 28;
+}

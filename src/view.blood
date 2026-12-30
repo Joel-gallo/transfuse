@@ -85,6 +85,7 @@ fn pick_id(pick: Pick) -> ui.Id {
         .Grant => main.child("panes").child("ask").child("auth").child("grant").child("which")
         .Shape => main.child("panes").child("ask").child("body").child("kind").child("which")
         .Op => main.child("panes").child("ask").child("body").child("kind").child("op")
+        .Call => main.child("panes").child("ask").child("body").child("say").child("method")
         .Scope => main.child("panes").child("ask").child("vars").child("scope").child("pick").child("which")
     }
 }
@@ -108,7 +109,7 @@ priv fn method_ink(p: Paint, m: str) -> u32 {
         "PUT" => p.blue
         "PATCH" => p.purple
         "DELETE" => p.red
-        "WS" => p.teal
+        "WS" | "gRPC" => p.teal
         _ => p.quiet
     }
 }
@@ -145,21 +146,23 @@ fn draw(s: App, mut v: ui.View<Msg>) {
         v.col("main", ui.Box { w: .Fixed(main_w), h: .Fill }) { mut v =>
             top(s, mut v)
             v.row("panes", ui.Box { h: .Fill }) { mut v =>
+                // A gRPC address has no query.
+                let ask: Which = if s.on_rpc() && s.ask is .Query { .Body } else { s.ask }
                 v.col("ask", ui.Box { w: .Fixed(half), h: .Fill }) { mut v =>
                     v.row("bar", bar_box(p, mut v)) { mut v =>
-                        tab(p, mut v, "query", "Query", .Query, s.ask, room)
-                        tab(p, mut v, "headers", "Headers", .Headers, s.ask, room)
-                        tab(p, mut v, "body", if s.on_socket() { "Message" } else { "Body" }, .Body, s.ask, room)
-                        tab(p, mut v, "auth", "Auth", .Auth, s.ask, room)
-                        tab(p, mut v, "vars", "Variables", .Vars, s.ask, room)
-                        tab(p, mut v, "checks", "Checks", .Checks, s.ask, room)
+                        if !s.on_rpc() { tab(p, mut v, "query", "Query", .Query, ask, room) }
+                        tab(p, mut v, "headers", "Headers", .Headers, ask, room)
+                        tab(p, mut v, "body", if s.on_socket() || s.on_rpc() { "Message" } else { "Body" }, .Body, ask, room)
+                        tab(p, mut v, "auth", "Auth", .Auth, ask, room)
+                        tab(p, mut v, "vars", "Variables", .Vars, ask, room)
+                        tab(p, mut v, "checks", "Checks", .Checks, ask, room)
                     }
-                    if s.ask is .Vars { values(s, mut v, half, tall) } else if s.ask is .Checks { checks(s, mut v, half, tall) } else if s.ask is .Auth { auth(s, mut v, half, tall) } else if s.ask is .Query { table(s, mut v, .Query, half, tall) } else if s.ask is .Body { body(s, mut v, half, tall) } else { pane(p, mut v, "code", s.code(s.ask), s.ask, half, tall, s.mono()) }
+                    if ask is .Vars { values(s, mut v, half, tall) } else if ask is .Checks { checks(s, mut v, half, tall) } else if ask is .Auth { auth(s, mut v, half, tall) } else if ask is .Query { table(s, mut v, .Query, half, tall) } else if ask is .Body { body(s, mut v, half, tall) } else { pane(p, mut v, "code", s.code(ask), ask, half, tall, s.mono()) }
                 }
                 grip(s, mut v, "edge", .Ask, p.edge)
                 v.col("answer", ui.Box { w: .Fixed(main_w - half - 1.0), h: .Fill }) { mut v =>
                     v.row("bar", bar_box(p, mut v)) { mut v =>
-                        tab(p, mut v, "reply", if s.on_socket() { "Messages" } else { "Reply" }, .Reply, s.answer, 10.0)
+                        tab(p, mut v, "reply", if s.on_socket() || (s.on_rpc() && s.reply.lang == "log") { "Messages" } else { "Reply" }, .Reply, s.answer, 10.0)
                         tab(p, mut v, "head", "Headers", .ReplyHead, s.answer, 10.0)
                         v.space()
                         outcome(s, mut v, main_w - half - 1.0)
@@ -299,7 +302,7 @@ priv fn past(s: App, mut v: ui.View<Msg>) {
             day = .Some(sent.at / 86_400)
             v.text_box("day${sent.at / 86_400}-$i", transfuse.day_text(sent.at / 86_400, s.today), .Fill, .Fixed(22.0), v.style(ui.Style { color: .Some(rgb(p.quiet)), font: ui.Font.sized(11.5, ui.FACE_MEDIUM), pad: ui.Insets { left: 8.0, top: 4.0, right: 0.0, bottom: 0.0 } }))
         }
-        let method = if transfuse.is_socket(sent.url) { "WS" } else { sent.method.clone() }
+        let method = if transfuse.is_socket(sent.url) { "WS" } else if transfuse.is_rpc(sent.url) { "gRPC" } else { sent.method.clone() }
         v.row_ix(i, ui.Box { h: .Fixed(28.0), gap: 8.0, align: .Center, style: v.style(ui.Style { hover_bg: .Some(rgb(p.edge)), radius: 5.0, pad: ui.Insets { left: 8.0, top: 0.0, right: 8.0, bottom: 0.0 } }) }) { mut v =>
             v.on_click(.Again(i))
             v.text_box("method", if method.len() > 5 { method[0..3].clone() } else { method.clone() }, .Fixed(34.0), .Hug, v.style(ui.Style { color: .Some(rgb(method_ink(p, method))), font: ui.Font.sized(10.0, ui.FACE_MONO) }))
@@ -365,7 +368,7 @@ priv fn settings(s: App, mut v: ui.View<Msg>, w: f32) {
             if jar is .Some(n) && n > 0 { ui.kit.button(mut v, "clear", "Clear", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .KeepCookies(true)) }
             ui.kit.button(mut v, "switch", if jar is .Some(_) { "Turn off" } else { "Turn on" }, small, p.kit, .KeepCookies(jar is .None))
         }
-        let about_proxy = if transfuse.proxy_trouble(s.proxy) is .Some(why) { "Nothing is sent until this is right. $why" } else { "Requests go through it, but WebSockets don't. Empty means none. With a password: http://name:password@host:8080." }
+        let about_proxy = if transfuse.proxy_trouble(s.proxy) is .Some(why) { "Nothing is sent until this is right. $why" } else { "Requests go through it, but WebSockets and gRPC don't. Empty means none. With a password: http://name:password@host:8080." }
         setting(mut v, "proxy", "Proxy", about_proxy, ink, quiet) { mut v =>
             v.col("box", ui.Box { w: .Fixed(260.0), h: .Hug }) { mut v => v.field("address", "None", s.proxy, small_field(p, mut v, s.proxy.is_empty()), { move t => Msg.Proxy(move t) }) }
         }
@@ -520,7 +523,7 @@ priv fn line_row(s: App, mut v: ui.View<Msg>, i: u64, l: Line) {
     v.row_ix(i, ui.Box { h: .Fixed(28.0), gap: if l.at is .None { 4.0 } else { 8.0 }, align: .Center, style: st }) { mut v =>
         if l.at is .Some(at) {
             v.on_click(.Open(at))
-            let method = if transfuse.is_socket(s.saved[at].request.url) { "WS" } else { s.saved[at].request.method.clone() }
+            let method = if transfuse.is_socket(s.saved[at].request.url) { "WS" } else if transfuse.is_rpc(s.saved[at].request.url) { "gRPC" } else { s.saved[at].request.method.clone() }
             let tag = v.style(ui.Style { color: .Some(rgb(method_ink(p, method))), font: ui.Font.sized(10.0, ui.FACE_MONO) })
             v.text_box("method", if method.len() > 5 { method[0..3].clone() } else { method.clone() }, .Fixed(34.0), .Hug, tag)
             v.text_box("name", l.name, .Fill, .Fixed(17.0), label)
@@ -554,7 +557,7 @@ priv fn top(s: App, mut v: ui.View<Msg>) {
                 v.text("trouble", s.trouble, bad)
             }
             let look = ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }
-            if !s.url.trim().is_empty() && !s.on_socket() { ui.kit.button(mut v, "curl", "Copy as curl", look, p.kit, .CopyCurl) }
+            if !s.url.trim().is_empty() && !s.on_socket() && !s.on_rpc() { ui.kit.button(mut v, "curl", "Copy as curl", look, p.kit, .CopyCurl) }
             if s.open is .Some(_) {
                 ui.kit.button(mut v, "delete", if s.sure { "Click again to delete" } else { "Delete" }, look, p.kit, .Delete)
             }
@@ -562,9 +565,9 @@ priv fn top(s: App, mut v: ui.View<Msg>) {
         }
         v.row("ask", ui.Box { h: .Fixed(36.0), gap: 8.0, align: .Center }) { mut v =>
             v.col("pick", ui.Box { w: .Fixed(112.0), h: .Hug }) { mut v =>
-                if s.on_socket() {
+                if s.on_socket() || s.on_rpc() {
                     let look = v.style(ui.Style { color: .Some(rgb(method_ink(p, "WS"))), font: ui.Font.sized(12.5, ui.FACE_REGULAR), pad: ui.Insets.xy(10.0, 8.0) })
-                    v.text_box("socket", "WebSocket", .Fill, .Fixed(34.0), look)
+                    v.text_box("socket", if s.on_rpc() { "gRPC" } else { "WebSocket" }, .Fill, .Fixed(34.0), look)
                 } else { picker(s, mut v, "method", .Method, 34.0) }
             }
             let field = v.style(ui.Style {
@@ -576,7 +579,7 @@ priv fn top(s: App, mut v: ui.View<Msg>) {
             v.on_key(.Enter, ui.Mods {}, .Send)
             v.col("go", ui.Box { w: .Fixed(if s.on_socket() { 100.0 } else { 84.0 }) }) { mut v =>
                 if s.talk.line is .Open || s.talk.line is .Closing {
-                    ui.kit.button(mut v, "hang", "Disconnect", ui.kit.ButtonStyle { fill: true }, p.kit, .HangUp)
+                    ui.kit.button(mut v, "hang", if !s.talk.rpc { "Disconnect" } else if s.talk.line is .Open { "Finish" } else { "Stop" }, ui.kit.ButtonStyle { fill: true }, p.kit, .HangUp)
                 } else if s.on_socket() && !s.sending && s.talk.line is .Off {
                     primary(p, mut v, "send", "Connect", ui.kit.ButtonStyle { kind: .Primary, fill: true }, .Send)
                 } else if s.sending || s.talk.line is .Opening {
@@ -656,7 +659,7 @@ priv fn outcome(s: App, mut v: ui.View<Msg>, w: f32) {
     }
     if s.sending { return }
     if s.reply.lang == "log" {
-        let (text, ink): (str, u32) = match s.talk.line { .Open => ("Connected", p.green), .Opening => ("Connecting...", p.amber), _ => ("Closed", p.quiet) }
+        let (text, ink): (str, u32) = match s.talk.line { .Closing if s.talk.rpc => ("Receiving", p.green), .Open => ("Connected", p.green), .Opening => ("Connecting...", p.amber), _ => ("Closed", p.quiet) }
         v.text("status", text, v.style(ui.Style { color: .Some(rgb(ink)), font: ui.Font.sized(12.5, ui.FACE_SEMIBOLD) }))
         v.text("facts", "${s.talk.sent} sent   ${s.talk.came} received", v.style(ui.Style { color: .Some(rgb(p.quiet)), font: ui.Font.sized(12.0, ui.FACE_REGULAR) }))
         ui.kit.button(mut v, "copy", "Copy", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .CopyReply)
@@ -668,7 +671,7 @@ priv fn outcome(s: App, mut v: ui.View<Msg>, w: f32) {
     let code = v.style(ui.Style { color: .Some(rgb(ink)), font: ui.Font.sized(12.5, ui.FACE_SEMIBOLD) })
     let quiet = v.style(ui.Style { color: .Some(rgb(p.quiet)), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
     // In a small window there is only room for the number.
-    v.text("status", if w < 430.0 { "${r.status}" } else { "${r.status} ${meaning(r.status)}" }, code)
+    v.text("status", if !r.rpc.is_empty() { r.rpc.clone() } else if w < 430.0 { "${r.status}" } else { "${r.status} ${meaning(r.status)}" }, code)
     if w >= 430.0 { v.text("facts", "${transfuse.time_text(r.micros)}   ${transfuse.size_text(r.bytes)}", quiet) }
     if r.bytes > 0 { ui.kit.button(mut v, "save", "Save", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .SaveReply) }
     ui.kit.button(mut v, "copy", "Copy", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .CopyReply)
@@ -832,6 +835,16 @@ priv fn body(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
             v.row("say", ui.Box { h: .Fixed(BAR_H), gap: 8.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(10.0, 6.0) }) }) { mut v =>
                 let hint = if s.talk.line is .Open { "${s.choices.chords[0].text()} sends it" } else { "Connect first, then send it" }
                 v.text_box("hint", hint, .Fill, .Fixed(17.0), v.style(ui.Style { color: .Some(rgb(p.quiet)), font: ui.Font.sized(12.0, ui.FACE_REGULAR) }))
+                if s.talk.line is .Open { primary(p, mut v, "send", "Send message", ui.kit.ButtonStyle { kind: .Primary, size: .Sm }, .Send) }
+            }
+            pane(p, mut v, "code", s.body, .Body, w, h - BAR_H, s.mono())
+            return
+        }
+        if s.on_rpc() {
+            v.row("say", ui.Box { h: .Fixed(BAR_H), gap: 8.0, style: v.style(ui.Style { pad: ui.Insets.xy(10.0, 6.0) }) }) { mut v =>
+                if s.finding { ui.kit.button(mut v, "finding", "Looking... Click to cancel", ui.kit.ButtonStyle { size: .Sm }, p.kit, .Cancel) }
+                    else if s.server_api() is .Some(_) { picker(s, mut v, "method", .Call, 28.0) }
+                    else { ui.kit.button(mut v, "find", "Find methods", ui.kit.ButtonStyle { size: .Sm }, p.kit, .FindCalls); v.space() }
                 if s.talk.line is .Open { primary(p, mut v, "send", "Send message", ui.kit.ButtonStyle { kind: .Primary, size: .Sm }, .Send) }
             }
             pane(p, mut v, "code", s.body, .Body, w, h - BAR_H, s.mono())

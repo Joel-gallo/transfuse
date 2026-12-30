@@ -208,6 +208,7 @@ priv fn send_filled(folder: str, title: str, r: Request, most: u64, carry: Carry
 /// Sends a request and waits for the reply, but not longer than `most` milliseconds.
 priv fn deliver(folder: str, r: Request, way: Result<str, str>, most: u64) -> Result<Reply, str> needs { Keys, std.sys.Fs, std.sys.Process, std.sys.Clock } {
     if is_socket(r.url) { return .Err("This is a WebSocket. Only the user can open it, in Transfuse's window.") }
+    if is_rpc(r.url) { return .Err("This is a gRPC call. For now, only the user can make it, in Transfuse's window.") }
     if r.body.len() > 9_000_000 { return .Err("The body is too large. It can be up to 9 MB.") }
     let way = match way { .Ok(text) => with_key(text)?, .Err(why) => return .Err(why.clone()) }
     let started: Option<Wire> = try Wire.start_with(r, way)
@@ -228,10 +229,10 @@ priv fn deliver(folder: str, r: Request, way: Result<str, str>, most: u64) -> Re
     if got.status == 0 { .Err(got.error.clone()) } else { .Ok(got) }
 }
 
-/// The saved requests in a folder and in the folders inside it, without the WebSockets. They are in the order of the list.
+/// The saved requests in a folder and in the folders inside it, without WebSockets and gRPC. They are in the order of the list.
 pub fn in_folder(list: Vec<Saved>, dir: str) -> Vec<str> {
     let out: Vec<str> = []
-    for s in list { for d in folders_of(s.name) { if same_name(d, dir) && !is_socket(s.request.url) { out.push(s.name.clone()) } } }
+    for s in list { for d in folders_of(s.name) { if same_name(d, dir) && !beyond_curl(s.request.url) { out.push(s.name.clone()) } } }
     out
 }
 

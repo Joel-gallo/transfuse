@@ -1,0 +1,127 @@
+/// gRPC. The ones that say "real" need the servers in `tests/grpc` and `TRANSFUSE_GRPC=1`.
+namespace transfuse.app
+
+test "a gRPC address has a server and a method" {
+    assert transfuse.is_rpc(" GRPCS://a.test") && transfuse.is_rpc("grpc://a") && !transfuse.is_rpc("https://a.test/grpc://")
+    assert transfuse.split_rpc(" grpc://a.test:1/shop.Orders/Echo ") == ("grpc://a.test:1", "/shop.Orders/Echo")
+    assert transfuse.split_rpc("grpc://a.test") == ("grpc://a.test", "") && transfuse.split_rpc("grpc:") == ("grpc:", "")
+    assert transfuse.rpc_name("5") == "5 NOT_FOUND" && transfuse.rpc_name("99") == "99" && http_status("5 NOT_FOUND") == 404 && http_status("99") == 500
+}
+
+test "a connection for gRPC that fails says why" {
+    for (said, want) in [("encryption: no http/2", "a.test doesn't offer HTTP/2 with encryption, which gRPC needs"), ("encryption: x", "Could not set up encryption with a.test. Try grpc:// if the server has none"), ("certificate: name mismatch (1)", "This computer doesn't trust the certificate of a.test. It is for another server.")] {
+        assert transfuse.why_not("a.test", said, true) == want
+    }
+}
+
+/// Runs the window's loop until the reply, the messages or the error hold a text.
+priv fn heard_back(mut s: App, mut w: Option<transfuse.Rpc>, text: str) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } {
+    let end = transfuse.now_ms() + 8_000
+    while transfuse.now_ms() < end {
+        let _ = phone(mut s, mut w, "")
+        if s.reply.text.contains(text) || (s.result is .Some(r) && (r.error.contains(text) || r.rpc.contains(text))) { return true }
+        if s.ring is .None && !s.ringing && w is .None { break }
+        std.sys.Clock.sleep(std.time.millis(1))
+    }
+    std.sys.Stdio.eprintln("Waited for: $text\nGot: ${if s.result is .Some(r) { "${r.rpc} ${r.error}" } else { "" }} ${s.reply.text[0..std.text.floor_char_boundary(s.reply.text, std.num.min(s.reply.text.len(), 1500))]}")
+    false
+}
+
+/// What the Send button does, without the parts that are the same for every request.
+priv fn call_up(mut s: App, url: str, body: str) {
+    s.stop()
+    s.clear_reply()
+    s.url = url.clone()
+    s.body = transfuse.Code.of(body, "json", true)
+    s.sending = true
+    s.held = .Some(s.request())
+    s.ring = .Some(s.request())
+}
+
+test "real gRPC calls" {
+    provide { std.sys.Host } {
+        if std.sys.Env.var("TRANSFUSE_GRPC") is .None { return }
+        let dir = std.path.join(std.sys.Env.var("RUNNER_TEMP") ?? std.sys.Env.var("TMPDIR") ?? "/tmp", "transfuse-grpc")
+        let w: Option<transfuse.Rpc> = .None
+        defer if move w is .Some(old) { transfuse.Rpc.drop(move old) }
+        let s = App.start(dir)
+
+        // The methods, and a message to start from.
+        s.url = "grpc://127.0.0.1:8771"
+        s.finding = true
+        s.ring = .Some(s.request())
+        while s.ring is .Some(_) || s.ringing { let _ = phone(mut s, mut w, ""); std.sys.Clock.sleep(std.time.millis(1)) }
+        assert s.options(.Call).0 == ["Choose a method", "shop.Orders/Echo", "shop.Orders/Fail", "shop.Orders/Count", "shop.Orders/Add", "shop.Orders/Chat", "Look again"]
+        assert s.menu == .Some(.Call) && w is .None
+        tell(mut s, .Choose(.Call, 1))
+        assert s.url == "grpc://127.0.0.1:8771/shop.Orders/Echo"
+        for part in ["\"i64\": \"0\"", "\"size\": \"SMALL\"", "\"stock\": {}", "\"list\": []", "\"card\": \"\"", "\"itemName\": \"\"", "\"partId\": \"\""] { assert s.body.text.contains(part) }
+        assert !s.body.text.contains("\"cash\"") && s.body.text.contains("\"inside\": {}")
+
+        // Every kind of field there and back. The server's own JSON says that it understood them.
+        let all = "{\"d\": -1.5, \"f\": 0.25, \"i32\": -7, \"i64\": \"-9007199254740993\", \"u32\": 4294967295, \"u64\": \"18446744073709551615\", \"s32\": -2147483648, \"s64\": \"-9223372036854775808\", \"x32\": 4294967295, \"x64\": \"18446744073709551615\", \"y32\": -5, \"y64\": \"-6\", \"yes\": true, \"text\": \"é \\\"q\\\"\", \"raw\": \"AAH/\", \"size\": \"LESS\", \"list\": [1, -2, 300], \"names\": [\"a\", \"\"], \"sizes\": [\"SMALL\", \"LARGE\"], \"stock\": {\"pen \\\"x\\\"\": 3, \"none\": 0}, \"items\": {\"-5\": {\"itemName\": \"five\"}}, \"flags\": {\"false\": \"SMALL\", \"true\": \"LARGE\"}, \"item\": {\"itemName\": \"a\", \"inside\": {\"itemName\": \"b\"}}, \"more\": [{}, {\"itemName\": \"c\"}], \"cash\": true, \"maybe\": 0, \"part\": {\"partId\": \"p\"}}"
+        call_up(mut s, "grpc://127.0.0.1:8771/shop.Orders/Echo", all)
+        assert heard_back(mut s, mut w, "0 OK")
+        let back: Option<std.json.Value> = try std.json.decode_value_bytes(std.bytes.of_str(s.reply.text), 200)
+        let sent: Option<std.json.Value> = try std.json.decode_value_bytes(std.bytes.of_str(all), 200)
+        let theirs: Option<std.json.Value> = try std.json.decode_value_bytes(std.bytes.of_str(transfuse.text_of(back ?? .Null, "json")), 200)
+        for key in ["d", "f", "i32", "i64", "u32", "u64", "s32", "s64", "x32", "x64", "y32", "y64", "yes", "text", "raw", "size", "list", "names", "sizes", "item", "more", "cash", "maybe", "part"] {
+            let want = transfuse.member(sent ?? .Null, key).encode()
+            if transfuse.member(transfuse.member(back ?? .Null, "all"), key).encode() != want || transfuse.member(theirs ?? .Null, key).encode() != want {
+                std.sys.Stdio.eprintln("$key: $want\nours ${transfuse.member(transfuse.member(back ?? .Null, "all"), key).encode()}\ntheirs ${transfuse.member(theirs ?? .Null, key).encode()}")
+                assert false
+            }
+        }
+        // Maps come in any order.
+        for part in ["\"pen \\\"x\\\"\": 3", "\"none\": 0", "\"-5\": {", "\"itemName\": \"five\"", "\"true\": \"LARGE\"", "\"false\": \"SMALL\""] { assert s.reply.text.contains(part) }
+
+        // The names from the .proto file work too, and what is wrong isn't sent.
+        for (body, want) in [
+            ("{\"item\": {\"item_name\": \"z\"}}", "\"itemName\": \"z\""), ("", "\"json\": \"{}\""), ("{\"nope\": 1}", "Not sent. shop.All has no field called nope."), ("{\"i32\": 2147483648}", "Not sent. i32 can't be 2147483648."), ("{\"u32\": -1}", "Not sent. u32 can't be -1.")
+            ("{\"text\": 5}", "Not sent. text can't be 5."), ("{\"list\": 5}", "Not sent. list has to be a list, not 5."), ("{\"size\": \"HUGE\"}", "Not sent. size can't be \"HUGE\"."), ("{\"item\": []}", "Not sent. shop.All.Item has to be an object, not []."), ("{", "Not sent. The message isn't valid JSON.")
+        ] { call_up(mut s, "grpc://127.0.0.1:8771/shop.Orders/Echo", body); assert heard_back(mut s, mut w, want) && w is .None }
+
+        call_up(mut s, "grpc://127.0.0.1:8771/shop.Orders/Fail", "{\"n\": 5}")
+        assert heard_back(mut s, mut w, "5 NOT_FOUND") && s.reply.text == "no order, 100% sure: é" && s.result is .Some(r) && r.status == 404
+
+        // Many messages back, and one that never ends.
+        call_up(mut s, "grpc://127.0.0.1:8771/shop.Orders/Count", "{\"n\": 2000}")
+        assert heard_back(mut s, mut w, "  0 OK") && s.talk.came == 2000 && s.reply.text.contains("< {\"n\": 2000}") && s.talk.line is .Off
+        call_up(mut s, "grpc://127.0.0.1:8771/shop.Orders/Count", "{}")
+        assert heard_back(mut s, mut w, "< {\"n\": 3}") && s.talk.line is .Closing
+        tell(mut s, .HangUp)
+        assert heard_back(mut s, mut w, "  Stopped") && w is .None && s.talk.line is .Off
+
+        // Many messages there, and both ways.
+        call_up(mut s, "grpc://127.0.0.1:8771/shop.Orders/Add", "{\"n\": 40}")
+        assert heard_back(mut s, mut w, "> {\"n\": 40}") && s.talk.line is .Open
+        s.talk.say.push("{\"n\": 2}")
+        s.talk.say.push("{\"x\": 2}")
+        assert heard_back(mut s, mut w, "Not sent. shop.Number has no field called x.")
+        tell(mut s, .HangUp)
+        assert heard_back(mut s, mut w, "< {\"n\": 42}") && heard_back(mut s, mut w, "  0 OK") && s.talk.sent == 2
+        s.headers = transfuse.Code.of("X-Token: abc\n# Off: 1", "headers", true)
+        call_up(mut s, "grpc://127.0.0.1:8771/shop.Orders/Chat", "{\"text\": \"heads\"}")
+        assert heard_back(mut s, mut w, "\"x-token\": \"abc\"") && s.reply.text.contains("\"text\": \"got heads\"")
+        s.talk.say.push("{\"text\": \"big\"}")
+        assert heard_back(mut s, mut w, "(cut off, 3.00 MB in all)")
+        s.talk.say.push("{\"text\": \"${std.text.repeat("x", 2_000_000)}\"}")
+        assert heard_back(mut s, mut w, "\"text\": \"got xxx") && s.talk.came == 3
+        tell(mut s, .HangUp)
+        assert heard_back(mut s, mut w, "  0 OK") && w is .None
+
+        // Servers that describe themselves in the older way, or not at all, and ones that aren't right.
+        for (url, want) in [
+            ("grpc://127.0.0.1:8773/shop.Orders/Fail", "0 OK"), ("grpc://127.0.0.1:8774/shop.Orders/Fail", "The server doesn't list its methods. Check the address"), ("grpc://127.0.0.1:8771/shop.Orders/Nope", "The server has no method shop.Orders/Nope.")
+            ("grpc://127.0.0.1:8771", "Choose a method first"), ("grpc://127.0.0.1:9/a.B/C", "The server 127.0.0.1 refused the connection"), ("grpc://nosuch.invalid/a.B/C", "Could not find the server nosuch.invalid")
+            ("grpc://a b\"'/", "This address isn't right"), ("grpc://127.0.0.1:8772/a.B/C", "Try grpcs:// if it uses encryption")
+        ] { call_up(mut s, url, "{\"n\": 0}"); assert heard_back(mut s, mut w, want) && w is .None }
+        // Windows starts the app itself for these, so tests/drive-windows.ps1 tries it there.
+        if transfuse.WINDOWS { return }
+        for (url, want) in [("grpcs://localhost:8772/shop.Orders/Fail", "doesn't trust the certificate of localhost"), ("grpcs://127.0.0.1:8771/shop.Orders/Fail", "Could not set up encryption with 127.0.0.1")] { call_up(mut s, url, "{\"n\": 0}"); assert heard_back(mut s, mut w, want) }
+        if std.sys.Env.var("TRANSFUSE_WSS") is .None { return }
+        for (url, want) in [("grpcs://demo.connectrpc.com/connectrpc.eliza.v1.ElizaService/Say", "\"sentence\": \""), ("grpcs://pubsub.googleapis.com/google.pubsub.v1.Publisher/ListTopics", "doesn't list its methods")] { call_up(mut s, url, "{}"); assert heard_back(mut s, mut w, want) }
+        call_up(mut s, "grpcs://demo.connectrpc.com/connectrpc.eliza.v1.ElizaService/Introduce", "{\"name\": \"Ann\"}")
+        assert heard_back(mut s, mut w, "  0 OK") && s.talk.came > 1
+    }
+}

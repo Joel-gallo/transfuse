@@ -17,7 +17,7 @@ test "a connection that fails says why" {
         ("verify error:num=62:hostname mismatch", "$cert It is for another server."), ("certificate: RemoteCertificateNameMismatch", "$cert It is for another server."), ("certificate: RemoteCertificateChainErrors UntrustedRoot", cert)
         ("error:0A00010B:SSL routines::wrong version number", "Could not set up encryption with a.test. Try ws:// if the server has none")
         ("BIO_lookup_ex:system lib:Name or service not known", "Could not find the server a.test"), ("connect: Connection refused", "The server a.test refused the connection"), ("", "Could not connect to a.test")
-    ] { assert transfuse.why_not("a.test", said) == want }
+    ] { assert transfuse.why_not("a.test", said, false) == want }
 }
 
 /// Runs the window's loop until the messages or the error hold a text.

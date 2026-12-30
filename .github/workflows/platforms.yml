@@ -79,8 +79,9 @@ jobs:
         if: matrix.part == 'test'
         run: |
           nohup python3 tests/server.py >/dev/null 2>&1 &
-          sleep 2
-          TRANSFUSE_LIVE=1 TRANSFUSE_WSS=1 blood test
+          nohup sh tests/grpc/run.sh >/dev/null 2>&1 &
+          for port in 8765 8771 8772 8773 8774; do until (exec 3<>"/dev/tcp/localhost/$port") 2>/dev/null; do sleep .2; done; done
+          TRANSFUSE_LIVE=1 TRANSFUSE_WSS=1 TRANSFUSE_GRPC=1 blood test
       - name: Build
         if: matrix.part == 'app'
         run: |
@@ -111,6 +112,7 @@ jobs:
         if: matrix.part == 'app'
         run: |
           nohup python3 tests/server.py >/dev/null 2>&1 &
+          nohup sh tests/grpc/run.sh >/dev/null 2>&1 &
           until curl -s localhost:8765/seen; do sleep .1; done
           python3 tests/mcp.py build/transfuse-linux-x86_64.AppImage
           python3 tests/cli.py build/transfuse-linux-x86_64.AppImage
@@ -170,11 +172,11 @@ jobs:
         if: matrix.part == 'test'
         run: |
           $s = Start-Process python tests/server.py -PassThru -WindowStyle Hidden
-          Start-Sleep 3
-          $env:TRANSFUSE_LIVE = '1'; $env:TRANSFUSE_WSS = '1'
+          $g = ./tests/grpc/run.ps1
+          $env:TRANSFUSE_LIVE = '1'; $env:TRANSFUSE_WSS = '1'; $env:TRANSFUSE_GRPC = '1'
           blood test
           if ($LASTEXITCODE) { exit 1 }
-          Stop-Process $s
+          Stop-Process $s, $g
           # Removing a client certificate also removes what Windows kept of it.
           $left = @(Get-ChildItem Cert:\CurrentUser\Transfuse) + @(Get-ChildItem "$env:APPDATA\Microsoft\Crypto\Keys" -Force -ErrorAction SilentlyContinue)
           if ($left) { $left; throw 'A client certificate was left behind' }
@@ -207,6 +209,7 @@ jobs:
         if: matrix.part == 'app'
         run: |
           $s = Start-Process python tests/server.py -PassThru -WindowStyle Hidden
+          $g = ./tests/grpc/run.ps1
           while (!(curl.exe -s localhost:8765/seen)) { Start-Sleep -Milliseconds 100 }
           python tests/mcp.py build/Transfuse.exe
           if ($LASTEXITCODE) { exit 1 }

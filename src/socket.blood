@@ -7,9 +7,9 @@ pub fn is_socket(url: str) -> bool {
 }
 
 /// The largest message to take in.
-priv const MESSAGE_MAX: u64 = 67_108_864
+const MESSAGE_MAX: u64 = 67_108_864
 /// How long to wait for a connection, and for the server to say goodbye.
-priv const OPEN_MS: u64 = 30_000
+const OPEN_MS: u64 = 30_000
 priv const CLOSE_MS: u64 = 2_000
 /// How much of the server's first answer to keep.
 priv const HEAD_MAX: u64 = 65_536
@@ -85,7 +85,7 @@ pub fn Socket.open(r: Request) -> Result<Socket, str> needs { std.sys.Process, s
         .Err(.BadHeader { .. }) => return .Err("One of the headers has a character that isn't allowed")
         .Err(_) => return .Err("This address isn't right for a WebSocket. It should look like wss://example.com/path")
     }
-    let pipe: Option<Pipe> = try Pipe.open(at.host, port, tls)
+    let pipe: Option<Pipe> = try Pipe.open(at.host, port, tls, false, "")
     let .Some(pipe) = move pipe else {
         return .Err(match std.os.target() {
             .Linux => "Could not start ${if tls { "openssl" } else { "bash" }}. WebSockets need it."

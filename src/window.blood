@@ -16,4 +16,8 @@ extern service MacWindow {
     fn light() -> bool = "transfuse_window_light"
     /// Lets `transfuse run` write to the terminal it was started in.
     fn console() = "transfuse_window_console"
+    /// The app's own file, on Windows. See `Pipe.open`.
+    fn path(mut out: [u8]) -> i32 = "transfuse_window_path"
+    /// Carries bytes to a server and back until one side ends, on Windows. See src/pipe_win.c.
+    fn pipe(host: [u8], port: u32) -> i32 = "transfuse_window_pipe"
 }

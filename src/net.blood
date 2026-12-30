@@ -9,6 +9,8 @@ pub struct Reply {
     error: str = ""
     head: str = ""
     body: Vec<u8> = []
+    /// The answer of a gRPC call, such as `5 NOT_FOUND`.
+    rpc: str = ""
 }
 
 const AGENT: str = "Transfuse/0.15"
