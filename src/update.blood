@@ -64,6 +64,9 @@ pub fn newer(reply: str) -> Option<str> {
     .None
 }
 
+/// Whether a reply is a version at all.
+pub fn is_version(text: str) -> bool { version_parts(text.trim()) is .Some(_) }
+
 priv fn version_parts(text: str) -> Option<Vec<u64>> {
     if text.len() > 20 { return .None }
     let out: Vec<u64> = []

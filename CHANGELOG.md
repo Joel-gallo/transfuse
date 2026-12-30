@@ -8,6 +8,7 @@ Transfuse 0.9.2 fixes problems on Windows, 0.10.0 looks for updates, 0.11.0 adds
 
 - **0.12.0:** A history. Click History at the bottom of the list to see the last 200 requests you sent, with their status, and click one to open it again. It stays on your computer, and you can clear it or turn it off in Settings.
 - **0.12.0:** A Settings page, from the bottom of the list, the menu bar or Command-comma (Ctrl-comma on Windows and Linux). The switch for the update check is there now.
+- **0.12.0:** A Check now button in Settings looks for a new version right away and says if you have the newest one. It works with the daily check off too, and sends nothing about your app.
 - **0.12.0:** The Mac app has an icon. Before, it had the icon of any program.
 - **0.11.0:** WebSockets. An address that starts with `ws://` or `wss://` opens one. Write messages on the left and read the conversation on the right. Headers, variables, tokens, passwords and OAuth 2.0 work. The request is saved as a `.http` file like any other.
 - **0.11.0:** The daily update check also says how many requests were sent since the last one. It doesn't say what they were or where they went. The app explains this once before it sends the number, and turning the check off also turns off the count.

@@ -49,6 +49,7 @@ pub enum Msg {
     Updates(bool)
     /// Opens the page of the new version.
     GetNew
+    CheckNow
     /// Opens or closes the settings.
     Settings
     /// Shows the history in the list, or the saved requests again.
@@ -95,6 +96,9 @@ pub struct Talk {
     /// When something last happened.
     last_ms: u64 = 0
 }
+
+/// How the check for a new version went that the user asked for.
+pub enum Check { None, Asking, Newest, Failed }
 
 pub struct App {
     /// The font of the headers, the body and the reply.
@@ -164,6 +168,9 @@ pub struct App {
     look_ms: u64 = 0
     newer: str = ""
     get_new: bool = false
+    /// The check that the user asked for, and whether it is the one on its way.
+    check: Check = .None
+    by_hand: bool = false
     update_url: str = transfuse.UPDATE_URL
     settings: bool = false
     /// The requests that were sent, the newest last, and whether they are kept.
@@ -451,6 +458,7 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
             transfuse.keep_sent(s.folder, on, 0)
         }
         .GetNew => s.get_new = true
+        .CheckNow => s.check = .Asking
         .Settings => s.settings = !s.settings
         .History => { s.on_past = !s.on_past; s.find = "" }
         .KeepHistory(on) => {
@@ -1005,6 +1013,17 @@ fn look(mut s: App, mut asked: Option<transfuse.Wire>) -> bool needs { std.sys.F
     if s.get_new { s.get_new = false; let _ = transfuse.open_page(transfuse.RELEASES) }
     let today = transfuse.now_s() / 86_400
     if std.mem.replace(mut asked, .None) is .Some(w) {
+        if s.by_hand {
+            if !w.pump() { keep(mut asked, move w); return false }
+            let got = transfuse.Wire.finish(move w)
+            let text = std.text.from_utf8_lossy(got.body)
+            s.by_hand = false
+            // Something else can answer, such as the sign-in page of a hotel.
+            if got.status != 200 || !transfuse.is_version(text) { s.check = .Failed; return true }
+            s.newer = transfuse.newer(text) ?? ""
+            s.check = if s.newer.is_empty() { .Newest } else { .None }
+            return true
+        }
         if s.looked == "off" { transfuse.Wire.drop(move w); return false }
         if !w.pump() { keep(mut asked, move w); return false }
         let got = transfuse.Wire.finish(move w)
@@ -1014,6 +1033,12 @@ fn look(mut s: App, mut asked: Option<transfuse.Wire>) -> bool needs { std.sys.F
         if s.told > 0 { transfuse.keep_sent(s.folder, true, s.told) }
         s.newer = transfuse.newer(std.text.from_utf8_lossy(got.body)) ?? ""
         return !s.newer.is_empty()
+    }
+    if s.check is .Asking {
+        // This says nothing about the app, so it isn't counted. It also works with the daily check off.
+        let sent: Option<transfuse.Wire> = try transfuse.Wire.start(transfuse.Request { url: s.update_url.clone() })
+        if move sent is .Some(w) { s.by_hand = true; keep(mut asked, move w) } else { s.check = .Failed }
+        return s.check is .Failed
     }
     let now = transfuse.now_ms()
     if s.looked.is_empty() || now < s.look_ms { return false }

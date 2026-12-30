@@ -101,8 +101,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             seen.append(self.command + " " + self.path)
         if self.path == "/seen":
             out = json.dumps(seen[-20:]).encode()
-        elif self.path.startswith("/latest?version="):
-            out = b"99.0.0\n"
+        elif self.path.startswith("/latest"):
+            out = {"/latest/same": b"0.0.1\n", "/latest/wrong": b"<html>Sign in</html>"}.get(self.path, b"99.0.0\n")
         elif self.path == "/users":
             out = b'{"users":[{"id":1,"name":"Ada Lovelace","langs":["\xe6\x97\xa5\xe6\x9c\xac\xe8\xaa\x9e","\xc3\xa9"],"admin":true},{"id":2,"name":"Alan Turing","admin":false}],"page":1,"next":null}'
         elif self.path == "/moved":

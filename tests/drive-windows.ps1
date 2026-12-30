@@ -164,6 +164,7 @@ if (!(Test-Path "$box\Old\Old ping.http")) { Fail 'importing .bru files' }
 Import postman-backup.zip backup Billing\Pay.http
 if (!(Test-Path "$box\Billing\Pay.http") -or !(Select-String -Quiet -SimpleMatch 'GET {{host}}/users' "$box\Shop 2\Users\List.http")) { Fail 'importing a Postman backup' }
 
+Keys '^,'; Click 945 312; Start-Sleep 3; Shot settings; Keys '{ESC}'   # Check now, in the settings
 Click 600 66; Keys '{END}'; Keys '?changed=1'
 Keys '%{F4}'
 if (!(WaitFor { $p.HasExited })) { Fail 'closing' }

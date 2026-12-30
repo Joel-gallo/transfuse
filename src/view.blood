@@ -221,7 +221,18 @@ priv fn settings(s: App, mut v: ui.View<Msg>, w: f32) {
             ui.kit.button(mut v, "switch", if kept { "Turn off" } else { "Turn on" }, small, .Dark, .KeepHistory(!kept))
         }
         setting(mut v, "folder", "Saved requests", s.folder, ink, quiet) { mut v => ui.kit.button(mut v, "show", "Open folder", small, .Dark, .ShowFolder) }
-        setting(mut v, "version", "Version", "Transfuse ${transfuse.VERSION}", ink, quiet) { mut v => }
+        let about = match s.check {
+            .Newest => ". You have the newest version."
+            .Failed => ". Could not check for a new version. Try again later."
+            _ => if s.newer.is_empty() { "" } else { ". Transfuse ${s.newer} is out." }
+        }
+        setting(mut v, "version", "Version", "Transfuse ${transfuse.VERSION}$about", ink, quiet) { mut v =>
+            if s.newer.is_empty() {
+                ui.kit.button(mut v, "check", if s.check is .Asking { "Checking..." } else { "Check now" }, small, .Dark, .CheckNow)
+            } else {
+                ui.kit.button(mut v, "get", "Get ${s.newer}", ui.kit.ButtonStyle { kind: .Primary, size: .Sm }, .Dark, .GetNew)
+            }
+        }
     }
 }
 

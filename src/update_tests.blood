@@ -69,3 +69,26 @@ test "it explains itself first, and looks only after that" {
         std.sys.Fs.remove(std.path.join(dir, ".updates"))?
     }
 }
+
+test "Check now says how it went, and tells the server nothing" {
+    provide { std.sys.Host } {
+        if std.sys.Env.var("TRANSFUSE_LIVE") is .None { return }
+        let dir = std.path.join(std.sys.Env.var("RUNNER_TEMP") ?? std.sys.Env.var("TMPDIR") ?? "/tmp", "transfuse-check-now")
+        let asked: Option<transfuse.Wire> = .None
+        defer if move asked is .Some(w) { transfuse.Wire.drop(move w) }
+        let s = App.start(dir)
+        // It works with the daily check off, and leaves it off.
+        tell(mut s, .Updates(false))
+        for (url, newer) in [("127.0.0.1:8765/latest/same", ""), ("127.0.0.1:8765/latest/wrong", ""), ("127.0.0.1:1/latest", ""), ("127.0.0.1:8765/latest", "99.0.0")] {
+            s.update_url = url.clone()
+            tell(mut s, .CheckNow)
+            assert s.check is .Asking
+            let end = transfuse.now_ms() + 10_000
+            while !look(mut s, mut asked) && transfuse.now_ms() < end { std.sys.Clock.sleep(std.time.millis(1)) }
+            assert s.newer == newer && s.looked == "off" && asked is .None && !s.by_hand
+            assert if url.ends_with("same") { s.check is .Newest } else if newer.is_empty() { s.check is .Failed } else { s.check is .None }
+            assert !look(mut s, mut asked) && asked is .None
+        }
+        std.sys.Fs.remove(std.path.join(dir, ".updates"))?
+    }
+}
