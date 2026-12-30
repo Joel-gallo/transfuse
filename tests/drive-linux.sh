@@ -61,7 +61,9 @@ fail() { shot failed; echo "FAILED: $1"; exit 1; }
 
 sleep 2
 echo "RESULT memory idle: $(memory) KB"
-say 'localhost:8765/users'; key Return; sent 'GET /users'
+printf 'nothing' | xclip -selection clipboard; click 750 338; shot welcome   # Paste a curl command, on the first screen
+printf 'curl localhost:8765/users' | xclip -selection clipboard; click 750 338
+click 700 66; key Return; sent 'GET /users'
 shot reply
 echo "RESULT memory with a reply: $(memory) KB"
 expect 'Ada Lovelace' || fail 'copying a reply'
