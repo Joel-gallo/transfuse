@@ -12,8 +12,18 @@ test "curl commands from browsers and docs become requests" {
     assert read("curl https://a.test/?a=1&b=2 -I") == Request { method: "HEAD", url: "https://a.test/?a=1&b=2" }
     assert read("curl -o out.txt -w '%{http_code}' -u ann:p:w https://a.test").headers == "Authorization: Basic ann:p:w"
     assert read("curl --digest -uann:pw https://a.test").headers == "Authorization: Digest ann:pw"
-    assert read("curl --json '{}' https://a.test") == Request { method: "POST", url: "https://a.test", headers: "Content-Type: application/json", body: "{}" }
     assert from_curl("curl -s") is .None && from_curl("curly a.test") is .None && from_curl("curl 'a.test") is .Some(_) && from_curl("curl \\") is .None && from_curl("curl a.test -H") is .Some(_)
+}
+
+test "curl --json supplies Accept unless a header overrides it" {
+    let r = read("curl --json '{}' https://a.test")
+    assert r == Request { method: "POST", url: "https://a.test", headers: "Content-Type: application/json\nAccept: application/json", body: "{}" }
+    assert read(r.to_curl()) == r
+    assert read("curl -H 'aCcEpT: text/plain' --json '{}' a.test").headers == "aCcEpT: text/plain\nContent-Type: application/json"
+    assert read("curl --json '{}' -H 'Accept:' a.test").headers == "Content-Type: application/json"
+    assert read("curl --json '{}' -H 'Accept;' a.test").headers == "Accept: \nContent-Type: application/json"
+    assert read("curl --json '{}' -H 'Content-Type: application/problem+json' a.test").headers == "Content-Type: application/problem+json\nAccept: application/json"
+    assert read("curl -d '{}' a.test").headers == "Content-Type: application/json"
 }
 
 test "a pasted command can't pick a file" {

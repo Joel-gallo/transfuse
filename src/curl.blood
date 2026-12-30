@@ -164,6 +164,7 @@ pub fn from_curl(text: str) -> Option<(Request, Vec<str>)> {
     let parts: Vec<str> = []
     let form = false
     let json = false
+    let accept = false
     let file = false
     let query = false
     let user: Option<str> = .None
@@ -206,6 +207,8 @@ pub fn from_curl(text: str) -> Option<(Request, Vec<str>)> {
                 }
                 "header" => {
                     let colon = v.find(":") ?? 0
+                    // Even an explicit removal (Accept:) overrides the default from --json.
+                    if same_name(v[0..colon].trim(), "accept") || same_name(v.trim(), "accept;") { accept = true }
                     if v.starts_with("@") { notes.push("the headers from a file") }
                     // `Name;` is a header without a value, and `Name:` takes one of curl's own away.
                     else if colon == 0 && v.ends_with(";") { add_header(mut r, v[0..v.len() - 1], "", false) }
@@ -273,6 +276,7 @@ pub fn from_curl(text: str) -> Option<(Request, Vec<str>)> {
         let plain = json || text.trim().starts_with("{") || text.trim().starts_with("[")
         if type_in(r.headers).is_empty() { r.headers = with_type(r.headers, if plain { "application/json" } else { FORM_TYPE }) }
     }
+    if json && !accept { add_header(mut r, "Accept", "application/json", false) }
     if r.method.is_empty() { r.method = if !query && (form || file || !data.is_empty()) { "POST" } else { "GET" } }
     if user is .Some(u) {
         let pairs = name_and_password(u)
