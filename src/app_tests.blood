@@ -59,6 +59,8 @@ test "a reply stays marked after editing and saving until a fresh reply arrives"
         tell(mut s, .Send)
         s.arrived(sample())
         assert !s.previous_reply()
+        tell(mut s, .Check { i: 0, text: .Some("status is 200") })
+        assert !s.previous_reply() && s.dirty
         tell(mut s, .Act { which: .Body, act: .Insert { text: "hi" }, pane: transfuse.Pane {} })
         assert s.previous_reply()
         tell(mut s, .New)

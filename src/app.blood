@@ -373,6 +373,11 @@ priv fn App.show(mut s: App, r: transfuse.Request) {
 /// Notes that something was typed. A saved request is written shortly after.
 priv fn App.edited(mut s: App, mut cmds: ui.Cmds<Msg>) {
     s.revision += 1
+    s.noted(mut cmds)
+}
+
+/// The same for what isn't sent, such as a check. The reply on show still belongs to the request.
+priv fn App.noted(mut s: App, mut cmds: ui.Cmds<Msg>) {
     s.dirty = true
     s.save_soon(mut cmds)
 }
@@ -688,8 +693,7 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
         .Name(t) => {
             if transfuse.split_name(t).0 != transfuse.split_name(s.name).0 { s.revision += 1 }
             s.name = move t
-            s.dirty = true
-            s.save_soon(mut cmds)
+            s.noted(mut cmds)
         }
         .Menu(pick) => {
             if listed == .Some(pick) { return }
@@ -763,8 +767,8 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
         .SignOut => transfuse.sign_out(s.folder, s.filled(s.name, s.request()).0)
         .Row { live, i, row } => { if s.table() is .Some(t) { s.put(s.request().with_row(t, live, i, row)); s.edited(mut cmds) } }
         .Flip { live, i } => { if s.table() is .Some(t) { s.put(s.request().flipped(t, live, i)); s.edited(mut cmds) } }
-        .Rule { i, rule } => { s.headers = transfuse.Code.of(transfuse.with_rule(s.headers.text, i, rule), "headers", true); s.edited(mut cmds) }
-        .Check { i, text } => { s.headers = transfuse.Code.of(transfuse.with_check(s.headers.text, i, text), "headers", true); s.edited(mut cmds) }
+        .Rule { i, rule } => { s.headers = transfuse.Code.of(transfuse.with_rule(s.headers.text, i, rule), "headers", true); s.noted(mut cmds) }
+        .Check { i, text } => { s.headers = transfuse.Code.of(transfuse.with_check(s.headers.text, i, text), "headers", true); s.noted(mut cmds) }
         .PickFile(want) => s.choosing = .Some(want)
         .Run(dir) => {
             let _ = s.store()
