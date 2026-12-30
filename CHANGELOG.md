@@ -2,7 +2,7 @@
 
 ## 2026-12-29
 
-Transfuse 0.2.0 adds Bruno, 0.3.0 adds MCP, 0.4.0 adds Postman backups, 0.5.0 adds environments and folders, 0.6.0 adds more sign-ins, 0.7.0 adds tables for queries and forms, with file upload, 0.8.0 adds curl commands, and 0.9.0 runs whole folders. Everything else under Added came with 0.1.0.
+Transfuse 0.2.0 adds Bruno, 0.3.0 adds MCP, 0.4.0 adds Postman backups, 0.5.0 adds environments and folders, 0.6.0 adds more sign-ins, 0.7.0 adds tables for queries and forms, with file upload, 0.8.0 adds curl commands, 0.9.0 runs whole folders, and 0.9.1 is smaller. Everything else under Added came with 0.1.0.
 
 ### Added
 
@@ -28,7 +28,8 @@ Transfuse 0.2.0 adds Bruno, 0.3.0 adds MCP, 0.4.0 adds Postman backups, 0.5.0 ad
 
 ### Changed
 
-- **Next version:** The Mac app has a new ID, `com.transfuseapp.transfuse`. Saved requests stay where they are, in `~/Transfuse`.
+- **0.9.1:** The app is a lot smaller, with the same features. It is now optimized as a whole when it is built.
+- **0.9.1:** The Mac app has a new ID, `com.transfuseapp.transfuse`. Saved requests stay where they are, in `~/Transfuse`.
 - **0.6.0:** The app is smaller, although it does more. If it crashes, the report no longer names the line of code.
 - **0.5.0:** An import keeps its folders, variables and environments. Before, folders became part of the name, such as `Shop - Users - List`, and values were written into every request, so you couldn't switch later. Requests imported before stay as they are.
 - Transfuse is now open source under the MIT License, including the versions already released. Before, larger companies needed a paid license.

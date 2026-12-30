@@ -4,8 +4,15 @@
 # put a newer clang in .toolchain/ or set BLOOD_CC.
 set -eu
 cd "$(dirname "$0")/.."
+lto=off
 if [ -z "${BLOOD_CC:-}" ] && [ -x .toolchain/bin/clang ]; then
   export BLOOD_CC="$PWD/.toolchain/bin/clang"
+  # With LLVM's linker beside that clang, the app gets 0.3 MB smaller.
+  if [ -x .toolchain/bin/ld64.lld ]; then
+    cp tools/clang.sh .toolchain/bin/clang-small
+    export BLOOD_CC="$PWD/.toolchain/bin/clang-small"
+    lto=full
+  fi
 fi
 SDKROOT=$(xcrun --show-sdk-path)
 export SDKROOT
@@ -19,7 +26,7 @@ fi
 rm -rf "$app"
 # --strip-blame leaves out the source lines that a crash would name, 0.2 MB. Every check stays.
 mkdir -p "$app/Contents/MacOS"
-blood build transfuse.app.main --opt z --strip-blame --target "$target" -o "$app/Contents/MacOS/transfuse"
+blood build transfuse.app.main --opt z --lto "$lto" --strip-blame --target "$target" -o "$app/Contents/MacOS/transfuse"
 strip -x "$app/Contents/MacOS/transfuse"
 cat > "$app/Contents/Info.plist" <<'P'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -29,7 +36,7 @@ cat > "$app/Contents/Info.plist" <<'P'
   <key>CFBundleIdentifier</key><string>com.transfuseapp.transfuse</string>
   <key>CFBundleExecutable</key><string>transfuse</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.9.0</string>
+  <key>CFBundleShortVersionString</key><string>0.9.1</string>
   <key>LSMinimumSystemVersion</key><string>15.0</string>
   <key>NSHighResolutionCapable</key><true/>
 </dict></plist>

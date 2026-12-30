@@ -49,7 +49,8 @@ jobs:
       - name: Build
         run: |
           mkdir -p build/transfuse
-          blood build transfuse.app.main --opt z --strip-blame -o build/transfuse/transfuse
+          sudo cp tools/clang.sh /usr/lib/llvm-19/bin/clang-small
+          BLOOD_CC=/usr/lib/llvm-19/bin/clang-small blood build transfuse.app.main --opt z --lto full --strip-blame -o build/transfuse/transfuse
           strip build/transfuse/transfuse
           cp /usr/local/lib/libwgpu_native.so build/transfuse/
           strip build/transfuse/libwgpu_native.so
@@ -104,7 +105,10 @@ jobs:
       - name: Build
         run: |
           mkdir build
-          blood build transfuse.app.main --opt z --strip-blame -o build/Transfuse.exe
+          # `--lto full` asks for these two functions once it is too late to find them.
+          $env:LINK = '/INCLUDE:__truncsfhf2 /INCLUDE:__extendhfsf2'
+          blood build transfuse.app.main --opt z --lto full --strip-blame -o build/Transfuse.exe
+          if ($LASTEXITCODE) { exit 1 }
           Compress-Archive build/Transfuse.exe build/transfuse-windows-x86_64.zip
           Get-ChildItem build
       - name: Use it

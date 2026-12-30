@@ -1,6 +1,6 @@
 # Transfuse
 
-A 1.8 MB API client for Mac, Windows and Linux. It imports your Postman and Bruno collections and needs no account. Written in [Blood](https://blood-lang.org).
+A 1.6 MB API client for Mac, Windows and Linux. It imports your Postman and Bruno collections and needs no account. Written in [Blood](https://blood-lang.org).
 
 [![Watch the 21-second film](docs/film.jpg)](docs/film.mp4)
 
@@ -120,15 +120,15 @@ If a service needs more settings, add them to the line in Headers, such as `audi
 
 ## Size and memory
 
-Transfuse 0.1.0 and Postman 12.42.3, on the same machine for each system, on 29 December 2026.
+Postman 12.42.3 and Transfuse, on the same machine for each system. The sizes are from Transfuse 0.9.1 and the memory is from 0.1.0, on 29 and 30 December 2026.
 
 | | Transfuse | Postman |
 |---|---|---|
-| **Mac**, installed | 1.7 MB | 479 MB |
+| **Mac**, installed | 1.6 MB | 479 MB |
 | **Mac**, memory when idle | 59 MB | about 400 MB |
-| **Windows**, installed | 1.8 MB | 583 MB |
+| **Windows**, installed | 1.95 MB | 583 MB |
 | **Windows**, memory when idle | 82 MB | 361 MB |
-| **Linux**, installed | 9.3 MB | 580 MB |
+| **Linux**, installed | 9.4 MB | 580 MB |
 | **Linux**, memory when idle | 162 MB | 556 MB |
 
 - Postman was on its first screen, before any request. It also does far more than Transfuse, and that is part of the difference.
@@ -209,6 +209,7 @@ For other tools, add this to their MCP settings. On Windows and Linux, use the p
 
 ## Good to know
 
+- **No tracking.** The app goes online only for requests that you or your AI tools send, and for the sign-ins you set up. It doesn't count or report what you do.
 - Files in `~/Transfuse` are plain text. A token in a header or an environment is stored as you typed it.
 - An address without `http://` or `https://` uses `https`, or `http` for this Mac.
 - A body without a `Content-Type` header is sent as JSON if it starts with `{` or `[`, and as plain text otherwise.
@@ -227,6 +228,8 @@ All of the app's own code is Blood. It relies on two things that are not:
 ## Build and test
 
 You need Blood 0.0.25 and a Clang newer than Apple's version 16 ([anomalyco/blood#1926](https://github.com/anomalyco/blood/issues/1926)). Put it in `.toolchain/` or set `BLOOD_CC`.
+
+For an app as small as the released one, also put LLVM's linker in `.toolchain/bin/`, as `ld64.lld`. Without it the app works the same and is about 0.3 MB larger.
 
 ```sh
 tools/bundle.sh   # makes build/Transfuse.app
