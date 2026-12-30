@@ -15,6 +15,10 @@ Transfuse 0.9.2 fixes problems on Windows, 0.10.0 looks for updates, 0.11.0 adds
 - **0.11.0:** The daily update check also says how many requests were sent since the last one. It doesn't say what they were or where they went. The app explains this once before it sends the number, and turning the check off also turns off the count.
 - **0.10.0:** The app looks for a new version once a day, and shows a button when there is one. It sends only its version, your system, and whether it is the first check of the day, the week or four weeks. You can turn it off at the bottom of the list. The app explains this before the first check.
 
+### Changed
+
+- **Next version:** The red in the dark look is softer, on the Send button, in errors and in selected text. Before, it was harsh to look at for long.
+
 ### Fixed
 
 - **0.12.0:** On a Mac, a double-click on an empty part of the top of the window fills the screen, and another one puts it back. Before, nothing happened. If you chose another action for this in System Settings, it does that.

@@ -16,7 +16,7 @@ struct Paint {
     kit: ui.tokens.Theme
     ink: u32, name: u32, quiet: u32, faint: u32
     back: u32, panel: u32, edge: u32, lit: u32
-    caret: u32, marked: u32, marked_off: u32
+    button: u32, button_over: u32, caret: u32, marked: u32, marked_off: u32
     green: u32, amber: u32, blue: u32, purple: u32, red: u32, teal: u32
     property: u32, string: u32, number: u32, keyword: u32
 }
@@ -25,8 +25,8 @@ const DARK: Paint = Paint {
     kit: .Dark
     ink: 0xe8e6e3, name: 0xbdbab7, quiet: 0x8a8784, faint: 0x55524f
     back: 0x141312, panel: 0x1b1a19, edge: 0x2b2928, lit: 0x3d3a37
-    caret: 0xd92d3a, marked: 0x4a2529, marked_off: 0x33302e
-    green: 0x6fcf97, amber: 0xf2b84b, blue: 0x6ea8fe, purple: 0xc39bf5, red: 0xf2707a, teal: 0x5fd0c5
+    button: 0xb04a4e, button_over: 0xa24347, caret: 0xe08085, marked: 0x432b2d, marked_off: 0x33302e
+    green: 0x6fcf97, amber: 0xf2b84b, blue: 0x6ea8fe, purple: 0xc39bf5, red: 0xe58a8f, teal: 0x5fd0c5
     property: 0x8ec3f5, string: 0xa5d6a0, number: 0xf2b880, keyword: 0xd7a6f2
 }
 
@@ -34,7 +34,7 @@ const LIGHT: Paint = Paint {
     kit: .Light
     ink: 0x1f1d1b, name: 0x44403d, quiet: 0x65615e, faint: 0x8a8682
     back: 0xffffff, panel: 0xf6f5f4, edge: 0xe6e4e2, lit: 0xd5d2cf
-    caret: 0xd92d3a, marked: 0xf8d7d9, marked_off: 0xe6e4e2
+    button: 0xdc2626, button_over: 0xc92323, caret: 0xd92d3a, marked: 0xf8d7d9, marked_off: 0xe6e4e2
     green: 0x1a7340, amber: 0x855800, blue: 0x1f5fbf, purple: 0x7a3fc4, red: 0xb82a36, teal: 0x0b6e65
     property: 0x1c5fa8, string: 0x2a6e32, number: 0x984a08, keyword: 0x7d3bb0
 }
@@ -142,6 +142,16 @@ fn draw(s: App, mut v: ui.View<Msg>) {
         v.key(.End, ui.Mods {}, .Mark(last))
         v.key(.Enter, ui.Mods {}, .Choose(pick, s.mark))
     }
+}
+
+/// The red button. The kit has only one red for it, which is harsh on a dark window.
+priv fn primary(p: Paint, mut v: ui.View<Msg>, key: str, label: str, spec: ui.kit.ButtonStyle, move msg: Msg) {
+    let m = spec.size.metrics()
+    let look = v.style(ui.Style {
+        font: ui.Font.aligned(m.font_pt, ui.FACE_MEDIUM, .Center), color: .Some(rgb(0xffffff)), radius: spec.radius, pad: m.pad
+        bg: .Some(rgb(p.button)), hover_bg: .Some(rgb(p.button_over)), pressed_bg: .Some(rgb(p.button_over)), focus_for: v.scope_id().child(key)
+    })
+    v.button_box(key, label, if spec.fill { .Fill } else { .Hug }, .Fixed(m.h), look, move msg)
 }
 
 priv fn bar_box(p: Paint, mut v: ui.View<Msg>) -> ui.Box {
@@ -262,7 +272,7 @@ priv fn settings(s: App, mut v: ui.View<Msg>, w: f32) {
             if s.newer.is_empty() {
                 ui.kit.button(mut v, "check", if s.check is .Asking { "Checking..." } else { "Check now" }, small, p.kit, .CheckNow)
             } else {
-                ui.kit.button(mut v, "get", "Get ${s.newer}", ui.kit.ButtonStyle { kind: .Primary, size: .Sm }, p.kit, .GetNew)
+                primary(p, mut v, "get", "Get ${s.newer}", ui.kit.ButtonStyle { kind: .Primary, size: .Sm }, .GetNew)
             }
         }
     }
@@ -290,7 +300,7 @@ priv fn updates(s: App, mut v: ui.View<Msg>) {
         }
         return
     }
-    if !s.newer.is_empty() { ui.kit.button(mut v, "get", "Get ${s.newer}", ui.kit.ButtonStyle { kind: .Primary, size: .Sm, fill: true }, p.kit, .GetNew) }
+    if !s.newer.is_empty() { primary(p, mut v, "get", "Get ${s.newer}", ui.kit.ButtonStyle { kind: .Primary, size: .Sm, fill: true }, .GetNew) }
 }
 
 /// One line of the list: a folder, or the request `saved[at]`.
@@ -387,11 +397,11 @@ priv fn top(s: App, mut v: ui.View<Msg>) {
                 if s.talk.line is .Open || s.talk.line is .Closing {
                     ui.kit.button(mut v, "hang", "Disconnect", ui.kit.ButtonStyle { fill: true }, p.kit, .HangUp)
                 } else if s.on_socket() && !s.sending && s.talk.line is .Off {
-                    ui.kit.button(mut v, "send", "Connect", ui.kit.ButtonStyle { kind: .Primary, fill: true }, p.kit, .Send)
+                    primary(p, mut v, "send", "Connect", ui.kit.ButtonStyle { kind: .Primary, fill: true }, .Send)
                 } else if s.sending || s.talk.line is .Opening {
                     ui.kit.button(mut v, "cancel", "Cancel", ui.kit.ButtonStyle { fill: true }, p.kit, .Cancel)
                 } else {
-                    ui.kit.button(mut v, "send", "Send", ui.kit.ButtonStyle { kind: .Primary, fill: true }, p.kit, .Send)
+                    primary(p, mut v, "send", "Send", ui.kit.ButtonStyle { kind: .Primary, fill: true }, .Send)
                 }
             }
         }
@@ -511,7 +521,7 @@ priv fn run(s: App, r: Run, mut v: ui.View<Msg>, w: f32, h: f32) {
                 else { "${r.dir}: ${r.at} of $total sent, $bad failed" }
             v.text_box("line", line, .Fill, .Fixed(18.0), v.style(ui.Style { color: .Some(rgb(p.ink)), font: ui.Font.sized(13.0, ui.FACE_MEDIUM) }))
             if r.on { ui.kit.button(mut v, "stop", "Stop", ui.kit.ButtonStyle { size: .Sm }, p.kit, .Cancel) } else {
-                ui.kit.button(mut v, "start", if r.at == 0 { "Run" } else { "Run again" }, ui.kit.ButtonStyle { kind: .Primary, size: .Sm }, p.kit, .StartRun)
+                primary(p, mut v, "start", if r.at == 0 { "Run" } else { "Run again" }, ui.kit.ButtonStyle { kind: .Primary, size: .Sm }, .StartRun)
                 ui.kit.button(mut v, "close", "Close", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .CloseRun)
             }
         }
@@ -576,7 +586,7 @@ priv fn body(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
             v.row("say", ui.Box { h: .Fixed(BAR_H), gap: 8.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(10.0, 6.0) }) }) { mut v =>
                 let hint = if s.talk.line is .Open { "${if transfuse.MAC { "Command-Return" } else { "Ctrl-Enter" }} sends it" } else { "Connect first, then send it" }
                 v.text_box("hint", hint, .Fill, .Fixed(17.0), v.style(ui.Style { color: .Some(rgb(p.quiet)), font: ui.Font.sized(12.0, ui.FACE_REGULAR) }))
-                if s.talk.line is .Open { ui.kit.button(mut v, "send", "Send message", ui.kit.ButtonStyle { kind: .Primary, size: .Sm }, p.kit, .Send) }
+                if s.talk.line is .Open { primary(p, mut v, "send", "Send message", ui.kit.ButtonStyle { kind: .Primary, size: .Sm }, .Send) }
             }
             pane(p, mut v, "code", s.body, .Body, w, h - BAR_H, s.code_face)
             return
