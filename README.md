@@ -126,7 +126,7 @@ Postman 12.42.3 and Transfuse, on the same machine for each system. The sizes ar
 |---|---|---|
 | **Mac**, installed | 1.6 MB | 479 MB |
 | **Mac**, memory when idle | 59 MB | about 400 MB |
-| **Windows**, installed | 1.95 MB | 583 MB |
+| **Windows**, installed | 1.97 MB | 583 MB |
 | **Windows**, memory when idle | 82 MB | 361 MB |
 | **Linux**, installed | 9.4 MB | 580 MB |
 | **Linux**, memory when idle | 162 MB | 556 MB |
