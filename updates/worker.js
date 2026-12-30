@@ -1,5 +1,5 @@
 // https://transfuseapp.com/latest tells Transfuse the newest version, and counts the checks.
-// It adds one to a number for the day. It doesn't store or log addresses, and it can't tell two apps apart.
+// It adds up the checks and the requests that the apps sent, for each day. It doesn't store or log addresses, and it can't tell two apps apart.
 const LATEST = "https://github.com/s-kris/transfuse/releases/latest";
 
 export default {
@@ -11,6 +11,8 @@ export default {
     const first = url.searchParams.get("first") ?? "";
     if (/^\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(version) && ["mac", "windows", "linux"].includes(system) && ["day", "week", "month"].includes(first)) {
       ctx.waitUntil(count(env, version, system, first));
+      const requests = url.searchParams.get("requests") ?? "";
+      if (/^[1-9]\d{0,5}$/.test(requests)) ctx.waitUntil(add(env, system, Number(requests)));
     }
     const newest = await latest(ctx);
     if (!newest) return new Response("Try again later\n", { status: 503 });
@@ -23,6 +25,13 @@ async function count(env, version, system, first) {
   await env.DB.prepare(
     "INSERT INTO checks VALUES (?, ?, ?, ?, 1) ON CONFLICT DO UPDATE SET n = n + 1",
   ).bind(day, version, system, first).run();
+}
+
+async function add(env, system, requests) {
+  const day = new Date().toISOString().slice(0, 10);
+  await env.DB.prepare(
+    "INSERT INTO requests VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET n = n + excluded.n",
+  ).bind(day, system, requests).run();
 }
 
 // GitHub's page of the latest release redirects to its version. Its answer is kept for ten minutes.

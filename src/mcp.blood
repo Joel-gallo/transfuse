@@ -159,7 +159,7 @@ priv fn use_tool(name: str, args: std.json.Value, folder: str) -> Option<(bool, 
         let plain = r.clone()
         pack(mut r, plain, Map.new<str, str>(), false)
         if !r.parts.is_empty() { r.body = "" }
-        deliver(r, WAIT_MS)
+        deliver(folder, r, WAIT_MS)
     }
     match got { .Ok(reply) => .Some((true, told(reply))), .Err(why) => .Some((false, why)) }
 }
@@ -176,17 +176,18 @@ priv fn send_own(folder: str, title: str, r: Request, most: u64) -> Result<Reply
         ready = signed(folder, full, now_s()).0
     }
     if sign_in_of(ready.headers).0 == .OAuth { return .Err("Not sent. The sign-in gave no token that can be used.") }
-    let got = deliver(ready, most)
+    let got = deliver(folder, ready, most)
     if got is .Ok(reply) && reply.status == 401 { expire_token(folder, full) }
     got
 }
 
 /// Sends a request and waits for the reply, but not longer than `most` milliseconds.
-priv fn deliver(r: Request, most: u64) -> Result<Reply, str> needs { std.sys.Process, std.sys.Clock } {
+priv fn deliver(folder: str, r: Request, most: u64) -> Result<Reply, str> needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
     if is_socket(r.url) { return .Err("This is a WebSocket. Only the user can open it, in Transfuse's window.") }
     if r.body.len() > 9_000_000 { return .Err("The body is too large. It can be up to 9 MB.") }
     let started: Option<Wire> = try Wire.start(r)
     let .Some(w) = move started else { return .Err("Could not start curl") }
+    count_sent(folder)
     let end = now_ms() + most
     while !w.pump() {
         if now_ms() > end { Wire.drop(move w); return .Err("There was no complete reply within ${most / 1000} seconds.") }

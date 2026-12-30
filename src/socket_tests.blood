@@ -22,7 +22,7 @@ test "a connection that fails says why" {
 
 /// Runs the window's loop until the messages or the error hold a text.
 priv fn until(mut s: App, mut w: Option<transfuse.Socket>, text: str) -> bool needs { std.sys.Process, std.sys.Random, std.sys.Clock, std.sys.Stdio } {
-    let end = transfuse.now_ms() + 10_000
+    let end = transfuse.now_ms() + 8_000
     while transfuse.now_ms() < end {
         let _ = converse(mut s, mut w)
         if s.reply.text.contains(text) || (s.result is .Some(r) && r.error.contains(text)) { return true }
@@ -76,7 +76,7 @@ test "real WebSockets" {
     }
 }
 
-/// Needs the internet, so it only runs with `TRANSFUSE_WSS=1`. One of the servers has to answer.
+/// Needs the internet, so it only runs with `TRANSFUSE_WSS=1`. One of the first two servers has to answer.
 test "a real encrypted WebSocket, and certificates that are wrong" {
     provide { std.sys.Host } {
         if std.sys.Env.var("TRANSFUSE_WSS") is .None { return }
@@ -93,18 +93,17 @@ test "a real encrypted WebSocket, and certificates that are wrong" {
         }
         std.sys.Stdio.eprintln("$good of 2 servers answered")
         assert good > 0
-        let refused: Vec<str> = []
-        for host in ["expired", "wrong.host", "self-signed", "untrusted-root"] {
-            // This site drops connections when there are many. That says nothing about the certificate, so try again.
+        // One has expired, and one is for another name. A server that is only slow gets another try.
+        for host in ["expired.x1.test-certs.letsencrypt.org", "8-8-8-8.nip.io"] {
+            let refused = false
             for _ in 0..3 {
-                s.talk.dial = .Some(transfuse.Request { url: "wss://$host.badssl.com/" })
-                let cert = until(mut s, mut w, "doesn't trust the certificate of $host.badssl.com")
-                assert !said(s).contains("answered") && s.talk.line is .Off
-                if cert { refused.push(host.clone()); break }
+                if refused { break }
+                s.talk.dial = .Some(transfuse.Request { url: "wss://$host/" })
+                refused = until(mut s, mut w, "doesn't trust the certificate of $host")
+                assert !said(s).contains("answered") && !(s.talk.line is .Open)
             }
+            assert refused
         }
-        std.sys.Stdio.eprintln("Refused: ${std.text.join(refused, ", ")}")
-        assert refused.len() > 1 && (refused.contains("expired") || refused.contains("wrong.host"))
     }
 }
 

@@ -47,15 +47,14 @@ while (1) {
 priv const WINDOWS_PIPE: str = r#"
 $ErrorActionPreference = 'Stop'; $bad = ''
 try {
-    $c = New-Object Net.Sockets.TcpClient([Net.Sockets.AddressFamily]::InterNetworkV6); $c.Client.DualMode = $true
-    $c.NoDelay = $true; $c.Connect('HOST', PORT); $s = $c.GetStream()
+    $c = New-Object Net.Sockets.TcpClient 'HOST', PORT; $c.NoDelay = $true; $s = $c.GetStream()
     if ('TLS') {
         $s = New-Object Net.Security.SslStream $s, $false, { param($a, $b, $chain, $e) $script:bad = "$e $($chain.ChainStatus.Status)"; $e -eq 'None' }
         $s.AuthenticateAsClient('HOST', $null, [Security.Authentication.SslProtocols]0, $false)
     }
 } catch {
     $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }
-    $kind = if ($bad -and $bad -notlike 'None*') { "certificate: $bad " } elsif ($s -is [Net.Security.SslStream]) { 'encryption: ' } elsif ($e.SocketErrorCode -in 'HostNotFound', 'NoData') { 'not known: ' } else { '' }
+    $kind = if ($bad -and $bad -notlike 'None*') { "certificate: $bad " } elseif ($s -is [Net.Security.SslStream]) { 'encryption: ' } elseif ($e.SocketErrorCode -in 'HostNotFound', 'NoData') { 'not known: ' } else { '' }
     [Console]::Error.WriteLine($kind + $e.Message); exit 1
 }
 $up = [Console]::OpenStandardInput().CopyToAsync($s, 16384)
@@ -69,7 +68,7 @@ pub fn Pipe.open(host: str, port: u16, tls: bool) -> Pipe needs { std.sys.Proces
     let number = bare.contains(":") || !(http.parse_ip(bare) is .None)
     let words: Vec<str> = match std.os.target() {
         .MacOs => ["/usr/bin/perl", "-e", MAC_PIPE, bare.clone(), "$port", if tls { "1" } else { "" }]
-        .Windows => ["C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", "-NoProfile", "-NonInteractive", "-Command", WINDOWS_PIPE.replace("HOST", bare).replace("PORT", "$port").replace("'TLS'", if tls { "$$true" } else { "$$false" })]
+        .Windows => ["C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", "-NoProfile", "-NonInteractive", "-InputFormat", "None", "-Command", WINDOWS_PIPE.replace("HOST", bare).replace("PORT", "$port").replace("'TLS'", if tls { "$$true" } else { "$$false" })]
         _ => if !tls { ["bash", "-c", "exec 3<>\"/dev/tcp/$$1/$$2\" || exit 1; cat <&3 & exec cat >&3", "transfuse", bare.clone(), "$port"] }
             else if number { ["openssl", "s_client", "-quiet", "-verify_return_error", "-verify_ip", bare.clone(), "-noservername", "-connect", "$host:$port"] }
             else { ["openssl", "s_client", "-quiet", "-verify_return_error", "-verify_hostname", bare.clone(), "-servername", bare.clone(), "-connect", "$host:$port"] }

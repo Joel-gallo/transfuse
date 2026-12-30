@@ -43,6 +43,29 @@ test "it explains itself first, and looks only after that" {
         tell(mut s, .Updates(true))
         let _ = look(mut s, mut asked)
         assert asked is .Some(_)
+        if std.mem.replace(mut asked, .None) is .Some(old) { transfuse.Wire.drop(move old) }
+
+        // Someone from 0.10 is told about the count first. The number goes along the next time.
+        tell(mut s, .Updates(false))
+        transfuse.count_sent(dir)
+        assert transfuse.sent_count(dir) is .None
+        transfuse.keep_look(dir, "3")
+        for (told, want) in [(false, ""), (true, "&requests=2")] {
+            transfuse.keep_look(dir, "3")
+            s = App.start(dir)
+            assert s.explain != told
+            s.update_url = "127.0.0.1:8765/latest"
+            let end = transfuse.now_ms() + 10_000
+            while !look(mut s, mut asked) && transfuse.now_ms() < end { std.sys.Clock.sleep(std.time.millis(1)) }
+            assert s.newer == "99.0.0"
+            let w = transfuse.Wire.start(transfuse.Request { url: "127.0.0.1:8765/seen" })?
+            while !w.pump() {}
+            assert std.text.from_utf8_lossy(transfuse.Wire.finish(move w).body).contains("first=month$want\"")
+            assert transfuse.sent_count(dir) == .Some(0)
+            for _ in 0..2 { transfuse.count_sent(dir) }
+        }
+        assert transfuse.sent_count(dir) == .Some(2)
+        std.sys.Fs.remove(std.path.join(dir, ".sent"))?
         std.sys.Fs.remove(std.path.join(dir, ".updates"))?
     }
 }

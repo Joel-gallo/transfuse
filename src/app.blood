@@ -149,6 +149,8 @@ pub struct App {
     /// again, and the new version.
     looked: str = ""
     explain: bool = false
+    /// The number of requests that the check on its way reports.
+    told: u64 = 0
     look_ms: u64 = 0
     newer: str = ""
     get_new: bool = false
@@ -165,7 +167,9 @@ pub fn App.start(folder: str) -> App needs { std.sys.Fs } {
     s.env = transfuse.chosen_env(folder)
     s.show_vars()
     s.looked = transfuse.look_state(folder)
-    s.explain = s.looked.is_empty() || s.looked == "seen"
+    // Before 0.11 there was no count of the requests, so someone who comes from there is told about it.
+    s.explain = s.looked.is_empty() || s.looked == "seen" || (s.looked != "off" && transfuse.sent_count(folder) is .None)
+    if s.looked != "off" { transfuse.keep_sent(folder, true, 0) }
     // The first time, it only explains. It doesn't look before the user has had a chance to say no.
     if s.looked.is_empty() { transfuse.keep_look(folder, "seen") }
     s
@@ -422,6 +426,7 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
             s.look_ms = 0
             s.newer = ""
             transfuse.keep_look(s.folder, s.looked)
+            transfuse.keep_sent(s.folder, on, 0)
         }
         .GetNew => s.get_new = true
         .New => { if s.leave() { s.fresh("", mut cmds) } }
@@ -920,7 +925,7 @@ fn exchange(mut s: App, mut wire: Option<transfuse.Wire>, mut sign: Option<trans
     }
     if transfuse.is_socket(r.url) {
         s.sending = false
-        if s.run.on { s.sending = true; s.arrived(transfuse.Reply { error: "A WebSocket can't be part of a run" }) } else { s.talk.dial = .Some(r) }
+        if s.run.on { s.sending = true; s.arrived(transfuse.Reply { error: "A WebSocket can't be part of a run" }) } else { transfuse.count_sent(s.folder); s.talk.dial = .Some(r) }
         return true
     }
     // Curl reads settings of up to 10 MB.
@@ -929,7 +934,7 @@ fn exchange(mut s: App, mut wire: Option<transfuse.Wire>, mut sign: Option<trans
         return true
     }
     match try transfuse.Wire.start(r) {
-        .Ok(w) => { keep(mut wire, move w); s.sent_ms = transfuse.now_ms(); false }
+        .Ok(w) => { transfuse.count_sent(s.folder); keep(mut wire, move w); s.sent_ms = transfuse.now_ms(); false }
         .Err(_) => { s.arrived(transfuse.Reply { error: "Could not start curl" }); true }
     }
 }
@@ -948,6 +953,7 @@ fn look(mut s: App, mut asked: Option<transfuse.Wire>) -> bool needs { std.sys.F
         if got.status != 200 { return false }
         s.looked = "$today"
         transfuse.keep_look(s.folder, s.looked)
+        if s.told > 0 { transfuse.keep_sent(s.folder, true, s.told) }
         s.newer = transfuse.newer(std.text.from_utf8_lossy(got.body)) ?? ""
         return !s.newer.is_empty()
     }
@@ -955,7 +961,10 @@ fn look(mut s: App, mut asked: Option<transfuse.Wire>) -> bool needs { std.sys.F
     if s.looked.is_empty() || now < s.look_ms { return false }
     s.look_ms = now + LOOK_AGAIN_MS
     if transfuse.look_query(s.looked, today) is .Some(query) {
-        let sent: Option<transfuse.Wire> = try transfuse.Wire.start(transfuse.Request { url: "${s.update_url}$query" })
+        // The number only goes along once the user has seen that it does.
+        s.told = if s.explain { 0 } else { transfuse.sent_count(s.folder) ?? 0 }
+        let count = if s.told > 0 { "&requests=${s.told}" } else { "" }
+        let sent: Option<transfuse.Wire> = try transfuse.Wire.start(transfuse.Request { url: "${s.update_url}$query$count" })
         if move sent is .Some(w) { keep(mut asked, move w) }
     }
     false

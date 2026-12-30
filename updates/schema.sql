@@ -7,3 +7,11 @@ CREATE TABLE IF NOT EXISTS checks (
   n INTEGER NOT NULL,
   PRIMARY KEY (day, version, system, first)
 );
+
+-- How many requests all apps together sent, by the day they were reported.
+CREATE TABLE IF NOT EXISTS requests (
+  day TEXT NOT NULL,
+  system TEXT NOT NULL,
+  n INTEGER NOT NULL,
+  PRIMARY KEY (day, system)
+);

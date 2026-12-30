@@ -152,7 +152,7 @@ priv fn side(s: App, mut v: ui.View<Msg>) {
 priv fn updates(s: App, mut v: ui.View<Msg>) {
     let quiet = v.style(ui.Style { color: .Some(rgb(QUIET)), font: ui.Font.sized(11.5, ui.FACE_REGULAR) })
     if s.explain {
-        v.text("why", "Once a day, Transfuse asks transfuseapp.com if there is a new version. We count these checks to see how many people use it. They say which version and system you have, and nothing about you or your requests.", quiet)
+        v.text("why", "Once a day, Transfuse asks transfuseapp.com if there is a new version. It says which version and system you have, and how many requests were sent since the last check. We add these numbers up to see how much Transfuse is used. It says nothing about you or what the requests were.", quiet)
         v.row("agree", ui.Box { gap: 8.0 }) { mut v =>
             ui.kit.button(mut v, "yes", "OK", ui.kit.ButtonStyle { size: .Sm }, .Dark, .Updates(true))
             ui.kit.button(mut v, "no", "Turn off", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, .Dark, .Updates(false))
