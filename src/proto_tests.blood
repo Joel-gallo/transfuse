@@ -60,6 +60,10 @@ test "what is wrong with a .proto file is said" {
             ("$service", "a.proto uses M, which none of its files has.")
             ("import \"x/no.proto\"; $service", "a.proto needs x/no.proto, which isn't in its folder or in one above it.")
             ("import \"../secret.proto\"; $service", "a.proto needs ../secret.proto, which isn't in its folder or in one above it.")
+            ("${service}message M { string a = 0x; }", "a.proto isn't right. Line 2 has 0x where a number should be.")
+            ("${service}message M { string a = 0xzz; }", "a.proto isn't right. Line 2 has 0xzz where a number should be.")
+            ("${service}message M { string a = 0x.; }", "a.proto isn't right. Line 2 has 0x. where a number should be.")
+            ("${service}message M { string a = 0x10000000000000000; }", "a.proto isn't right. Line 2 has 0x10000000000000000 where a number should be.")
             ("${service}message M { string a 1; }", "a.proto isn't right. Line 2 has 1 where = should be.")
             ("${service}message M { string a = x; }", "a.proto isn't right. Line 2 has x where a number should be.")
             ("${service}message M { string a = 1;", "a.proto isn't right. It ends too early.")
@@ -74,6 +78,17 @@ test "what is wrong with a .proto file is said" {
         assert proto_wrong("/p/a.proto").is_empty()
         let all = "/* a */ import 'b.proto'; package a.b; message N { map<string, M> m = 1 [json_name = \"x\"]; oneof o { M z = 2; } enum E { A = -1; } } $service"
         for i in 0..all.len() { put_proto("/p/a.proto", all[0..i]); let _ = proto_wrong("/p/a.proto") }
+        put_proto("/p/foo..bar.proto", "message M {}")
+        put_proto("/p/a.proto", "import \"foo..bar.proto\"; ${service}")
+        assert proto_wrong("/p/a.proto").is_empty()
+        put_proto("/p/C:\\\\secret.proto", "message M {}")
+        put_proto("/p/a.proto", "import \"C:\\\\secret.proto\"; ${service}")
+        assert proto_wrong("/p/a.proto") == "a.proto needs C:\\\\secret.proto, which isn't in its folder or in one above it."
+        put_proto("/p/\\\\server\\share\\secret.proto", "message M {}")
+        put_proto("/p/a.proto", "import \"\\\\server\\share\\secret.proto\"; ${service}")
+        assert proto_wrong("/p/a.proto") == "a.proto needs \\\\server\\share\\secret.proto, which isn't in its folder or in one above it."
+        put_proto("/p/a.proto", "import \"/p/foo..bar.proto\"; ${service}")
+        assert proto_wrong("/p/a.proto") == "a.proto needs /p/foo..bar.proto, which isn't in its folder or in one above it."
         assert transfuse.with_proto(transfuse.with_proto("A: b\n# @proto /x", .Some("/y z")), .None) == "A: b" && transfuse.proto_in("A: b\n# @proto  /y z ") == .Some("/y z") && transfuse.proto_in("# @proto ") is .None
     }
 }
