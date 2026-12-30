@@ -55,6 +55,7 @@ fn pick_id(pick: Pick) -> ui.Id {
         .Auth => main.child("panes").child("ask").child("auth").child("kind").child("pick").child("which")
         .Grant => main.child("panes").child("ask").child("auth").child("grant").child("which")
         .Shape => main.child("panes").child("ask").child("body").child("kind").child("which")
+        .Op => main.child("panes").child("ask").child("body").child("kind").child("op")
         .Scope => main.child("panes").child("ask").child("vars").child("scope").child("pick").child("which")
     }
 }
@@ -645,10 +646,20 @@ priv fn body(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
             pane(p, mut v, "code", s.body, .Body, w, h - BAR_H, s.code_face)
             return
         }
-        v.col("kind", ui.Box { h: .Fixed(BAR_H), style: v.style(ui.Style { pad: ui.Insets.xy(10.0, 6.0) }) }) { mut v => picker(s, mut v, "which", .Shape, 28.0) }
-        let rest = h - BAR_H
-        if s.table() is .Some(t) { table(s, mut v, t, w, rest); return }
         let r = s.request()
+        v.row("kind", ui.Box { h: .Fixed(BAR_H), gap: 8.0, style: v.style(ui.Style { pad: ui.Insets.xy(10.0, 6.0) }) }) { mut v =>
+            picker(s, mut v, "which", .Shape, 28.0)
+            if r.shape() is .Graph && transfuse.operations_in(s.query.text).len() > 1 && !s.options(.Op).0.is_empty() { picker(s, mut v, "op", .Op, 28.0) }
+        }
+        let rest = h - BAR_H
+        if r.shape() is .Graph {
+            let query_h = std.f32.round((rest - HINT_H) * 0.6)
+            v.col("query", ui.Box { h: .Fixed(query_h) }) { mut v => pane(p, mut v, "code", s.query, .Graph, w, query_h, s.code_face) }
+            v.text_box("label", "Variables, as JSON", .Fill, .Fixed(HINT_H), v.style(ui.Style { color: .Some(rgb(p.quiet)), font: ui.Font.sized(12.0, ui.FACE_REGULAR), pad: ui.Insets { left: 14.0, top: 3.0, right: 10.0, bottom: 0.0 } }))
+            pane(p, mut v, "code", s.query_vars, .GraphVars, w, rest - HINT_H - query_h, s.code_face)
+            return
+        }
+        if s.table() is .Some(t) { table(s, mut v, t, w, rest); return }
         if r.shape() is .Text { pane(p, mut v, "code", s.body, .Body, w, rest, s.code_face); return }
         v.row("file", ui.Box { h: .Fixed(28.0), style: v.style(ui.Style { pad: ui.Insets.xy(10.0, 0.0) }) }) { mut v => file_button(p, mut v, r.upload_path(), "Choose a file", .PickFile(.Body)) }
     }
@@ -854,7 +865,7 @@ priv fn input(move e: ui.InputEvent, which: Which, p: transfuse.Pane, top: f32, 
 /// Whether a pane wants this key, or leaves it to the window.
 priv fn takes(key: ui.KeyIn, mods: ui.Mods, which: Which) -> bool {
     if mods.ctrl { return false }
-    let edits = which is .Headers || which is .Body || which is .Vars
+    let edits = which is .Headers || which is .Body || which is .Vars || which is .Graph || which is .GraphVars
     match key {
         .Char { ch } => mods.cmd && (ch == 'a' || ch == 'c' || (edits && (ch == 'x' || ch == 'v' || ch == 'z' || ch == 'Z' || ch == 'y')))
         .Enter => edits && !mods.cmd

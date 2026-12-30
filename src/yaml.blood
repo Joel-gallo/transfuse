@@ -1,12 +1,18 @@
-/// Reads the part of YAML that Bruno writes, and gives it back as JSON.
-/// Anything else, such as anchors and tags, makes the whole text unreadable instead of half right.
+/// Reads the part of YAML that Bruno and OpenAPI files use, and gives it back as JSON.
+/// Anything else, such as keys of more than one line, makes the whole text unreadable instead of half right.
 namespace transfuse
 
-priv struct Yaml { lines: Vec<str>, at: u64 = 0, deep: u64 = 0, bad: bool = false }
+priv struct Yaml { lines: Vec<str>, at: u64 = 0, deep: u64 = 0, bad: bool = false, numbers: bool = false, marks: Map<str, str> = Map.new<str, str>() }
+
+/// Parts that are repeated by name could otherwise grow without end.
+priv const YAML_MAX: u64 = 100_000_000
 
 /// Numbers become text, which keeps `1.10` as it is written.
-pub fn read_yaml(text: str) -> Option<std.json.Value> {
-    let y = Yaml { lines: [] }
+pub fn read_yaml(text: str) -> Option<std.json.Value> { try std.json.decode_value_bytes(std.bytes.of_str(yaml_json(text, false)?), 200) }
+
+/// The JSON for a YAML text. With `numbers`, a number stays one.
+priv fn yaml_json(text: str, numbers: bool) -> Option<str> {
+    let y = Yaml { lines: [], numbers }
     for line in text.split("\n") { y.lines.push(trim_cr(line).clone()) }
     if y.lines.len() > 0 && y.lines[y.lines.len() - 1].is_empty() { let _: Option<str> = try y.lines.pop() }
     y.skip()
@@ -15,7 +21,7 @@ pub fn read_yaml(text: str) -> Option<std.json.Value> {
     y.node(0, mut out)
     y.skip()
     if y.bad || y.at < y.lines.len() { return .None }
-    try std.json.decode_value_bytes(std.bytes.of_str(out), 200)
+    .Some(out)
 }
 
 pub fn json_text(s: str) -> str {
@@ -56,6 +62,7 @@ priv fn Yaml.node(mut y: Yaml, least: u64, mut out: str) {
 
 priv fn Yaml.map(mut y: Yaml, n: u64, mut out: str) {
     out.push("{")
+    let start = out.len()
     let first = true
     while !y.bad {
         y.skip()
@@ -66,6 +73,19 @@ priv fn Yaml.map(mut y: Yaml, n: u64, mut out: str) {
         let rest = line[ind..line.len()].clone()
         let .Some((key, after)) = key_of(rest) else { y.bad = true; return }
         if ind > n { y.bad = true; return }
+        if key == "\"<<\"" {
+            // The map takes over another one. Of two values with one name the last counts, so these go first.
+            let from_ = ""
+            y.value(rest[after..rest.len()].trim(), n, true, mut from_)
+            let more = merged_maps(from_)
+            if more.is_empty() { continue }
+            let own = out[start..out.len()].clone()
+            if !first { out = out[0..start].clone() }
+            out.push(more)
+            if !first { out.push(","); out.push(own) }
+            first = false
+            continue
+        }
         if !first { out.push(",") }
         first = false
         out.push("$key:")
@@ -118,11 +138,21 @@ priv fn Yaml.value(mut y: Yaml, text: str, n: u64, in_map: bool, mut out: str) {
         "|" | ">" => y.block(text, n, mut out)
         "\"" | "'" => y.quoted(text, mut out)
         "[" | "{" => {
-            let end = flow(text, 0, 0, mut out) ?? 0
-            if end == 0 || !is_rest(text[end..text.len()]) { y.bad = true }
+            let all = y.whole_flow(text)
+            if (y.flow(all, 0, 0, mut out) ?? 0) != all.len() { y.bad = true }
             y.at += 1
         }
-        "&" | "*" | "!" | "%" | "@" | "`" => y.bad = true
+        // A name for this value, or its type.
+        "&" | "!" => {
+            let end = text.find(" ") ?? text.len()
+            let rest = text[end..text.len()].trim().clone()
+            if key_of(rest) is .Some(_) { y.bad = true; return }
+            let from_ = out.len()
+            y.value(rest, n, in_map, mut out)
+            if text.starts_with("&") { y.marks.insert(text[1..end].clone(), out[from_..out.len()].clone()) }
+        }
+        "*" => { y.repeat(no_comment(text), mut out); y.at += 1 }
+        "%" | "@" | "`" => y.bad = true
         _ => {
             let all = no_comment(text)
             y.at += 1
@@ -141,9 +171,65 @@ priv fn Yaml.value(mut y: Yaml, text: str, n: u64, in_map: bool, mut out: str) {
                 all.push(no_comment(line.trim()))
                 y.at = more
             }
-            plain(all, mut out)
+            plain(all, y.numbers, mut out)
         }
     }
+}
+
+/// Writes the value that got a name earlier. `text` is `*name`.
+priv fn Yaml.repeat(mut y: Yaml, text: str, mut out: str) {
+    if y.marks.lookup(text[1..text.len()].clone()) is .Some(value) && out.len() + value.len() < YAML_MAX { out.push(value) } else { y.bad = true }
+}
+
+/// A list or map in brackets that can go on in the next lines, as one line. Stays on its last line.
+priv fn Yaml.whole_flow(mut y: Yaml, text: str) -> str {
+    let all = ""
+    let line = text.clone()
+    let deep: u64 = 0
+    let q: u8 = 0
+    while true {
+        let end = line.len()
+        let i: u64 = 0
+        while i < end {
+            let b = line.byte(i)
+            let first = i == 0 || line.byte(i - 1) == 32
+            if q > 0 {
+                if b == 92 && q == 34 { i += 1 } else if b == q { q = 0 }
+            } else if b == 35 && first { end = i }
+            else if (b == 34 || b == 39) && (first || line.byte(i - 1) == 91 || line.byte(i - 1) == 123 || line.byte(i - 1) == 44 || line.byte(i - 1) == 58) { q = b }
+            else if b == 91 || b == 123 { deep += 1 }
+            else if (b == 93 || b == 125) && deep > 0 {
+                deep -= 1
+                if deep == 0 {
+                    if !is_rest(line[i + 1..line.len()]) { y.bad = true }
+                    all.push(line[0..i + 1])
+                    return all
+                }
+            }
+            i += 1
+        }
+        all.push(line[0..end])
+        all.push(" ")
+        if y.at + 1 >= y.lines.len() { y.bad = true; return all }
+        y.at += 1
+        line = y.lines[y.at].trim().clone()
+    }
+    all
+}
+
+/// What is inside the map or the maps that `<<` names. The first of a list counts most, so it goes last.
+priv fn merged_maps(json: str) -> str {
+    if json.starts_with("{") { return json[1..json.len() - 1].clone() }
+    let read: Option<std.json.Value> = try std.json.decode_value_bytes(std.bytes.of_str(json), 200)
+    let out = ""
+    let list = read ?? .Null
+    for i in 0..list.len() {
+        let .Some(one) = list.at_view(list.len() - 1 - i) else { continue }
+        if !one.is_object() || one.len() == 0 { continue }
+        if !out.is_empty() { out.push(",") }
+        out.push(merged_maps(one.encode()))
+    }
+    out
 }
 
 /// Text below `|` keeps its lines, and `>` joins them.
@@ -236,6 +322,16 @@ priv fn run(s: str, start: u64, q: u8) -> Run {
             if i + 1 == s.len() { r.joined = true; break }
             let c = s.byte(i + 1)
             i += 2
+            if c == 85 {
+                // `\U0001F36B`
+                let code: u64 = 0
+                for k in i..i + 8 { if k < s.len() && std.enc.hex_nibble(s.byte(k)) is .Some(h) { code = code * 16 + h.to_u64() } else { r.bad = true; return r } }
+                if code > 0x10FFFF || (code >= 0xD800 && code < 0xE000) { r.bad = true; return r }
+                let piece = json_text(std.text.from_scalar(code.to_u32()))
+                r.json.push(piece[1..piece.len() - 1])
+                i += 8
+                continue
+            }
             let hex: u64 = if c == 120 { 2 } else if c == 117 { 4 } else { 0 }
             if hex > 0 {
                 if i + hex > s.len() { r.bad = true; return r }
@@ -278,7 +374,7 @@ priv fn run(s: str, start: u64, q: u8) -> Run {
 }
 
 /// A list or map on one line, such as `[a, b]`. Gives back where it ends.
-priv fn flow(s: str, start: u64, deep: u64, mut out: str) -> Option<u64> {
+priv fn Yaml.flow(mut y: Yaml, s: str, start: u64, deep: u64, mut out: str) -> Option<u64> {
     if deep > 50 { return .None }
     let i = start
     while i < s.len() && s.byte(i) == 32 { i += 1 }
@@ -298,7 +394,9 @@ priv fn flow(s: str, start: u64, deep: u64, mut out: str) -> Option<u64> {
             if c == 58 && (end + 1 == s.len() || s.byte(end + 1) == 32) { break }
             end += 1
         }
-        plain(s[i..end].trim(), mut out)
+        let text = s[i..end].trim()
+        if text.starts_with("&") || text.starts_with("!") { return .None }
+        if text.starts_with("*") { y.repeat(text, mut out) } else { plain(text, y.numbers, mut out) }
         return .Some(end)
     }
     let close: u8 = if b == 91 { 93 } else { 125 }
@@ -319,14 +417,14 @@ priv fn flow(s: str, start: u64, deep: u64, mut out: str) -> Option<u64> {
         first = false
         if b == 123 {
             let key = ""
-            i = flow(s, i, deep + 1, mut key)?
+            i = y.flow(s, i, deep + 1, mut key)?
             while i < s.len() && s.byte(i) == 32 { i += 1 }
             if i >= s.len() || s.byte(i) != 58 { return .None }
             out.push(if key.starts_with("\"") { key.clone() } else { "\"$key\"" })
             out.push(":")
             i += 1
         }
-        i = flow(s, i, deep + 1, mut out)?
+        i = y.flow(s, i, deep + 1, mut out)?
     }
     out.push(if b == 91 { "]" } else { "}" })
     .Some(i + 1)
@@ -356,11 +454,18 @@ priv fn no_comment(text: str) -> str { text[0..text.find(" #") ?? text.len()].tr
 
 priv fn is_rest(text: str) -> bool { text.trim().is_empty() || text.starts_with(" #") }
 
-priv fn plain(text: str, mut out: str) {
+priv fn is_number(text: str) -> bool {
+    let b = text.byte(0)
+    if b != 45 && (b < 48 || b > 57) { return false }
+    let read: Option<std.json.Value> = try std.json.decode_value_bytes(std.bytes.of_str(text), 1)
+    read is .Some(v) && v.is_number()
+}
+
+priv fn plain(text: str, numbers: bool, mut out: str) {
     match text {
         "" | "~" | "null" | "Null" | "NULL" => out.push("null")
         "true" | "True" | "TRUE" => out.push("true")
         "false" | "False" | "FALSE" => out.push("false")
-        _ => out.push(json_text(text))
+        _ => out.push(if numbers && is_number(text) { text.clone() } else { json_text(text) })
     }
 }

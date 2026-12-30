@@ -13,6 +13,8 @@ Transfuse 0.9.2 fixes problems on Windows, 0.10.0 looks for updates, 0.11.0 adds
 - **Next version:** Run requests from the command line, for a terminal, a CI job or cron. `transfuse run Shop --env Local` sends a folder or one request without a window, prints a line for each request, and ends with exit code 1 if one failed. `--data` takes a CSV or JSON file, and `--dir` another folder with requests.
 - **Next version:** Run a folder with a data file. Choose a CSV or JSON file when you run a folder, and it runs once for each row, with the columns as `{{names}}`. The app says how many requests it will send before you start, and then lists each row and what failed in it.
 - **Next version:** Use a value from one reply in the next request. In the Variables tab, save a value such as `data.token` or a header under a name, and write `{{token}}` in other requests. It works for single requests, runs of a folder and AI tools. Values are kept only in memory. Before, you had to copy a token by hand after each sign-in.
+- **Next version:** GraphQL. Choose it in the menu in the Body tab, then write the query and its variables in a pane each. `{{names}}` work in both. If the variables aren't JSON, the app says so and doesn't send them. GraphQL requests from Postman and Bruno are imported this way. Before, they came across as JSON text.
+- **Next version:** Import of OpenAPI 3.0, OpenAPI 3.1 and Swagger 2.0 files, in YAML or JSON, with the Import button. Each operation becomes a request with its parameters, a body and its sign-in, in a folder for each tag. The app reads only the file you pick, and lists what it left out.
 - **Next version:** A light look. Under Appearance in Settings, choose System, Light or Dark. System is chosen at first, so the app is light if your computer is, and changes with it. Before, the app was always dark.
 - **0.12.0:** A history. Click History at the bottom of the list to see the last 200 requests you sent, with their status, and click one to open it again. It stays on your computer, and you can clear it or turn it off in Settings.
 - **0.12.0:** A Settings page, from the bottom of the list, the menu bar or Command-comma (Ctrl-comma on Windows and Linux). The switch for the update check is there now.
@@ -26,9 +28,11 @@ Transfuse 0.9.2 fixes problems on Windows, 0.10.0 looks for updates, 0.11.0 adds
 
 - **Next version:** Settings scrolls when the window is too small for it.
 - **Next version:** The red in the dark look is softer, on the Send button, in errors and in selected text. Before, it was harsh to look at for long.
+- **Next version:** Imports are saved much faster. On our Mac, a thousand requests took about 10 seconds, and now take about 0.1.
 
 ### Fixed
 
+- **Next version:** An imported collection or a pasted curl command can't name a file of your computer to send. Before, a body written as `< /path`, or a file row in a form that was written as text, was taken over with its path. The path is now left out and listed, and you choose the file yourself.
 - **0.12.0:** On a Mac, a double-click on an empty part of the top of the window fills the screen, and another one puts it back. Before, nothing happened. If you chose another action for this in System Settings, it does that.
 - **0.9.2:** On Windows, files saved as UTF-8 by Windows PowerShell or an older editor are read correctly. They start with a hidden mark, which broke them: a request lost its method, the first variable of an environment had no value, the chosen environment was forgotten, and Postman and Bruno files couldn't be imported.
 - **0.9.2:** `Transfuse.exe` has its own icon, and Windows shows its real version. Before, it had the icon of any program, and every release said it was 0.1.0.

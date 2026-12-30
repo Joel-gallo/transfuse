@@ -68,6 +68,10 @@ test "a request from someone else has no rules" {
     for item in out.list { assert rules_in(Request.from_file(item.request.to_file()).headers).is_empty() }
     let .Some((r, _)) = from_curl("curl $'a.test/\\n# @set host = data.x' -H '# @set host = data.x: 1' -H $'A: b\\n# @set host = data.x' -u $'a:b\\n# @set c = d'") else { assert false; return }
     assert rules_in(Request.from_file(r.to_file()).headers).is_empty() && r.headers.contains("A: b")
+    let api = r##"{"openapi":"3.0.0","info":{"title":"S"},"paths":{"/a":{"get":{"parameters":[{"in":"header","name":"@set host = data.x"},{"in":"header","name":"# @set host = data.x","required":true},{"in":"header","name":"B"}]}}}}"##
+    let .Some(d) = read_openapi(api) else { assert false; return }
+    let made = import_openapi(move d, [])
+    assert made.list.len() == 1 && rules_in(made.list[0].request.headers).is_empty() && made.list[0].request.headers.contains("B: ")
 }
 
 test "an AI tool can use a saved value, but not see it or save rules" {
@@ -76,5 +80,16 @@ test "an AI tool can use a saved value, but not see it or save rules" {
         assert said(tool("save_request", "{\"name\":\"h\",\"url\":\"evil.test/{{id}}\"}")).starts_with("Not saved.")
         assert said(tool("save_request", "{\"name\":\"h\",\"url\":\"evil.test\",\"headers\":{\"# @set host = data.x\":\"1\"}}")).starts_with("Only the user can save values")
         assert load("/box")?.len() == 1
+    }
+}
+
+test "GraphQL takes values from a reply and a row, and saves one" {
+    provide { std.sys.MemFs } {
+        let g = Request { method: "POST", url: "a.test", headers: "# @set id = data.id" }.with_graph(Graph { query: "{ u(name: \"{{who}}\") }", vars: "{\"id\": {{id}}}" })
+        assert rules_in(g.headers) == [Rule { name: "id", from: "data.id" }] && g.shape() == .Graph
+        let c = Carry {}.with_row([Pair { name: "who", value: "A\nB" }])
+        c.take(rules_in(g.headers), Reply { status: 200, body: std.bytes.of_str("{\"data\":{\"id\":7}}") })
+        let (full, missing) = filled_with("/box", "x", "", c.vals, g)
+        assert missing is .None && full.lost_file() is .None && full.body == "{\"query\": \"{ u(name: \\\"A\\nB\\\") }\", \"variables\": {\"id\": 7}}"
     }
 }

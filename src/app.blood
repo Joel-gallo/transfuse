@@ -2,11 +2,11 @@
 namespace transfuse.app
 
 @derive(Copy, Eq)
-pub enum Which { Query, Headers, Body, Auth, Vars, Reply, ReplyHead, Rows }
+pub enum Which { Query, Headers, Body, Auth, Vars, Reply, ReplyHead, Rows, Graph, GraphVars }
 
 /// The lists that open under a button.
 @derive(Copy, Eq)
-pub enum Pick { Method, Env, Scope, Auth, Grant, Shape }
+pub enum Pick { Method, Env, Scope, Auth, Grant, Shape, Op }
 
 /// What a file that is being picked is for: an import, a row of the form, the whole body, the reply, or the rows of a run.
 @derive(Copy, Eq)
@@ -180,6 +180,9 @@ pub struct App {
     url: str = ""
     headers: transfuse.Code = transfuse.Code { lang: "headers" }
     body: transfuse.Code = transfuse.Code { lang: "json" }
+    /// The two halves of a GraphQL body. `body` has both.
+    query: transfuse.Code = transfuse.Code { lang: "js" }
+    query_vars: transfuse.Code = transfuse.Code { lang: "json" }
     ask: Which = .Headers
     menu: Option<Pick> = .None
     /// The option in the menu that the arrow keys are on.
@@ -301,7 +304,26 @@ pub fn App.code(s: App, which: Which) -> view transfuse.Code {
         .Reply => s.reply
         .ReplyHead => s.reply_head
         .Rows => s.run.log
+        .Graph => s.query
+        .GraphVars => s.query_vars
     }
+}
+
+/// The GraphQL in the body, or an empty one.
+pub fn App.graph(s: App) -> transfuse.Graph {
+    if s.request().shape() is .Graph { transfuse.graph_in(s.body.text) ?? transfuse.Graph {} } else { transfuse.Graph {} }
+}
+
+/// Shows the GraphQL that is in the body.
+priv fn App.show_graph(mut s: App) {
+    let g = s.graph()
+    if s.query.text != g.query { s.query = transfuse.Code.of(g.query, "js", true) }
+    if s.query_vars.text.trim() != g.vars { s.query_vars = transfuse.Code.of(g.vars, "json", true) }
+}
+
+/// Puts what is typed as GraphQL in the body.
+priv fn App.keep_graph(mut s: App, op: str) {
+    s.body = transfuse.Code.of(transfuse.Graph { query: s.query.text.clone(), vars: s.query_vars.text.clone(), op: op.clone() }.text(), "json", true)
 }
 
 priv fn App.clear_reply(mut s: App) {
@@ -320,6 +342,7 @@ priv fn App.show(mut s: App, r: transfuse.Request) {
     s.url = r.url.clone()
     s.headers = transfuse.Code.of(r.headers, "headers", true)
     s.body = transfuse.Code.of(r.body, "json", true)
+    s.show_graph()
     s.ask = if r.body.is_empty() { .Headers } else { .Body }
     s.clear_reply()
     s.kept = ""
@@ -465,6 +488,10 @@ pub fn App.options(s: App, pick: Pick) -> (Vec<str>, u64) {
             let shape = s.request().shape()
             for i in 0..transfuse.SHAPES.len() { out.push(transfuse.SHAPES[i].clone()); if transfuse.shape_at(i) == shape { now = i } }
         }
+        .Op => {
+            let g = s.graph()
+            for name in transfuse.operations_in(g.query) { if !name.is_empty() { if name == g.op { now = out.len() }; out.push(name.clone()) } }
+        }
         .Scope => for (path, label) in s.scopes() { if path == s.vars_at { now = out.len() }; out.push(label.clone()) }
     }
     (out, now)
@@ -498,6 +525,7 @@ priv fn App.put(mut s: App, r: transfuse.Request) {
     s.url = r.url.clone()
     if s.headers.text != r.headers { s.headers = transfuse.Code.of(r.headers, "headers", true) }
     if s.body.text != r.body { s.body = transfuse.Code.of(r.body, "json", true) }
+    s.show_graph()
     s.dirty = true
 }
 
@@ -662,12 +690,17 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
                 if to == r.shape() { return }
                 if r.shape() is .Text { s.kept = r.body.clone(); s.kept_type = transfuse.type_in(r.headers) }
                 let out = r.reshaped(to)
-                if to is .Text {
+                if to is .Graph { s.method = 1 }
+                if to is .Text && out.body.is_empty() {
                     out.body = s.kept.clone()
                     if transfuse.type_in(out.headers).is_empty() && !s.kept_type.is_empty() { out.headers = transfuse.with_type(out.headers, s.kept_type) }
                 }
                 s.put(out)
                 s.edited(mut cmds)
+            }
+            .Op => {
+                let names = s.options(.Op).0
+                if i < names.len() { s.keep_graph(names[i]); s.edited(mut cmds) }
             }
             .Grant => s.sign(.OAuth, transfuse.with_value(transfuse.sign_in_of(s.headers.text).1, "grant", transfuse.grant_name(i)), mut cmds)
             .Scope => {
@@ -871,8 +904,12 @@ priv fn App.act(mut s: App, which: Which, act: transfuse.Act, pane: transfuse.Pa
         .Reply => change(mut s.reply, act, pane)
         .ReplyHead => change(mut s.reply_head, act, pane)
         .Rows => change(mut s.run.log, act, pane)
+        .Graph => change(mut s.query, act, pane)
+        .GraphVars => change(mut s.query_vars, act, pane)
     }
     if !changed { return }
+    if which is .Graph || which is .GraphVars { s.keep_graph(s.graph().op) }
+    if which is .Headers || which is .Body { s.show_graph() }
     if which is .Vars { s.vars_dirty = true; s.save_soon(mut cmds) } else { s.edited(mut cmds) }
 }
 
@@ -969,7 +1006,7 @@ pub fn App.save_reply(mut s: App, n: u64, path: str) needs { std.sys.Fs } {
     s.trouble = if done is .None { "Could not save the reply there" } else { "" }
 }
 
-/// Imports what Postman or Bruno saved.
+/// Imports what Postman or Bruno saved, or an OpenAPI file.
 pub fn App.import_file(mut s: App, path: str) needs { std.sys.Fs } {
     let bytes: Option<Vec<u8>> = try std.sys.Fs.read(path)
     let text = transfuse.read_text(path)
@@ -982,13 +1019,15 @@ pub fn App.import_file(mut s: App, path: str) needs { std.sys.Fs } {
     let taken: Vec<str> = []
     let files: Option<Vec<std.sys.DirEntry>> = try std.sys.Fs.list(s.folder)
     for e in files ?? [] { taken.push(e.name.clone()) }
-    if transfuse.read_backup(bytes ?? []) is .Some(b) {
+    if transfuse.read_openapi(text ?? "") is .Some(d) {
+        s.take(transfuse.import_openapi(d, taken), taken.len())
+    } else if transfuse.read_backup(bytes ?? []) is .Some(b) {
         s.take(transfuse.import_backup(b, taken), taken.len())
     } else if transfuse.read_bruno(path, text ?? "") is .Some(b) {
         s.take(transfuse.import_bruno(b, taken), taken.len())
     } else {
         s.imported = true
-        s.reply = transfuse.Code.of("This isn't a Postman or Bruno collection.\n\nPostman: open the menu beside a collection, choose Export\nand pick the JSON file it saves. For all of them at once, pick\nthe zip from Export Data in Postman's account settings.\n\nBruno: open the collection's folder and pick opencollection.yml\nor bruno.json.", "", false)
+        s.reply = transfuse.Code.of("This isn't a Postman or Bruno collection or an OpenAPI file.\n\nPostman: open the menu beside a collection, choose Export\nand pick the JSON file it saves. For all of them at once, pick\nthe zip from Export Data in Postman's account settings.\n\nBruno: open the collection's folder and pick opencollection.yml\nor bruno.json.\n\nOpenAPI or Swagger: pick the .yaml or .json file. If you did, the\napp couldn't read it. Check it for mistakes.", "", false)
     }
 }
 

@@ -33,6 +33,17 @@ pub fn save(folder: str, name: str, r: Request) needs { std.sys.Fs } fails { std
     replace_file(path_of(folder, name), r.to_file())?
 }
 
+/// Saves one of many new requests. It doesn't wait until each is on the disk, which takes about 10 ms.
+pub fn save_new(folder: str, name: str, r: Request) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let path = path_of(folder, name)
+    std.sys.Fs.make_dir_all(path[0..last_slash(path) ?? 0].clone())?
+    let made: Option<std.os.Fd> = try std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .CreateNew, 0o600)
+    let .Some(fd) = move made else { save(folder, name, r)?; return }
+    let done = try std.sys.Fs.write_all(fd, std.bytes.of_str(r.to_file()))
+    let _: Option<()> = try std.sys.Fs.close(move fd)
+    if done is .Err(_) { save(folder, name, r)? }
+}
+
 /// A file that people can edit, or nothing if it can't be read as text.
 /// Windows PowerShell and older Windows editors put a mark (EF BB BF) in front of UTF-8 text.
 pub fn read_text(path: str) -> Option<str> needs { std.sys.Fs } {

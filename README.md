@@ -1,6 +1,6 @@
 # Transfuse
 
-A 1.8 MB API client for Mac, Windows and Linux. It imports your Postman and Bruno collections and needs no account. Written in [Blood](https://blood-lang.org).
+A 1.8 MB API client for Mac, Windows and Linux. It imports your Postman and Bruno collections and OpenAPI files, and needs no account. Written in [Blood](https://blood-lang.org).
 
 > **Transfuse is new.** Version 0.1.0 came out in December 2026, and it's built with Blood, a language that is still in early development. Expect some bugs, and keep a backup of requests you can't lose. Your requests are sent by your system's own `curl`, and [WebSockets](#websockets) use other programs of your system. Blood's own networking code isn't used for them.
 
@@ -31,14 +31,15 @@ Transfuse is free and open source, for personal and commercial use.
 7. Sorts requests into [folders](#folders), and searches them.
 8. Switches between [environments](#environments-and-variables), such as local and production.
 9. [Signs in](#sign-ins) with a token, a password, Digest, NTLM, an AWS signature or OAuth 2.0.
-10. Imports Postman collections, in the v2.0 and v2.1 formats, and Bruno collections, in the YAML and `.bru` formats.
-11. Opens [WebSockets](#websockets).
-12. Keeps a [history](#history) of what you sent.
-13. Keeps [cookies](#cookies) between requests.
-14. Sends requests through a [proxy](#proxy).
-15. Shows a [client certificate](#client-certificates) to servers that ask for one.
-16. Is [light or dark](#light-and-dark), or follows your system.
-17. Lets AI tools send your saved requests, [through MCP](#use-it-from-ai-tools).
+10. Sends [GraphQL](#graphql) queries.
+11. Imports Postman collections, in the v2.0 and v2.1 formats, and Bruno collections, in the YAML and `.bru` formats. Also makes requests from [OpenAPI and Swagger files](#import-from-openapi).
+12. Opens [WebSockets](#websockets).
+13. Keeps a [history](#history) of what you sent.
+14. Keeps [cookies](#cookies) between requests.
+15. Sends requests through a [proxy](#proxy).
+16. Shows a [client certificate](#client-certificates) to servers that ask for one.
+17. Is [light or dark](#light-and-dark), or follows your system.
+18. Lets AI tools send your saved requests, [through MCP](#use-it-from-ai-tools).
 
 On Windows and Linux, press Ctrl instead of Command.
 
@@ -260,8 +261,20 @@ The menu in the Body tab chooses the kind of body:
 - **Form:** rows of names and values, sent as `application/x-www-form-urlencoded`.
 - **Form with files:** rows sent as `multipart/form-data`. Click File in a row to choose a file.
 - **File:** the whole body is one file.
+- **GraphQL:** a query, and its variables as JSON. See [GraphQL](#graphql).
 
 Only the path of a file is saved, so the file has to stay where it is. In the `.http` file, a form with files has one row a line, such as `name=Ada` or `photo=@/Users/ada/cat.png`. A body from a file is `< /Users/ada/cat.png`.
+
+## GraphQL
+
+1. In the menu in the Body tab, choose GraphQL. The method becomes POST.
+2. Write the query in the upper half, and its variables in the lower half as JSON, such as `{"id": 1}`.
+3. If the query has more than one operation, choose the one to send in the second menu.
+4. Send the request.
+
+`{{names}}` work in both halves. If the variables aren't a JSON object, the request isn't sent and the app says so.
+
+In the `.http` file, the body is the JSON that is sent, and the line `# @graphql` in the headers marks it. Without that line, the app shows the body as text.
 
 ## curl commands
 
@@ -382,6 +395,23 @@ Folders, inherited headers and sign-ins, variables and environments come across.
 Forms with files come across, and you choose each file again under Body.
 
 Scripts, tests, gRPC, WebSocket and other kinds of sign-in are left out. The app lists what it skipped. It doesn't change your Bruno files.
+
+## Import from OpenAPI
+
+1. Click Import.
+2. Pick the `.yaml` or `.json` file that describes the API. OpenAPI 3.0, 3.1 and Swagger 2.0 work.
+3. Open Variables for the new folder. Check `baseUrl`, and fill in the values that the app lists, such as `bearerToken`.
+
+The API becomes a folder, with a folder in it for each tag and a request for each operation.
+
+- Parameters in the path become `{{names}}`. The query parameters and headers that the API needs are on. The others are there too, but switched off.
+- The body is the example in the file. Without one, the app makes one from the schema.
+- Bearer, Basic, Digest, API key and OAuth 2.0 sign-ins are set up without their secrets. For other kinds, get a token yourself and put it in `bearerToken`.
+- If the API has more than one server, the first is used. The others are in the folder's variables as lines that start with `#`.
+
+The app reads only the file you pick. If a part is in another file or on the web, the app leaves it out and lists it. Put everything in one file first, with a tool such as `redocly bundle`.
+
+If the API changes, import the file again. It gets a new folder, and your requests stay as they are.
 
 ## Use it from AI tools
 

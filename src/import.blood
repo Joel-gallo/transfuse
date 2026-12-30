@@ -37,7 +37,7 @@ pub fn keep_import(folder: str, got: Imported, mut saved: Vec<Saved>) -> (u64, V
     let notes = got.notes.clone()
     let count: u64 = 0
     for item in got.list {
-        if (try save(folder, item.name, item.request)) is .Err(_) { return (count, notes) }
+        if (try save_new(folder, item.name, item.request)) is .Err(_) { return (count, notes) }
         saved.push(item.clone())
         count += 1
     }
@@ -121,7 +121,8 @@ priv fn free_in(out: Imported, path: str, name: str) -> str {
 }
 
 priv fn keep(mut out: Imported, made: Request, path: str, known: Map<str, str>) {
-    let made = without_rules(made)
+    let made = made.clone()
+    for was in disarm(mut made) { note(mut out, path, "choose the file to send again, under Body. It was $was") }
     for name in left_in("${made.url}\n${made.headers}\n${made.body}") {
         let line = "{{$name}} has no value. Add it under Variables."
         if !known.contains(name) && !out.notes.contains(line) { out.notes.push(line) }
@@ -314,11 +315,10 @@ priv fn set_body(mut r: Request, body: std.json.Value, path: str, vars: Map<str,
         }
         "graphql" => {
             let g = member(body, "graphql")
-            let given = fill(text_of(g, "variables"), vars, false)
-            if given.trim().is_empty() { given = "{}" }
-            let query = std.bytes.Bytes.new()
-            std.json.push_str(mut query, fill(text_of(g, "query"), vars, false))
-            r.body = "{\"query\": ${std.text.from_utf8_lossy(query)}, \"variables\": $given}"
+            let given = member(g, "variables")
+            let made = Graph { query: fill(text_of(g, "query"), vars, false), vars: fill(if given.is_object() { given.encode() } else { text_of(g, "variables") }, vars, false), op: text_of(g, "operationName") }
+            r.headers = with_mark(r.headers, true)
+            r.body = made.text()
             return "application/json"
         }
         "formdata" => {
