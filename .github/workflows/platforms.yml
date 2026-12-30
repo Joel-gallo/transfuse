@@ -47,7 +47,7 @@ jobs:
           # What using the app needs can arrive while the app is being built.
           if [ ${{ matrix.part }} = app ]; then
             nohup sh -c 'sudo -E timeout 240 apt-get install -yq --no-install-recommends --no-upgrade \
-              mesa-vulkan-drivers xvfb xauth openbox xdotool xclip zenity imagemagick fonts-dejavu-core fonts-noto-cjk; echo $? > tools.done' > tools.log 2>&1 &
+              mesa-vulkan-drivers squashfs-tools desktop-file-utils fuse3 xvfb xauth openbox xdotool xclip zenity imagemagick fonts-dejavu-core fonts-noto-cjk; echo $? > tools.done' > tools.log 2>&1 &
           fi
           wait $downloads
           echo "0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84  blood-0.0.25-linux-x86_64.tar.gz" | sha256sum -c
@@ -85,16 +85,27 @@ jobs:
           ls -l build build/transfuse
           sudo rm /usr/local/lib/libwgpu_native*
           ldd build/transfuse/transfuse
+          until [ -s "$RUNNER_TEMP/tools.done" ]; do sleep .2; done
+          [ "$(cat "$RUNNER_TEMP/tools.done")" = 0 ] || { cat "$RUNNER_TEMP/tools.log"; exit 1; }
+      - name: Pack it
+        if: matrix.part == 'app'
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/runtime" https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64
+          echo "2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d  $RUNNER_TEMP/runtime" | sha256sum -c
+          sh tools/pack-linux.sh "$RUNNER_TEMP/runtime"
+          sudo apt-get install -yq --no-install-recommends ./build/transfuse-linux-x86_64.deb
+          desktop-file-validate /usr/share/applications/transfuse.desktop
+      # The AppImage answers the commands, and the installed app is used like a person would.
       - name: Use it
         if: matrix.part == 'app'
         run: |
-          until [ -s "$RUNNER_TEMP/tools.done" ]; do sleep .2; done
-          [ "$(cat "$RUNNER_TEMP/tools.done")" = 0 ] || { cat "$RUNNER_TEMP/tools.log"; exit 1; }
           nohup python3 tests/server.py >/dev/null 2>&1 &
           until curl -s localhost:8765/seen; do sleep .1; done
-          python3 tests/mcp.py build/transfuse/transfuse
-          python3 tests/cli.py build/transfuse/transfuse
-          xvfb-run -a -s '-screen 0 1280x800x24' bash tests/drive-linux.sh "$PWD/build/transfuse/transfuse" "$PWD/build/linux"
+          python3 tests/mcp.py build/transfuse-linux-x86_64.AppImage
+          python3 tests/cli.py build/transfuse-linux-x86_64.AppImage
+          xvfb-run -a -s '-screen 0 1280x800x24' bash tests/drive-linux.sh /usr/bin/transfuse "$PWD/build/linux"
+          sudo apt-get remove -yq transfuse
+          [ ! -e /usr/bin/transfuse ] && [ ! -e /usr/lib/transfuse ]
       - name: Measure Postman here too
         if: inputs.postman && matrix.part == 'app' && !cancelled()
         run: xvfb-run -a -s '-screen 0 1280x800x24' bash tests/postman-linux.sh "$PWD/build/linux"
@@ -105,6 +116,8 @@ jobs:
           path: |
             build/*.png
             build/*.tar.gz
+            build/*.deb
+            build/*.AppImage
 
   windows:
     if: inputs.only == 'all' || inputs.only == 'windows'
@@ -156,6 +169,12 @@ jobs:
           blood build transfuse.app.main --opt z --lto full --strip-blame -o build/Transfuse.exe
           if ($LASTEXITCODE) { exit 1 }
           Compress-Archive build/Transfuse.exe build/transfuse-windows-x86_64.zip
+          curl.exe -fsSL --retry 5 -o "$env:RUNNER_TEMP\nsis.zip" https://downloads.sourceforge.net/project/nsis/NSIS%203/3.13/nsis-3.13.zip
+          if ((Get-FileHash "$env:RUNNER_TEMP\nsis.zip").Hash -ne 'ba63dffc4410ee89193e1cb5a41989991bd77c61068da17e3156d136b7b0b3d8') { throw 'Wrong checksum' }
+          Expand-Archive "$env:RUNNER_TEMP\nsis.zip" "$env:RUNNER_TEMP\nsis"
+          $version = [regex]::Match((Get-Content -Raw package.blood), 'version: "(.+?)"').Groups[1].Value
+          & "$env:RUNNER_TEMP\nsis\nsis-3.13\makensis.exe" /V2 /WX "/DVERSION=$version" tools/setup.nsi
+          if ($LASTEXITCODE) { exit 1 }
           Get-ChildItem build
       - name: Use it
         if: matrix.part == 'app'
@@ -166,7 +185,21 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           python tests/cli.py build/Transfuse.exe
           if ($LASTEXITCODE) { exit 1 }
-          ./tests/drive-windows.ps1 "$PWD\build\Transfuse.exe" "$PWD\build\windows"
+          # Installs it, uses it like a person would, and removes it again.
+          $setup = "$PWD\build\transfuse-windows-x86_64-setup.exe"; $home_of = "$env:LOCALAPPDATA\Programs\Transfuse"
+          if ((Start-Process $setup /S -Wait -PassThru).ExitCode) { throw 'The installer failed' }
+          $link = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Transfuse.lnk"
+          if (!(Test-Path $link)) { throw 'There is no entry in the Start menu' }
+          Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Transfuse
+          $open = Start-Process "$home_of\Transfuse.exe" -PassThru; Start-Sleep 2
+          if ((Start-Process $setup /S -Wait -PassThru).ExitCode -ne 2) { throw 'The installer did not notice that the app is open' }
+          Stop-Process $open; $open.WaitForExit()
+          Remove-Item -Recurse -Force "$HOME\Transfuse" -ErrorAction SilentlyContinue
+          if ((Start-Process $setup /S -Wait -PassThru).ExitCode) { throw 'Installing over an older version failed' }
+          ./tests/drive-windows.ps1 "$home_of\Transfuse.exe" "$PWD\build\windows"
+          Start-Process "$home_of\Uninstall.exe" "/S _?=$home_of" -Wait
+          if ((Test-Path "$home_of\Transfuse.exe") -or (Test-Path $link) -or (Test-Path HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Transfuse)) { throw 'The uninstaller left something behind' }
+          if (!(Test-Path "$HOME\Transfuse\Ward\Ping.http")) { throw 'The uninstaller removed the requests' }
       - name: Measure Postman here too
         if: inputs.postman && matrix.part == 'app' && !cancelled()
         run: ./tests/postman-windows.ps1 "$PWD\build\windows"
@@ -177,6 +210,7 @@ jobs:
           path: |
             build/*.png
             build/*.zip
+            build/*-setup.exe
 
   # Blood has no compiler for Intel Macs, so an Apple silicon Mac builds the app and an Intel one uses it.
   mac-intel-build:
