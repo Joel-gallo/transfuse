@@ -60,7 +60,8 @@ pid=$(pgrep -nf "$app/Contents/MacOS/transfuse")
 for name in open sent run typed live closed; do
     wait_for test -f "$home/$name" || fail "reaching $name"
     # Only the app's own window. It needs the Screen Recording permission, and the test goes on without it.
-    screencapture -x -o -l "$(cat "$home/$name")" "$out-$name.png" || true
+    # macOS doesn't redraw a window behind others until it is pictured, so the first picture can be old.
+    for _ in 1 2; do screencapture -x -o -l "$(cat "$home/$name")" "$out-$name.png" || true; sleep 0.2; done
     rm "$home/$name"
 done
 closed() { ! kill -0 "$pid"; }
