@@ -463,11 +463,21 @@ priv fn file_button(mut v: ui.View<Msg>, path: str, move msg: Msg) {
     v.button_box("choose", if path.is_empty() { "Choose a file" } else { name }, .Fill, .Fixed(28.0), look, move msg)
 }
 
-/// Rows of names and values. The empty one adds a row, and the ones that are off come after it.
+/// Rows of names and values. The empty one adds a row.
 priv fn table(s: App, mut v: ui.View<Msg>, t: transfuse.Table, w: f32, h: f32) {
-    let (on, off) = s.request().rows(t)
+    let request = s.request()
+    let (on, off) = request.rows(t)
     let none = transfuse.Row {}
     v.scroll("rows", ui.Box { w: .Fixed(w), h: .Fixed(h), gap: 6.0, style: v.style(ui.Style { pad: ui.Insets.xy(10.0, 6.0) }) }) { mut v =>
+        if t is .Query && !off.is_empty() {
+            let (a, b) = (0u64, 0u64)
+            for live in request.query_order(on.len(), off.len()) {
+                if live { table_row(mut v, t, true, a, on[a], false, w); a += 1 }
+                else { table_row(mut v, t, false, b, off[b], false, w); b += 1 }
+            }
+            table_row(mut v, t, true, on.len(), none, true, w)
+            return
+        }
         for i in 0..on.len() { table_row(mut v, t, true, i, on[i], false, w) }
         table_row(mut v, t, true, on.len(), none, true, w)
         for i in 0..off.len() { table_row(mut v, t, false, i, off[i], false, w) }
