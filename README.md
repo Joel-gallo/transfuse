@@ -392,7 +392,12 @@ A folder run leaves WebSockets out, and AI tools can't open them.
 2. Click Find methods in the Message tab, and choose one. The app writes a message with all its fields for you to fill in.
 3. Click Send. The reply is shown as JSON, with the gRPC status, such as `0 OK` or `5 NOT_FOUND`.
 
-The server has to list its own methods, which is called server reflection. Many servers have it off until someone turns it on. The app can't read `.proto` files yet.
+Find methods asks the server, which has to list its own methods. This is called server reflection, and many servers have it off. If yours has, use its `.proto` file:
+
+1. Click Use a .proto file in the Message tab, and choose the file that has the `service` in it.
+2. Choose a method and send, as before.
+
+The app reads the file again each time you send, so changes to it count right away. It looks for the files that yours imports in the same folder, and then in each folder above it. Google's own files, such as `google/protobuf/timestamp.proto`, are built in. The place of the file is kept with the request, as a line in Headers that isn't sent: `# @proto /code/shop.proto`. To go back, open the list of methods and choose Ask the server instead.
 
 All four kinds of calls work. If a method takes or gives many messages, they are listed on the right as they come, like those of a [WebSocket](#websockets). Send message sends one more, and Finish says that it was the last. Stop ends a call that is still going.
 
@@ -624,7 +629,7 @@ The gRPC tests need Go for their servers:
 
 ```sh
 sh tests/grpc/run.sh &
-TRANSFUSE_GRPC=1 blood test
+TRANSFUSE_GRPC="$PWD/tests/grpc" blood test
 ```
 
 The app is built without the source lines that a crash would name, because they take 0.2 MB. For a build that names them, take `--strip-blame` out of `tools/bundle.sh`.

@@ -22,6 +22,8 @@ pub enum Want {
     Cert(u64), Key(u64)
     /// The rows of a run.
     Data
+    /// A .proto file with the methods of a gRPC server.
+    Proto
     /// Where to save a backup, and which one to restore.
     Backup, Restore
 }
@@ -366,7 +368,7 @@ pub fn App.on_socket(s: App) -> bool { transfuse.is_socket(s.url) || (!(s.talk.l
 pub fn App.on_rpc(s: App) -> bool { transfuse.is_rpc(s.url) || (!(s.talk.line is .Off) && s.talk.rpc) }
 
 /// Stands for the server of the open gRPC request.
-priv fn App.server(s: App) -> str { "${s.env} ${transfuse.split_rpc(s.url).0}" }
+priv fn App.server(s: App) -> str { if transfuse.proto_in(s.headers.text) is .Some(path) { "# $path" } else { "${s.env} ${transfuse.split_rpc(s.url).0}" } }
 
 /// What that server can do, once it was asked.
 pub fn App.server_api(s: App) -> Option<transfuse.Api> { if s.known is .Some((at, api)) && at == s.server() { .Some(api.clone()) } else { .None } }
@@ -594,7 +596,7 @@ pub fn App.options(s: App, pick: Pick) -> (Vec<str>, u64) {
             let path = transfuse.split_rpc(s.url).1
             out.push("Choose a method")
             if s.server_api() is .Some(api) { for c in api.calls { if c.path == path { now = out.len() }; out.push(c.path[1..c.path.len()].clone()) } }
-            out.push("Look again")
+            if transfuse.proto_in(s.headers.text) is .None { out.push("Look again"); out.push("Use a .proto file") } else { for t in ["Read the .proto file again", "Use another .proto file", "Ask the server instead"] { out.push(t.clone()) } }
         }
         .Scope => for (path, label) in s.scopes() { if path == s.vars_at { now = out.len() }; out.push(label.clone()) }
     }
@@ -665,6 +667,7 @@ pub fn App.picked(mut s: App, path: str) needs { std.sys.Fs } {
         }
         .Some(.Cert(i)) if i < s.certs.len() => { s.certs[i].file = path.clone(); s.store_certs(); s.forget = true; return }
         .Some(.Key(i)) if i < s.certs.len() => { s.certs[i].key = path.clone(); s.store_certs(); return }
+        .Some(.Proto) => { s.headers = transfuse.Code.of(transfuse.with_proto(s.headers.text, .Some(path.clone())), "headers", true); s.find_calls() }
         .Some(.Body) if r.shape() is .File => { r.body = "< $path"; s.put(r) }
         _ => return
     }
@@ -864,8 +867,18 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
             }
             .Call => {
                 let names = s.options(.Call).0
-                if i + 1 == names.len() { s.find_calls(); return }
-                if i == 0 || i >= names.len() { return }
+                match names[std.num.min(i, names.len() - 1)] {
+                    "Choose a method" => return
+                    "Look again" | "Read the .proto file again" => { s.find_calls(); return }
+                    "Use a .proto file" | "Use another .proto file" => { s.choosing = .Some(.Proto); return }
+                    "Ask the server instead" => {
+                        s.headers = transfuse.Code.of(transfuse.with_proto(s.headers.text, .None), "headers", true)
+                        s.edited(mut cmds)
+                        s.find_calls()
+                        return
+                    }
+                    _ => {}
+                }
                 let (base, _) = transfuse.split_rpc(s.url)
                 s.url = "$base/${names[i]}"
                 if s.server_api() is .Some(api) && api.call("/${names[i]}") is .Some(c) && (s.body.text.trim().is_empty() || s.body.text == s.sampled) {
@@ -1271,6 +1284,18 @@ fn phone(mut s: App, mut rpc: Option<transfuse.Rpc>, exe: str) -> bool needs { s
         if std.mem.replace(mut rpc, .None) is .Some(old) { transfuse.Rpc.drop(move old) }
         s.ringing = true
         s.sent_ms = transfuse.now_ms()
+        if transfuse.proto_in(r.headers) is .Some(path) {
+            // Read each time, because the user may have changed it.
+            match transfuse.read_proto(path) {
+                .Err(why) => { s.rang(.Failed(why), first); return true }
+                .Ok(api) => {
+                    if s.finding { s.rang(.Learned(api), first); return true }
+                    let method = transfuse.split_rpc(r.url).1
+                    if api.call(method) is .None { s.rang(.Failed(if method.len() < 2 { "Choose a method first, in the Message tab." } else { "The .proto file has no method ${method[1..method.len()]}. Choose one in the Message tab." }), first); return true }
+                    s.known = .Some((s.server(), api))
+                }
+            }
+        }
         match transfuse.Rpc.open(r, s.finding, s.server_api(), exe) {
             .Ok(new) => if std.mem.replace(mut rpc, .Some(move new)) is .Some(old) { transfuse.Rpc.drop(move old) }
             .Err(why) => s.rang(.Failed(why), first)

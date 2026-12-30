@@ -302,7 +302,7 @@ priv fn Rpc.end(mut w: Rpc, mut news: Vec<RpcNews>) -> bool {
         return true
     }
     if w.status == "12" && w.stage is .Ask { w.stage = .AskOld; w.id = 0; return false }
-    if w.status == "12" { news.push(.Failed("The server doesn't list its methods. Check the address, or turn on server reflection in the server.")); return true }
+    if w.status == "12" { news.push(.Failed("The server doesn't list its methods. Check the address, or choose the server's .proto file in the Message tab.")); return true }
     if w.status != "0" { news.push(.Failed("The server didn't list its methods: ${rpc_name(w.status)}${if w.said.is_empty() { "" } else { ". ${w.said}" }}")); return true }
     news.push(.Learned(w.api.clone()))
     w.stage = .Call

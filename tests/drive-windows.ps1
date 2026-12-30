@@ -156,6 +156,9 @@ Shot grpc-stream
 Click 80 28; Click 600 66; Keys 'grpcs://demo.connectrpc.com/connectrpc.eliza.v1.ElizaService/Say'; Keys '{ENTER}'; Start-Sleep 3
 Shot grpc-encrypted
 if (!(Expect '"sentence": "')) { Fail 'calling a gRPC method with encryption' }
+Click 80 28; Click 600 66; Keys 'grpc://localhost:8774'; Click 335 116; Click 400 152   # A server that needs its .proto file
+Pick "$PSScriptRoot\grpc\shop.proto" proto; Start-Sleep 1; Shot proto; Keys '{DOWN}'; Keys '{ENTER}'; Click 960 66; Start-Sleep 2
+if (!(Expect '"all": {' '"maybe": 0')) { Fail 'using a .proto file' }
 # What carries that connection says no to these, and why.
 $wrong = @()
 foreach ($try in @('localhost 8772', 'certificate: not trusted'), @('localhost 8766', 'certificate: not trusted'), @('localhost 8771', 'encryption:'), @('localhost 9', 'refused'), @('nosuch.invalid 443', 'not known'), @('expired.badssl.com 443', 'certificate: expired'), @('wrong.host.badssl.com 443', 'certificate: name mismatch')) {

@@ -476,8 +476,16 @@ test "a gRPC method is chosen, called and finished in the window" {
         assert r.s.talk.line is .Closing
         r.s.rang(.Ended { status: "0 OK", said: "", head: "a: b" }, "")
         assert r.s.talk.line is .Off && r.s.reply.text.ends_with("  0 OK") && r.s.reply_head.text == "a: b"
+        // Or with a .proto file, whose place is kept with the request.
+        let _: Option<()> = try std.sys.Fs.write("/box/a.proto", std.bytes.of_str("package a; service B { rpc Two(M) returns (M); } message M {}"))
+        tell(mut r.s, .Choose(.Call, 4))
+        assert std.mem.replace(mut r.s.choosing, .None) == .Some(.Proto)
+        r.s.wants = .Some(.Proto)
+        r.s.picked("/box/a.proto")
+        assert r.s.server_api() is .None && r.s.finding
+        r.s.stop()
         tell(mut r.s, .Save)
-        assert r.s.saved[0].request.to_file().starts_with("POST grpc://a.test/a.B/Many\n")
+        assert r.s.saved[0].request.to_file().starts_with("POST grpc://a.test/a.B/Many\n# @proto /box/a.proto\n")
         // A run leaves it out.
         r.s.saved[0].name = "F/a"
         assert transfuse.in_folder(r.s.saved, "F").is_empty()

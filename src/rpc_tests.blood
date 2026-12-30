@@ -1,4 +1,4 @@
-/// gRPC. The ones that say "real" need the servers in `tests/grpc` and `TRANSFUSE_GRPC=1`.
+/// gRPC. The ones that say "real" need the servers in `tests/grpc` and `TRANSFUSE_GRPC` with the path of that folder.
 namespace transfuse.app
 
 test "a gRPC address has a server and a method" {
@@ -52,7 +52,7 @@ test "real gRPC calls" {
         s.ring = .Some(s.request())
         while s.ring is .Some(_) || s.ringing { let _ = phone(mut s, mut w, ""); std.sys.Clock.sleep(std.time.millis(1)) }
         if s.result is .Some(r) { std.sys.Stdio.eprintln("Finding methods: ${r.error}") }
-        assert s.options(.Call).0 == ["Choose a method", "shop.Orders/Echo", "shop.Orders/Fail", "shop.Orders/Count", "shop.Orders/Add", "shop.Orders/Chat", "Look again"]
+        assert s.options(.Call).0 == ["Choose a method", "shop.Orders/Echo", "shop.Orders/Fail", "shop.Orders/Count", "shop.Orders/Add", "shop.Orders/Chat", "Look again", "Use a .proto file"]
         assert s.menu == .Some(.Call) && w is .None
         tell(mut s, .Choose(.Call, 1))
         assert s.url == "grpc://127.0.0.1:8771/shop.Orders/Echo"
@@ -121,6 +121,24 @@ test "real gRPC calls" {
         call_up(mut s, "grpc://127.0.0.1:8771/shop.Orders/Echo", "")
         assert heard_back(mut s, mut w, "The header {\"text\" has a character that isn't allowed.") && w is .None
         s.headers = transfuse.Code.of("", "headers", true)
+        // With its .proto file, a server that doesn't list its methods can be called too.
+        let file = std.path.join(std.sys.Env.var("TRANSFUSE_GRPC") ?? "", "shop.proto")
+        s.url = "grpc://127.0.0.1:8774"
+        s.wants = .Some(.Proto)
+        s.picked(file)
+        assert s.finding && s.headers.text == "# @proto $file"
+        s.ring = std.mem.replace(mut s.outbox, .None)
+        let _ = phone(mut s, mut w, "")
+        assert !s.finding && s.menu == .Some(.Call) && s.options(.Call).0 == ["Choose a method", "shop.Orders/Echo", "shop.Orders/Fail", "shop.Orders/Count", "shop.Orders/Add", "shop.Orders/Chat", "Read the .proto file again", "Use another .proto file", "Ask the server instead"]
+        tell(mut s, .Choose(.Call, 1))
+        assert s.body.text.contains("\"partId\": \"\"")
+        for (url, body, want) in [
+            ("grpc://127.0.0.1:8774/shop.Orders/Echo", "{\"part\": {\"partId\": \"p\"}, \"flags\": {\"true\": \"LARGE\"}, \"size\": \"LESS\", \"s64\": \"-9\"}", "\"partId\": \"p\"")
+            ("grpc://127.0.0.1:8774/shop.Orders/Fail", "{\"n\": 5}", "5 NOT_FOUND"), ("grpc://127.0.0.1:8774/shop.Orders/Nope", "", "The .proto file has no method shop.Orders/Nope.")
+        ] { call_up(mut s, url, body); assert heard_back(mut s, mut w, want) }
+        tell(mut s, .Choose(.Call, 8))
+        assert s.headers.text.is_empty() && s.finding
+        s.stop()
         // Windows starts the app itself for these, so tests/drive-windows.ps1 tries it there.
         if transfuse.WINDOWS { return }
         for (url, want) in [("grpcs://localhost:8772/shop.Orders/Fail", "doesn't trust the certificate of localhost"), ("grpcs://127.0.0.1:8771/shop.Orders/Fail", "Could not set up encryption with 127.0.0.1")] { call_up(mut s, url, "{\"n\": 0}"); assert heard_back(mut s, mut w, want) }

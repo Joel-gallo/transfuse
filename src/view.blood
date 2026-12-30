@@ -844,7 +844,7 @@ priv fn body(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
             v.row("say", ui.Box { h: .Fixed(BAR_H), gap: 8.0, style: v.style(ui.Style { pad: ui.Insets.xy(10.0, 6.0) }) }) { mut v =>
                 if s.finding { ui.kit.button(mut v, "finding", "Looking... Click to cancel", ui.kit.ButtonStyle { size: .Sm }, p.kit, .Cancel) }
                     else if s.server_api() is .Some(_) { picker(s, mut v, "method", .Call, 28.0) }
-                    else { ui.kit.button(mut v, "find", "Find methods", ui.kit.ButtonStyle { size: .Sm }, p.kit, .FindCalls); v.space() }
+                    else { ui.kit.button(mut v, "find", "Find methods", ui.kit.ButtonStyle { size: .Sm }, p.kit, .FindCalls); ui.kit.button(mut v, "proto", "Use a .proto file", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .PickFile(.Proto)); v.space() }
                 if s.talk.line is .Open { primary(p, mut v, "send", "Send message", ui.kit.ButtonStyle { kind: .Primary, size: .Sm }, .Send) }
             }
             pane(p, mut v, "code", s.body, .Body, w, h - BAR_H, s.mono())

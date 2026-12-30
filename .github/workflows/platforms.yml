@@ -81,7 +81,7 @@ jobs:
           nohup python3 tests/server.py >/dev/null 2>&1 &
           nohup sh tests/grpc/run.sh >/dev/null 2>&1 &
           for port in 8765 8771 8772 8773 8774; do until (exec 3<>"/dev/tcp/localhost/$port") 2>/dev/null; do sleep .2; done; done
-          TRANSFUSE_LIVE=1 TRANSFUSE_WSS=1 TRANSFUSE_GRPC=1 blood test
+          TRANSFUSE_LIVE=1 TRANSFUSE_WSS=1 TRANSFUSE_GRPC="$PWD/tests/grpc" blood test
       - name: Build
         if: matrix.part == 'app'
         run: |
@@ -173,7 +173,7 @@ jobs:
         run: |
           $s = Start-Process python tests/server.py -PassThru -WindowStyle Hidden
           $g = ./tests/grpc/run.ps1
-          $env:TRANSFUSE_LIVE = '1'; $env:TRANSFUSE_WSS = '1'; $env:TRANSFUSE_GRPC = '1'
+          $env:TRANSFUSE_LIVE = '1'; $env:TRANSFUSE_WSS = '1'; $env:TRANSFUSE_GRPC = "$PWD\tests\grpc"
           blood test
           if ($LASTEXITCODE) { exit 1 }
           @($s) + $g | Stop-Process

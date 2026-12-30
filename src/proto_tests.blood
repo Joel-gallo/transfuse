@@ -1,0 +1,79 @@
+/// `.proto` files, for gRPC servers that don't list their methods.
+namespace transfuse.app
+
+priv fn put_proto(path: str, text: str) needs { std.sys.Fs } { let _: Option<()> = try std.sys.Fs.write(path, std.bytes.of_str(text)) }
+priv fn proto_wrong(path: str) -> str needs { std.sys.Fs } { match transfuse.read_proto(path) { .Ok(_) => "", .Err(w) => w } }
+
+test "a .proto file gives the methods and the messages" {
+    provide { std.sys.MemFs } {
+        for dir in ["/c", "/c/api", "/c/api/shop", "/c/api/shop/v1", "/c/common"] { let _: Option<()> = try std.sys.Fs.create_dir(dir) }
+        put_proto("/c/api/shop/v1/orders.proto", r#"
+            /* Two /* lines
+               of words **/
+            syntax = "proto2"; // the older form
+            package shop.v1;
+            import public "api/shop/v1/item.proto";
+            import "google/protobuf/timestamp.proto";
+            import "google/api/annotations.proto";
+            option go_package = "a;b";
+            option (deep) = { a: "}" b { c: 1 } };
+            service Orders {
+              option deprecated = true;
+              rpc List(ListRequest) returns (stream .shop.v1.Item) { option (google.api.http) = { get: "/v1/{name=orders/*}" body: "*" }; };
+              rpc Put (stream Item) returns (v1.Item);
+            }
+            message ListRequest {
+              reserved 4, 9 to max; reserved "old";
+              extensions 100 to 199;
+              required string page_token = 1 [(rules).min = -5, json_name = "token", deprecated = true];
+              optional Size size = 0x2 [default = BIG];
+              enum Size { option allow_alias = true; SMALL = 0; BIG = -3 [(note) = "x;"]; }
+              oneof by { option (x) = 1; string name = 3; Inner inner = 5; }
+              message Inner { repeated Size sizes = 1; map<int32, .shop.v1.Item> all = 2; optional google.protobuf
+                  .Timestamp at = 3; repeated .shop.v1.
+                  Item more = 4; }
+              extend Other { optional string x = 126; }
+              optional group Old = 7 { optional string a = 1; }
+            }
+            extend Other { optional int32 y = 127; };
+        "#)
+        put_proto("/c/api/shop/v1/item.proto", "\u{feff}syntax = 'proto3';\npackage shop.v1;\nmessage Item { string item_name_2 = 1; }\nservice Hidden { rpc No(Item) returns (Item); }")
+        let .Ok(api) = transfuse.read_proto("/c/api/shop/v1/orders.proto") else { assert proto_wrong("/c/api/shop/v1/orders.proto") == ""; return }
+        assert api.calls.len() == 2
+        assert api.call("/shop.v1.Orders/List") is .Some(c) && c.takes == ".shop.v1.ListRequest" && c.gives == ".shop.v1.Item" && !c.sends_many && c.gets_many
+        assert api.call("/shop.v1.Orders/Put") is .Some(c) && c.gives == ".shop.v1.Item" && c.sends_many && !c.gets_many
+        let sample = api.sample(".shop.v1.ListRequest")
+        assert sample.contains("\"token\": \"\"") && sample.contains("\"size\": \"SMALL\"") && sample.contains("\"name\": \"\"") && !sample.contains("inner")
+        // There and back.
+        let v: Option<std.json.Value> = try std.json.decode_value_bytes(std.bytes.of_str("{\"token\": \"t\", \"size\": \"BIG\", \"inner\": {\"sizes\": [\"BIG\"], \"all\": {\"-4\": {\"itemName2\": \"i\"}}, \"at\": {\"seconds\": \"5\"}}}"), 200)
+        let .Ok(b) = api.pack(".shop.v1.ListRequest", v ?? .Null) else { assert false; return }
+        assert api.show(".shop.v1.ListRequest", b.view_of()) == .Some("{\"token\": \"t\", \"size\": \"BIG\", \"inner\": {\"sizes\": [\"BIG\"], \"all\": {\"-4\": {\"itemName2\":\"i\"}}, \"at\": {\"seconds\": \"5\"}}}")
+    }
+}
+
+test "what is wrong with a .proto file is said" {
+    provide { std.sys.MemFs } {
+        let _: Option<()> = try std.sys.Fs.create_dir("/p")
+        let service = "service S { rpc A(M) returns (M); }\n"
+        for (text, want) in [
+            ("message M {}", "a.proto has no service, so there is nothing to call. Choose the file that has one.")
+            ("$service", "a.proto uses M, which none of its files has.")
+            ("import \"x/no.proto\"; $service", "a.proto needs x/no.proto, which isn't in its folder or in one above it.")
+            ("import \"../secret.proto\"; $service", "a.proto needs ../secret.proto, which isn't in its folder or in one above it.")
+            ("${service}message M { string a 1; }", "a.proto isn't right. Line 2 has 1 where = should be.")
+            ("${service}message M { string a = x; }", "a.proto isn't right. Line 2 has x where a number should be.")
+            ("${service}message M { string a = 1;", "a.proto isn't right. It ends too early.")
+            ("root:x:0:0", "a.proto isn't right. Line 1 has root where a message or a service should be.")
+            ("${service}message M { string é = 1; }", "a.proto isn't right. Line 2 has é where a name should be.")
+            ("service S { rpc A(M) returns M; }", "a.proto isn't right. Line 1 has M where ( should be.")
+        ] { put_proto("/p/a.proto", text); assert proto_wrong("/p/a.proto") == want }
+        assert proto_wrong("/p/none.proto") == "none.proto can't be read. Choose it again in the Message tab."
+        // Files that need each other, and one cut off anywhere, don't stop the app.
+        put_proto("/p/a.proto", "import \"b.proto\"; ${service}")
+        put_proto("/p/b.proto", "import \"a.proto\"; import \"b.proto\"; message M { M m = 1; }")
+        assert proto_wrong("/p/a.proto").is_empty()
+        let all = "/* a */ import 'b.proto'; package a.b; message N { map<string, M> m = 1 [json_name = \"x\"]; oneof o { M z = 2; } enum E { A = -1; } } $service"
+        for i in 0..all.len() { put_proto("/p/a.proto", all[0..i]); let _ = proto_wrong("/p/a.proto") }
+        assert transfuse.with_proto(transfuse.with_proto("A: b\n# @proto /x", .Some("/y z")), .None) == "A: b" && transfuse.proto_in("A: b\n# @proto  /y z ") == .Some("/y z") && transfuse.proto_in("# @proto ") is .None
+    }
+}

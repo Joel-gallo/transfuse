@@ -1,0 +1,376 @@
+/// Reads the methods and messages of a gRPC server from its `.proto` files, for a server that doesn't list them itself.
+/// The language: https://protobuf.dev/reference/protobuf/proto3-spec/ and its older form, proto2.
+namespace transfuse
+
+priv const PROTO: str = "# @proto "
+priv const PROTO_MAX: u64 = 16_777_216
+priv const FILES_MAX: u64 = 2_000
+
+/// The path in a line of the headers, such as `# @proto /code/shop.proto`. It isn't sent.
+pub fn proto_in(headers: str) -> Option<str> {
+    for line in headers.lines() { if line.starts_with(PROTO) && !line[PROTO.len()..line.len()].trim().is_empty() { return .Some(line[PROTO.len()..line.len()].trim().clone()) } }
+    .None
+}
+
+/// The headers with another path, or without one.
+pub fn with_proto(headers: str, path: Option<str>) -> str {
+    let out: Vec<str> = []
+    for line in headers.lines() { if !line.starts_with(PROTO) { out.push(line.clone()) } }
+    if path is .Some(p) { out.push("$PROTO$p".replace("\r", "").replace("\n", " ")) }
+    std.text.join(out, "\n")
+}
+
+/// The files that every protobuf compiler brings along, so people don't have them beside their own.
+priv const GOOGLE: [(str, str); 10] = [
+    ("any", "message Any { string type_url = 1; bytes value = 2; }")
+    ("api", "import 'google/protobuf/source_context.proto'; import 'google/protobuf/type.proto'; message Api { string name = 1; repeated Method methods = 2; repeated Option options = 3; string version = 4; SourceContext source_context = 5; repeated Mixin mixins = 6; Syntax syntax = 7; string edition = 8; } message Method { string name = 1; string request_type_url = 2; bool request_streaming = 3; string response_type_url = 4; bool response_streaming = 5; repeated Option options = 6; Syntax syntax = 7; string edition = 8; } message Mixin { string name = 1; string root = 2; }")
+    ("duration", "message Duration { int64 seconds = 1; int32 nanos = 2; }")
+    ("empty", "message Empty {}")
+    ("field_mask", "message FieldMask { repeated string paths = 1; }")
+    ("source_context", "message SourceContext { string file_name = 1; }")
+    ("struct", "message Struct { map<string, Value> fields = 1; } message Value { oneof kind { NullValue null_value = 1; double number_value = 2; string string_value = 3; bool bool_value = 4; Struct struct_value = 5; ListValue list_value = 6; } } enum NullValue { NULL_VALUE = 0; } message ListValue { repeated Value values = 1; }")
+    ("timestamp", "message Timestamp { int64 seconds = 1; int32 nanos = 2; }")
+    ("type", "import 'google/protobuf/any.proto'; import 'google/protobuf/source_context.proto'; message Type { string name = 1; repeated Field fields = 2; repeated string oneofs = 3; repeated Option options = 4; SourceContext source_context = 5; Syntax syntax = 6; string edition = 7; } message Field { enum Kind { TYPE_UNKNOWN = 0; TYPE_DOUBLE = 1; TYPE_FLOAT = 2; TYPE_INT64 = 3; TYPE_UINT64 = 4; TYPE_INT32 = 5; TYPE_FIXED64 = 6; TYPE_FIXED32 = 7; TYPE_BOOL = 8; TYPE_STRING = 9; TYPE_GROUP = 10; TYPE_MESSAGE = 11; TYPE_BYTES = 12; TYPE_UINT32 = 13; TYPE_ENUM = 14; TYPE_SFIXED32 = 15; TYPE_SFIXED64 = 16; TYPE_SINT32 = 17; TYPE_SINT64 = 18; } enum Cardinality { CARDINALITY_UNKNOWN = 0; CARDINALITY_OPTIONAL = 1; CARDINALITY_REQUIRED = 2; CARDINALITY_REPEATED = 3; } Kind kind = 1; Cardinality cardinality = 2; int32 number = 3; string name = 4; string type_url = 6; int32 oneof_index = 7; bool packed = 8; repeated Option options = 9; string json_name = 10; string default_value = 11; } message Enum { string name = 1; repeated EnumValue enumvalue = 2; repeated Option options = 3; SourceContext source_context = 4; Syntax syntax = 5; string edition = 6; } message EnumValue { string name = 1; int32 number = 2; repeated Option options = 3; } message Option { string name = 1; Any value = 2; } enum Syntax { SYNTAX_PROTO2 = 0; SYNTAX_PROTO3 = 1; SYNTAX_EDITIONS = 2; }")
+    ("wrappers", "message DoubleValue { double value = 1; } message FloatValue { float value = 1; } message Int64Value { int64 value = 1; } message UInt64Value { uint64 value = 1; } message Int32Value { int32 value = 1; } message UInt32Value { uint32 value = 1; } message BoolValue { bool value = 1; } message StringValue { string value = 1; } message BytesValue { bytes value = 1; }")
+]
+
+priv fn google(name: str) -> Option<str> {
+    for (file, text) in GOOGLE { if name == "google/protobuf/$file.proto" { return .Some("package google.protobuf; $text") } }
+    .None
+}
+
+/// A piece of a file: a name, a number, a sign or a text.
+priv struct Bit { text: str, line: u64, quoted: bool = false }
+
+priv fn is_word(b: u8) -> bool { b >= 48 && b <= 57 || b >= 65 && b <= 90 || b >= 97 && b <= 122 || b == 95 || b == 46 }
+
+priv fn bits_of(t: str) -> Vec<Bit> {
+    let out: Vec<Bit> = []
+    let line: u64 = 1
+    let i: u64 = 0
+    while i < t.len() {
+        let b = t.byte(i)
+        let from_ = i
+        if b == 10 { line += 1 }
+        if b <= 32 { i += 1; continue }
+        if b == 47 && i + 1 < t.len() && t.byte(i + 1) == 47 { while i < t.len() && t.byte(i) != 10 { i += 1 }; continue }
+        if b == 47 && i + 1 < t.len() && t.byte(i + 1) == 42 {
+            i += 2
+            while i < t.len() && !(t.byte(i) == 47 && t.byte(i - 1) == 42 && i > from_ + 2) { if t.byte(i) == 10 { line += 1 }; i += 1 }
+            i += 1
+            continue
+        }
+        if b == 34 || b == 39 {
+            i += 1
+            while i < t.len() && t.byte(i) != b && t.byte(i) != 10 { i += if t.byte(i) == 92 { 2 } else { 1 } }
+            let end = std.num.min(i, t.len())
+            out.push(Bit { text: std.text.from_utf8_lossy(std.bytes.of_str(t)[from_ + 1..end]), line, quoted: true })
+            i += 1
+            continue
+        }
+        if is_word(b) { while i < t.len() && is_word(t.byte(i)) { i += 1 } } else { i += 1; while i < t.len() && t.byte(i) >= 128 && t.byte(i) < 192 { i += 1 } }
+        out.push(Bit { text: t[from_..i].clone(), line })
+    }
+    out
+}
+
+/// Goes through one file. `why` is the first thing that isn't right.
+priv struct Reader { bits: Vec<Bit>, at: u64 = 0, api: Api, pack: str = "", why: str = "" }
+
+/// The next piece, or nothing at the end. A text never looks like a sign or a word.
+priv fn Reader.peek(r: Reader) -> str { if r.at >= r.bits.len() || !r.why.is_empty() { "" } else if r.bits[r.at].quoted { "\"" } else { r.bits[r.at].text.clone() } }
+priv fn Reader.next(mut r: Reader) -> str { let t = r.peek(); r.at += 1; t }
+priv fn Reader.over(r: Reader) -> bool { r.at >= r.bits.len() || !r.why.is_empty() }
+
+priv fn Reader.wrong(mut r: Reader, want: str) {
+    if !r.why.is_empty() { return }
+    let i = std.num.min(r.at, r.bits.len())
+    r.why = if i == r.bits.len() { "It ends too early." } else { "Line ${r.bits[i].line} has ${r.bits[i].text} where $want should be." }
+}
+
+/// Goes past a sign that has to be there.
+priv fn Reader.want(mut r: Reader, sign: str) { if r.peek() == sign { r.at += 1 } else { r.wrong(sign) } }
+
+priv fn Reader.word(mut r: Reader) -> str {
+    let t = r.peek()
+    if t.is_empty() || !is_word(t.byte(0)) { r.wrong("a name"); return "" }
+    r.at += 1
+    // A long name can go on in the next line. After these words, a dot starts another name.
+    if t == "repeated" || t == "optional" || t == "required" || t == "stream" { return t }
+    while t.ends_with(".") || r.peek().starts_with(".") {
+        if r.over() || !is_word(r.peek().byte(0)) { r.wrong("a name"); return t }
+        t.push(r.next())
+    }
+    t
+}
+
+/// Goes past a statement that doesn't matter here, up to its `;`.
+priv fn Reader.skip(mut r: Reader) {
+    let deep: u64 = 0
+    while !r.over() {
+        let t = r.next()
+        if t == "{" || t == "[" { deep += 1 } else if t == "}" || t == "]" { if deep == 0 { r.at -= 1; r.wrong(";"); return }; deep -= 1 } else if t == ";" && deep == 0 { return }
+    }
+    r.wrong(";")
+}
+
+/// Goes past everything up to the end of the next block.
+priv fn Reader.block(mut r: Reader) {
+    let deep: u64 = 0
+    while !r.over() {
+        let t = r.next()
+        if t == "{" { deep += 1 } else if t == "}" { if deep <= 1 { return }; deep -= 1 }
+    }
+    r.wrong("}")
+}
+
+priv fn Reader.number(mut r: Reader) -> i64 {
+    let minus = r.peek() == "-"
+    if minus { r.at += 1 }
+    let t = low(r.peek())
+    let n: Option<u64> = .None
+    if t.starts_with("0x") {
+        let sum: u64 = 0
+        for i in 2..t.len() { let b = t.byte(i).to_u64(); sum = sum << 4 | (if b >= 97 { b - 87 } else { b - 48 }) & 15 }
+        n = .Some(sum)
+    } else { n = try std.num.parse_u64(t) }
+    let .Some(n) = n else { r.wrong("a number"); return 0 }
+    r.at += 1
+    if minus { -std.u64.cast_signed(n) } else { std.u64.cast_signed(n) }
+}
+
+/// The options of a field, in brackets. Only the name in JSON matters.
+priv fn Reader.options(mut r: Reader) -> Option<str> {
+    if r.peek() != "[" { return .None }
+    let json: Option<str> = .None
+    let deep: u64 = 0
+    while !r.over() {
+        if deep == 1 && r.peek() == "json_name" && r.at + 2 < r.bits.len() && r.bits[r.at + 2].quoted { json = .Some(r.bits[r.at + 2].text.clone()) }
+        let t = r.next()
+        if t == "[" || t == "{" { deep += 1 } else if t == "]" || t == "}" { deep -= 1; if deep == 0 { return json } }
+    }
+    r.wrong("]")
+    json
+}
+
+/// `item_name` is `itemName` in JSON.
+priv fn json_name(name: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let up = false
+    for i in 0..name.len() {
+        let b = name.byte(i)
+        if b == 95 { up = true; continue }
+        out.push_byte(if up && b >= 97 && b <= 122 { b - 32 } else { b })
+        up = false
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+/// Sets the type of a field. One that isn't built in is found later, when all files are there: `of` has where it is used, and its name.
+priv fn kind_in(mut s: Slot, t: str, scope: str) {
+    s.kind = match t {
+        "double" => 1, "float" => 2, "int64" => 3, "uint64" => 4, "int32" => 5, "fixed64" => 6, "fixed32" => 7, "bool" => 8, "string" => 9
+        "bytes" => 12, "uint32" => 13, "sfixed32" => 15, "sfixed64" => 16, "sint32" => 17, "sint64" => 18, _ => 0
+    }
+    if s.kind == 0 { s.of = "$scope|$t" }
+}
+
+priv fn Reader.field(mut r: Reader, mut m: MsgType, choice: Option<u64>) {
+    let s = Slot { choice }
+    let t = r.word()
+    if t == "repeated" || t == "optional" || t == "required" { s.many = t == "repeated"; t = r.word() }
+    let map = t == "map" && r.peek() == "<"
+    let entry = MsgType { map: true }
+    if map {
+        r.at += 1
+        for (name, num) in [("key", 1u64), ("value", 2u64)] {
+            let x = Slot { name: name.clone(), json: name.clone(), num }
+            kind_in(mut x, r.word(), m.name)
+            entry.slots.push(move x)
+            r.want(if num == 1 { "," } else { ">" })
+        }
+    }
+    s.name = r.word()
+    r.want("=")
+    s.num = std.i64.cast_unsigned(r.number())
+    s.json = r.options() ?? json_name(s.name)
+    if map {
+        entry.name = "${m.name}.${s.name}|"
+        s.many = true
+        s.kind = 11
+        s.of = entry.name.clone()
+        r.api.shapes.push(move entry)
+    } else if t == "group" { s.kind = 10; r.block() } else { kind_in(mut s, t, m.name) }
+    if t != "group" { r.want(";") }
+    m.slots.push(move s)
+}
+
+priv fn Reader.message(mut r: Reader, scope: str, deep: u64) {
+    let m = MsgType { name: "$scope.${r.word()}" }
+    if deep > 50 { r.why = "Its messages are too deep inside each other."; return }
+    r.want("{")
+    let choices: u64 = 0
+    while !r.over() && r.peek() != "}" {
+        match r.peek() {
+            ";" => r.at += 1
+            "option" | "reserved" | "extensions" => r.skip()
+            "message" => { r.at += 1; r.message(m.name, deep + 1) }
+            "enum" => { r.at += 1; r.names(m.name) }
+            "extend" => r.block()
+            "oneof" => {
+                r.at += 1
+                let _ = r.word()
+                r.want("{")
+                while !r.over() && r.peek() != "}" { if r.peek() == "option" { r.skip() } else if r.peek() == ";" { r.at += 1 } else { r.field(mut m, .Some(choices)) } }
+                r.want("}")
+                choices += 1
+            }
+            _ => r.field(mut m, .None)
+        }
+    }
+    r.want("}")
+    r.api.shapes.push(move m)
+}
+
+priv fn Reader.names(mut r: Reader, scope: str) {
+    let e = Names { name: "$scope.${r.word()}" }
+    r.want("{")
+    while !r.over() && r.peek() != "}" {
+        if r.peek() == ";" { r.at += 1; continue }
+        if r.peek() == "option" || r.peek() == "reserved" { r.skip(); continue }
+        let name = r.word()
+        r.want("=")
+        e.all.push((name, r.number()))
+        let _ = r.options()
+        r.want(";")
+    }
+    r.want("}")
+    r.api.names.push(move e)
+}
+
+/// What a method takes or gives, and whether that is many messages.
+priv fn Reader.side(mut r: Reader) -> (str, bool) {
+    r.want("(")
+    let t = r.word()
+    let many = t == "stream" && r.peek() != ")"
+    if many { t = r.word() }
+    r.want(")")
+    ("${r.pack}|$t", many)
+}
+
+priv fn Reader.service(mut r: Reader) {
+    let name = "${r.pack}.${r.word()}"
+    r.want("{")
+    while !r.over() && r.peek() != "}" {
+        if r.peek() == ";" { r.at += 1; continue }
+        if r.peek() != "rpc" { if r.peek() == "option" { r.skip() } else { r.wrong("rpc") }; continue }
+        r.at += 1
+        let path = "/${name[1..name.len()]}/${r.word()}"
+        let (takes, sends_many) = r.side()
+        if r.peek() == "returns" { r.at += 1 } else { r.wrong("returns") }
+        let (gives, gets_many) = r.side()
+        if r.peek() == "{" { r.block() } else { r.want(";") }
+        r.api.calls.push(Call { path, takes, gives, sends_many, gets_many })
+    }
+    r.want("}")
+}
+
+/// Reads one file into `api`, or says what isn't right.
+priv fn read_one(api: Api, text: str) -> Result<Api, str> {
+    let r = Reader { bits: bits_of(text), api: api.clone() }
+    while !r.over() {
+        match r.peek() {
+            ";" => r.at += 1
+            "syntax" | "edition" | "option" => r.skip()
+            "package" => { r.at += 1; r.pack = ".${r.word()}"; r.want(";") }
+            "import" => {
+                r.at += 1
+                if r.peek() != "\"" { r.at += 1 }
+                if r.peek() == "\"" { let need = r.bits[r.at].text.clone(); r.api.needs_.push(need); r.at += 1 } else { r.wrong("a file") }
+                r.want(";")
+            }
+            "message" => { r.at += 1; let pack = r.pack.clone(); r.message(pack, 0) }
+            "enum" => { r.at += 1; let pack = r.pack.clone(); r.names(pack) }
+            "service" => { r.at += 1; r.service() }
+            "extend" => r.block()
+            _ => r.wrong("a message or a service")
+        }
+    }
+    if r.why.is_empty() { .Ok(move r.api) } else { .Err(r.why.clone()) }
+}
+
+/// Finds a type from where it is used: first inside that message, then around it.
+priv fn found_type(kinds: Map<str, u64>, of: str) -> Option<(str, u64)> {
+    let cut = of.find("|") ?? 0
+    let (scope, name) = (of[0..cut].clone(), of[cut + 1..of.len()].clone())
+    if name.starts_with(".") { return if (try kinds.get(name)) is .Ok(k) { .Some((name, k)) } else { .None } }
+    while true {
+        let full = "$scope.$name"
+        if (try kinds.get(full)) is .Ok(k) { return .Some((full, k)) }
+        if scope.is_empty() { return .None }
+        let dot: u64 = 0
+        for i in 0..scope.len() { if scope.byte(i) == 46 { dot = i } }
+        scope = scope[0..dot].clone()
+    }
+    .None
+}
+
+/// Puts the full name of a type in the place of the one in the file. Says which one isn't there.
+priv fn Api.join(mut api: Api) -> Option<str> {
+    let kinds = Map.new<str, u64>()
+    for m in api.shapes { kinds.insert(m.name.clone(), 11) }
+    for e in api.names { kinds.insert(e.name.clone(), 14) }
+    for i in 0..api.shapes.len() { for j in 0..api.shapes[i].slots.len() {
+        let s = api.shapes[i].slots[j].clone()
+        if s.kind != 0 { continue }
+        let .Some((full, kind)) = found_type(kinds, s.of) else { return .Some(s.of[(s.of.find("|") ?? 0) + 1..s.of.len()].clone()) }
+        api.shapes[i].slots[j].of = full
+        api.shapes[i].slots[j].kind = kind
+    } }
+    for i in 0..api.calls.len() { for takes in [true, false] {
+        let of = if takes { api.calls[i].takes.clone() } else { api.calls[i].gives.clone() }
+        let got = found_type(kinds, of)
+        if got is .Some((full, kind)) && kind == 11 { if takes { api.calls[i].takes = full } else { api.calls[i].gives = full } } else { return .Some(of[(of.find("|") ?? 0) + 1..of.len()].clone()) }
+    } }
+    .None
+}
+
+/// The text of a file, or nothing if it isn't there or is too large.
+priv fn proto_text(path: str) -> Option<str> needs { std.sys.Fs } {
+    let bytes: Option<Vec<u8>> = try std.sys.Fs.read(path)
+    let bytes = bytes?
+    if bytes.len() > PROTO_MAX { return .None }
+    let text = std.text.from_utf8_lossy(bytes)
+    .Some(if text.starts_with("\u{feff}") { text[3..text.len()].clone() } else { text })
+}
+
+/// Reads a file and those that it imports. They are looked for in its folder, and then in each folder above it.
+pub fn read_proto(path: str) -> Result<Api, str> needs { std.sys.Fs } {
+    let kind = std.path.host_flavor()
+    let own = std.path.file_name_in(kind, path) ?? path
+    let .Some(text) = proto_text(path) else { return .Err("$own can't be read. Choose it again in the Message tab.") }
+    let api = match read_one(Api {}, text) { .Ok(a) => a, .Err(why) => return .Err("$own isn't right. $why") }
+    if api.calls.is_empty() { return .Err("$own has no service, so there is nothing to call. Choose the file that has one.") }
+    // Only the methods of the chosen file are on offer.
+    let calls = api.calls.clone()
+    let lost = ""
+    while api.missing() is .Some(name) {
+        if api.files.len() > FILES_MAX { return .Err("$own needs more than $FILES_MAX files.") }
+        api.files.push(name.clone())
+        let text: Option<str> = .None
+        let dir: Option<str> = try std.path.parent_in(kind, path)
+        while text is .None && !name.contains("..") && !name.starts_with("/") && dir is .Some(d) {
+            text = proto_text(std.path.join_in(kind, d, name))
+            let up: Option<str> = try std.path.parent_in(kind, d)
+            dir = if up == .Some(d) { .None } else { up }
+        }
+        if text is .None { text = google(name) }
+        let .Some(text) = text else { if lost.is_empty() { lost = name.clone() }; continue }
+        match read_one(api, text) { .Ok(a) => api = a, .Err(why) => return .Err("$name isn't right. $why") }
+    }
+    api.calls = calls
+    if api.join() is .Some(what) {
+        return .Err(if lost.is_empty() { "$own uses $what, which none of its files has." } else { "$own needs $lost, which isn't in its folder or in one above it." })
+    }
+    .Ok(api)
+}

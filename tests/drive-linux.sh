@@ -131,6 +131,9 @@ shot grpc-stream
 click 90 28; click 700 66; say 'grpcs://demo.connectrpc.com/connectrpc.eliza.v1.ElizaService/Say'; key Return; sleep 2
 shot grpc-encrypted
 expect '"sentence": "' || fail 'calling a gRPC method with encryption'
+click 90 28; click 700 66; say 'grpc://localhost:8774'; click 343 116; click 400 152   # A server that needs its .proto file
+dialog "$here/grpc/shop.proto" proto 'Choose a file'; sleep .6; shot proto; key Down; key Return; click 1120 66; sleep .5
+expect '"all": {' '"maybe": 0' || fail 'using a .proto file'
 
 pick "$here/collection.json" import Shop/Teapot.http
 ls -1 "$box"
