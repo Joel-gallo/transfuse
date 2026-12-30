@@ -21,6 +21,7 @@ priv const FORM_TYPE: str = "application/x-www-form-urlencoded"
 priv const PARTS_TYPE: str = "multipart/form-data"
 /// Rows that are off stay with the request as header lines that aren't sent.
 priv const OFF_QUERY: str = "# query: "
+priv const QUERY_ORDER: str = "# query order: "
 priv const OFF_FORM: str = "# form: "
 
 priv fn is_type_line(line: str) -> bool { same_name(line[0..(line.find(":") ?? 0)].trim(), "content-type") }
@@ -178,10 +179,57 @@ pub fn Request.rows(r: Request, table: Table) -> (Vec<Row>, Vec<Row>) {
     (a, b)
 }
 
+/// Each sign stands for one query row. Keep the pieces themselves in the address
+/// and the usual # query: lines so older copies can still read them.
+pub fn Request.query_order(r: Request, on: u64, off: u64) -> Vec<bool> {
+    let order: Vec<bool> = []
+    let (a, b) = (on, off)
+    if off > 0 {
+        for line in r.headers.lines() {
+            if !line.starts_with(QUERY_ORDER) { continue }
+            for c in line[QUERY_ORDER.len()..line.len()].chars() {
+                if c == '+' && a > 0 { order.push(true); a -= 1 }
+                if c == '-' && b > 0 { order.push(false); b -= 1 }
+            }
+            break
+        }
+    }
+    // Old files list the rows that are off last. Also allow edits in the address bar.
+    for _ in 0..a { order.push(true) }
+    for _ in 0..b { order.push(false) }
+    order
+}
+
+/// Walk both lists in display order, switching or removing just the chosen row.
+/// Keep the original encoded text even when two names or values are identical.
+priv fn Request.change_query(r: Request, on: Vec<str>, off: Vec<str>, live: bool, i: u64, remove: bool) -> Request {
+    if (live && i >= on.len()) || (!live && i >= off.len()) { return r.clone() }
+    let keep: Vec<str> = []
+    let skip: Vec<str> = []
+    let signs = ""
+    let (a, b) = (0u64, 0u64)
+    for enabled in r.query_order(on.len(), off.len()) {
+        let index = if enabled { a } else { b }
+        if enabled { a += 1 } else { b += 1 }
+        let chosen = enabled == live && index == i
+        if chosen && remove { continue }
+        let piece = if enabled { on[index].clone() } else { off[index].clone() }
+        if enabled != chosen { keep.push(move piece); signs.push("+") }
+        else { skip.push(move piece); signs.push("-") }
+    }
+    let out = r.with_pieces(.Query, keep, skip)
+    let lines: Vec<str> = []
+    for line in out.headers.lines() { if !line.starts_with(QUERY_ORDER) { lines.push(line.clone()) } }
+    if !skip.is_empty() { lines.push("$QUERY_ORDER$signs") }
+    out.headers = std.text.join(lines, "\n")
+    out
+}
+
 /// The request with another row at `i`, or without that row. One place after the last is a new row.
 /// The other rows stay the way they were written.
 pub fn Request.with_row(r: Request, table: Table, live: bool, i: u64, row: Option<Row>) -> Request {
     let (on, off) = r.pieces(table)
+    if table is .Query && row is .None && !off.is_empty() { return r.change_query(on, off, live, i, true) }
     if live { place(mut on, i, row, table) } else { place(mut off, i, row, table) }
     r.with_pieces(table, on, off)
 }
@@ -197,6 +245,7 @@ priv fn place(mut list: Vec<str>, i: u64, row: Option<Row>, table: Table) {
 /// Turns a row on or off.
 pub fn Request.flipped(r: Request, table: Table, live: bool, i: u64) -> Request {
     let (on, off) = r.pieces(table)
+    if table is .Query { return r.change_query(on, off, live, i, false) }
     if live && i < on.len() { off.push(on[i].clone()); let _ = try on.remove(i) }
     if !live && i < off.len() { on.push(off[i].clone()); let _ = try off.remove(i) }
     r.with_pieces(table, on, off)

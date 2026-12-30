@@ -9,14 +9,33 @@ test "the query of an address is a table" {
     assert r.url == "a.test/x?a=%C3%A9%26{{my name}}&b=c%20d+e&&flag#top"
     assert r.rows(.Query).0[0].value == "é&{{my name}}"
     let r = r.flipped(.Query, true, 1)
-    assert r.url == "a.test/x?a=%C3%A9%26{{my name}}&&flag#top" && r.headers == "A: b\n# query: b=c%20d+e"
+    assert r.url == "a.test/x?a=%C3%A9%26{{my name}}&&flag#top" && r.headers == "A: b\n# query: b=c%20d+e\n# query order: +-++"
     assert !r.header_lines().contains("query")
     let r = r.flipped(.Query, false, 0)
-    assert r.headers == "A: b" && r.url.ends_with("&flag&b=c%20d+e#top")
+    assert r.headers == "A: b" && r.url.ends_with("&b=c%20d+e&&flag#top")
     let r = Request { url: "a.test#x" }.with_row(.Query, true, 0, .Some(Row { name: "q" }))
     assert r.url == "a.test?q=#x"
     assert r.with_row(.Query, true, 0, .None).url == "a.test#x"
     assert Request { url: "" }.rows(.Query).0.is_empty()
+}
+
+test "switching query rows back on restores the order of repeated names" {
+    let r = Request { url: "a.test?q=red%20blue&tag=one&tag=two#top", headers: "X: y" }
+    let off = r.flipped(.Query, true, 1)
+    assert off.url == "a.test?q=red%20blue&tag=two#top"
+    assert Request.from_file(off.to_file()).flipped(.Query, false, 0) == r
+}
+
+test "query order follows edits and removals while several rows are off" {
+    let r = Request { url: "a.test?a=1&b=2&c=3&d=4" }
+    let off = r.flipped(.Query, true, 2).flipped(.Query, true, 0)
+    assert off.url == "a.test?b=2&d=4"
+    assert off.flipped(.Query, false, 1).flipped(.Query, false, 0) == r
+    let edit = off.with_row(.Query, false, 1, .Some(Row { name: "c", value: "new" }))
+    let less = edit.with_row(.Query, true, 0, .None).with_row(.Query, false, 0, .None)
+    assert less.flipped(.Query, false, 0) == Request { url: "a.test?c=new&d=4" }
+    let old = Request { url: "a.test?a=1", headers: "# query: b=2" }
+    assert old.flipped(.Query, false, 0) == Request { url: "a.test?a=1&b=2" }
 }
 
 test "forms keep their rows, their files and what is off" {
