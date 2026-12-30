@@ -12,8 +12,12 @@ priv const FROM_ROW: str = "\u{2}"
 @derive(Eq)
 pub struct Rule { name: str = "", from: str = "" }
 
-/// The values that are saved now, for one environment, and what the last reply didn't have.
-pub struct Carry { env: str = "", vals: Map<str, str> = Map.new<str, str>(), miss: Vec<str> = [] }
+/// The values that are saved now, for one environment, and what was wrong with the last reply.
+pub struct Carry {
+    env: str = "", vals: Map<str, str> = Map.new<str, str>(), miss: Vec<str> = []
+    /// How the checks went, and whether one of them says that the status is right.
+    checks: Vec<Judged> = [], expected: bool = false
+}
 
 /// The rules, as they were typed.
 pub fn rules_in(headers: str) -> Vec<Rule> {

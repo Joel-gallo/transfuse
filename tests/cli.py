@@ -34,6 +34,9 @@ put(box + "/Odd/Host.http", "GET {{api_token}}.invalid/\n\n")
 put(box + "/Odd/In.http", "GET {{host}}/users\n# @set no = data.token\n\n")
 put(box + "/Odd/Name.http", "GET {{nope}}/\n\n")
 put(box + "/Odd/Oauth.http", "GET {{host}}/x\nAuthorization: OAuth2 grant=authorization_code token_url=localhost:8765/oauth/token auth_url=http://localhost:8765/oauth/authorize client_id=me\n\n")
+put(box + "/Checks/Bad.http", "GET {{host}}/users\n# @check users[0].name is Bob\n# @check header Content-Type contains {{api_token}}\n\n")
+put(box + "/Checks/Good.http", "GET {{host}}/teapot\n# @check status is 418\n# @check headers.Host is {{host}}\n\n")
+put(box + "/Checks/Stream.http", "GET {{host}}/events\n# @check body contains [DONE]\n\n")
 put(box + "/Rows/Get.http", "GET {{host}}/{{path}}\n\n")
 
 for words in [["--help"], ["-h"], ["run", "Shop", "--help"]]:
@@ -55,6 +58,11 @@ assert code == 1 and out.count("FAIL  ---") == 2 and "{{who}} has no value" in o
 code, out, err = run("run", "Odd")
 assert code == 1 and out.count("FAIL") == 4 and "s3cret" not in out + err and "(hidden)" in out, out
 assert "FAIL  200  GET  Odd/In" in out and "{{no}} wasn't saved" in out and "{{nope}} has no value" in out and "needs a sign-in in the browser" in out, out
+
+code, out, err = run("run", "Checks")
+lines = out.splitlines()
+assert code == 1 and lines[0].startswith("FAIL  200  GET  Checks/Bad") and "Check failed: users[0].name is Bob. It is Ada Lovelace." in out and "s3cret" not in out, out
+assert lines[1].startswith("ok    418  GET  Checks/Good") and lines[1].endswith("  2 checks passed") and lines[2].startswith("ok    200") and lines[2].endswith("  1 check passed"), out
 
 put(home + "/d.csv", '\ufeffpath\r\nusers\r\nteapot\r\n"a,b"\r\n')
 code, out, err = run("run", "Rows", "--data", "d.csv")

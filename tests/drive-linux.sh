@@ -32,7 +32,7 @@ sent() { wait_for ends "$1" || fail "sending $1"; sleep .4; }
 ends() { [[ $(curl -s localhost:8765/seen) == *"$1\"]" ]]; }
 memory() { awk '/^Pss:/{print $2}' "/proc/$pid/smaps_rollup"; }
 # Imports a file through the system's dialog. $2 names the pictures, and $3 is a file it makes.
-pick() { click 196 28; dialog "$1" "$2" "Import a Postman"; wait_for test -f "$box/$3" || true; sleep .4; shot "$2"; }
+pick() { click 196 28; dialog "$1" "$2" "Import a collection"; wait_for test -f "$box/$3" || true; sleep .4; shot "$2"; }
 # Picks a file in the open dialog, whose title starts with $3.
 dialog() {
     wait_for xdotool search --onlyvisible --name "$3" || fail 'opening the file dialog'
@@ -126,7 +126,7 @@ ls -1 "$box"
 click 178 106; shot run-ask; click 1088 159   # Runs the Shop folder
 wait_for ends 'GET /teapot", "POST /users", "GET /users' || fail 'running a folder'
 sleep .4; shot run
-click 900 220; shot run-open; click 700 66; key Return; sleep .5   # Opens one from the list and sends it
+click 900 258; shot run-open; click 700 66; key Return; sleep .5   # Opens one from the list and sends it
 
 pick "$here/bruno/opencollection.yml" bruno Ward/Ping.http
 wait_for grep -q 'token=abc' "$box/Local.env" && grep -q 'GET {{host}}/ping' "$box/Ward/Ping.http" || fail 'importing from Bruno'

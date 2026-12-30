@@ -2,7 +2,7 @@
 namespace transfuse.app
 
 @derive(Copy, Eq)
-pub enum Which { Query, Headers, Body, Auth, Vars, Reply, ReplyHead, Rows, Graph, GraphVars }
+pub enum Which { Query, Headers, Body, Auth, Vars, Reply, ReplyHead, Rows, Graph, GraphVars, Checks }
 
 /// The lists that open under a button.
 @derive(Copy, Eq)
@@ -47,6 +47,8 @@ pub enum Msg {
     Row { live: bool, i: u64, row: Option<transfuse.Row> }
     /// What to save from the reply, by its place in the rules. No rule removes it.
     Rule { i: u64, rule: Option<transfuse.Rule> }
+    /// What the reply has to be like, by its place in the checks. No text removes it.
+    Check { i: u64, text: Option<str> }
     /// Turns a row on or off.
     Flip { live: bool, i: u64 }
     PickFile(Want)
@@ -94,14 +96,13 @@ pub enum Msg {
     Quit
 }
 
+priv struct Asked { typed: str = "", full: str = "" }
+
 /// What the reply's status line shows.
 pub struct Result { status: i64, micros: i64, bytes: u64, error: str }
 
-/// One request of a run, and how it went. `status` is 0 if there was no reply. With an `error` it failed.
-pub struct Step { name: str, method: str, status: i64 = 0, micros: i64 = 0, error: str = "" }
-
-/// Whether nobody has to look at it.
-pub fn Step.well(s: Step) -> bool { transfuse.went_well(s.status) && s.error.is_empty() }
+/// One request of a run, and how it went. `status` is 0 if there was no reply.
+pub struct Step { name: str, method: str, status: i64 = 0, micros: i64 = 0, error: str = "", well: bool = false }
 
 /// Every request in a folder, sent one after another. `at` is the next one. Without a folder there is no run.
 /// With a data file, that happens once for each of its `rows`. `steps` is then about the row at `row`, and `log` has the ones before it.
@@ -127,7 +128,7 @@ priv fn Run.end_row(mut r: Run) {
     let bad = ""
     let count: u64 = 0
     for p in r.steps {
-        if p.well() { continue }
+        if p.well { continue }
         count += 1
         bad.push("\n    ${if p.status == 0 { "Error" } else { "${p.status}" }}  ${p.method}  ${p.name}${if p.error.is_empty() { "" } else { "  ${p.error.replace("\n", " ")}" }}")
     }
@@ -136,7 +137,7 @@ priv fn Run.end_row(mut r: Run) {
     r.row += 1
     r.at = 0
     r.on = true
-    for i in 0..r.steps.len() { r.steps[i].status = 0; r.steps[i].micros = 0; r.steps[i].error = "" }
+    for i in 0..r.steps.len() { r.steps[i].status = 0; r.steps[i].micros = 0; r.steps[i].error = ""; r.steps[i].well = false }
 }
 
 /// How far the open WebSocket is.
@@ -199,10 +200,15 @@ pub struct App {
     /// The values from replies, and what the request on its way saves.
     carry: transfuse.Carry = transfuse.Carry {}
     rules: Vec<transfuse.Rule> = []
+    /// The headers of that request, as they were typed and with their values. The checks are in them.
+    asked: Asked = Asked {}
     result: Option<Result> = .None
     /// The reply as it came, unless the text on show is the same. Goes with `replies`, which counts what was on show.
     raw: Option<Vec<u8>> = .None
     replies: u64 = 0
+    /// The stream that is coming in, and whether the user wants no more of it.
+    live: Option<transfuse.Events> = .None
+    cut: bool = false
     reply: transfuse.Code = transfuse.Code { editable: false }
     reply_head: transfuse.Code = transfuse.Code { lang: "headers", editable: false }
     answer: Which = .Reply
@@ -299,7 +305,7 @@ pub fn App.request(s: App) -> transfuse.Request {
 pub fn App.code(s: App, which: Which) -> view transfuse.Code {
     match which {
         .Headers => s.headers
-        .Body | .Auth | .Query => s.body
+        .Body | .Auth | .Query | .Checks => s.body
         .Vars => s.vars
         .Reply => s.reply
         .ReplyHead => s.reply_head
@@ -328,6 +334,9 @@ priv fn App.keep_graph(mut s: App, op: str) {
 
 priv fn App.clear_reply(mut s: App) {
     s.carry.miss = []
+    s.carry.checks = []
+    s.live = .None
+    s.cut = false
     s.result = .None
     s.raw = .None
     s.replies += 1
@@ -501,6 +510,7 @@ priv fn App.stop(mut s: App) {
     s.run.on = false
     s.sending = false
     s.outbox = .None
+    s.live = .None
     s.browsing = false
     if s.talk.line is .Opening { s.clear_reply() }
     s.talk.line = .Off
@@ -736,6 +746,7 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
         .Row { live, i, row } => { if s.table() is .Some(t) { s.put(s.request().with_row(t, live, i, row)); s.edited(mut cmds) } }
         .Flip { live, i } => { if s.table() is .Some(t) { s.put(s.request().flipped(t, live, i)); s.edited(mut cmds) } }
         .Rule { i, rule } => { s.headers = transfuse.Code.of(transfuse.with_rule(s.headers.text, i, rule), "headers", true); s.edited(mut cmds) }
+        .Check { i, text } => { s.headers = transfuse.Code.of(transfuse.with_check(s.headers.text, i, text), "headers", true); s.edited(mut cmds) }
         .PickFile(want) => s.choosing = .Some(want)
         .Run(dir) => {
             let _ = s.store()
@@ -783,6 +794,7 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
             s.now_past = .Some(transfuse.Sent.of(name, r))
             s.rules = transfuse.rules_in(r.headers)
             let (full, missing) = s.filled(name, r)
+            s.asked = Asked { typed: r.headers.clone(), full: full.headers.clone() }
             if missing is .Some(name) {
                 let where_ = if s.env.is_empty() { ". Choose an environment at the top right, or add it" } else { " in the ${s.env} environment. Add it" }
                 s.stop()
@@ -796,7 +808,10 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
             s.outbox = .Some(move full)
         }
         // Escape is easy to press, so it leaves an open WebSocket alone.
-        .Cancel => if s.settings { s.settings = false } else if listed is .None && !(s.talk.line is .Open) { s.stop() }
+        .Cancel => if s.settings { s.settings = false } else if listed is .None && !(s.talk.line is .Open) {
+            // What came of a stream stays.
+            if s.sending && s.live is .Some(_) { s.cut = true } else { s.stop() }
+        }
         .HangUp => if s.talk.line is .Open { s.talk.line = .Closing }
         .CopyReply => s.copied = .Some(s.code(s.answer).text.clone())
         .SaveReply => s.choosing = .Some(.Reply(s.replies))
@@ -864,14 +879,16 @@ fn App.arrived(mut s: App, r: transfuse.Reply) {
     s.browsing = false
     s.carry.under(s.env)
     let rowed = s.run.on && !s.run.rows.is_empty()
-    if rowed { s.run.carry.take(s.rules, r) } else { s.carry.take(s.rules, r) }
+    let Asked { typed, full } = std.mem.replace(mut s.asked, Asked {})
+    if rowed { s.run.carry.take(s.rules, r); s.run.carry.judge(typed, full, r) } else { s.carry.take(s.rules, r); s.carry.judge(typed, full, r) }
     s.rules = []
     if s.run.on {
         let i = s.run.at
         s.run.steps[i].status = r.status
         s.run.steps[i].micros = r.micros
         s.run.steps[i].error = if r.status == 0 { r.error.clone() } else { std.text.join(if rowed { s.run.carry.miss } else { s.carry.miss }, " ") }
-        if !s.run.steps[i].well() { s.run.bad += 1 }
+        s.run.steps[i].well = if rowed { s.run.carry.well(r.status) } else { s.carry.well(r.status) }
+        if !s.run.steps[i].well { s.run.bad += 1 }
         s.run.sent += 1
         s.run.at += 1
         s.run.on = s.run.at < s.run.steps.len()
@@ -882,10 +899,12 @@ fn App.arrived(mut s: App, r: transfuse.Reply) {
     s.raw = .None
     s.replies += 1
     s.result = .Some(Result { status: r.status, micros: r.micros, bytes: r.body.len(), error: r.error.clone() })
+    s.reply_head = transfuse.Code.of(r.head.replace("\r\n", "\n").trim(), "headers", false)
+    // Its events are on show already.
+    if std.mem.replace(mut s.live, .None) is .Some(_) { return }
     let shown = r.readable()
     s.reply = if shown is .Some((text, lang)) { transfuse.Code.of(text, lang, false) }
         else { transfuse.Code.of("This reply isn't text. Click Save to keep it as a file.", "", false) }
-    s.reply_head = transfuse.Code.of(r.head.replace("\r\n", "\n").trim(), "headers", false)
 }
 
 priv fn App.act(mut s: App, which: Which, act: transfuse.Act, pane: transfuse.Pane, mut cmds: ui.Cmds<Msg>) {
@@ -899,7 +918,7 @@ priv fn App.act(mut s: App, which: Which, act: transfuse.Act, pane: transfuse.Pa
     }
     let changed = match which {
         .Headers => change(mut s.headers, act, pane)
-        .Body | .Auth | .Query => change(mut s.body, act, pane)
+        .Body | .Auth | .Query | .Checks => change(mut s.body, act, pane)
         .Vars => change(mut s.vars, act, pane)
         .Reply => change(mut s.reply, act, pane)
         .ReplyHead => change(mut s.reply_head, act, pane)
@@ -919,7 +938,7 @@ priv fn change(mut c: transfuse.Code, act: transfuse.Act, pane: transfuse.Pane) 
     c.revision != before
 }
 
-/// How much text the messages of a WebSocket can take up in the window, and one of them.
+/// How much text the messages of a WebSocket or a stream can take up in the window, and one of them.
 priv const LOG_MAX: u64 = 4_000_000
 priv const SHOWN_MAX: u64 = 100_000
 
@@ -1118,6 +1137,7 @@ fn App.step(mut s: App) needs { std.sys.Fs } {
     s.now_past = if rowed { .None } else { .Some(transfuse.Sent.of(name, r)) }
     s.rules = transfuse.rules_in(r.headers)
     let (full, missing) = if rowed { transfuse.filled_with(s.folder, name, s.env, s.run.carry.vals, r) } else { s.filled(name, r) }
+    s.asked = Asked { typed: r.headers.clone(), full: full.headers.clone() }
     if missing is .Some(what) { s.arrived(transfuse.Reply { error: "{{$what}} has no value" }); return }
     if full.lost_file() is .Some(why) { s.arrived(transfuse.Reply { error: why }); return }
     if full.address().is_empty() { s.arrived(transfuse.Reply { error: "It has no address" }); return }
@@ -1132,6 +1152,34 @@ priv const RUN_WAIT_MS: u64 = 60_000
 
 priv fn keep(mut wire: Option<transfuse.Wire>, move w: transfuse.Wire) needs { std.sys.Process } {
     if std.mem.replace(mut wire, .Some(move w)) is .Some(old) { transfuse.Wire.drop(move old) }
+}
+
+/// Shows what came of a stream, without waiting for its end. Says whether there is something new to show.
+fn App.follow(mut s: App, w: transfuse.Wire, over: bool) -> bool needs { std.sys.Clock } {
+    if s.live is .None {
+        // Something else shows once it is complete.
+        let .Some((head, at)) = w.head() else { return false }
+        let r = transfuse.Reply { head }
+        if !r.is_stream() { return false }
+        s.clear_reply()
+        s.answer = .Reply
+        s.reply = transfuse.Code { lang: "events", editable: false, follow: true }
+        s.reply_head = transfuse.Code.of(r.head.replace("\r\n", "\n").trim(), "headers", false)
+        s.live = .Some(transfuse.Events { at, last_ms: transfuse.now_ms() })
+        let _ = s.hear(w, over)
+        return true
+    }
+    s.hear(w, over)
+}
+
+priv fn App.hear(mut s: App, w: transfuse.Wire, over: bool) -> bool needs { std.sys.Clock } {
+    let .Some(e) = std.mem.replace(mut s.live, .None) else { return false }
+    let news: Vec<str> = []
+    e.read(w.out, over, mut news)
+    if !news.is_empty() { e.last_ms = transfuse.now_ms() }
+    for text in news { s.log("< $text") }
+    s.live = .Some(move e)
+    !news.is_empty()
 }
 
 /// Sends what is waiting and takes in what came back. Says whether there is something new to show.
@@ -1162,8 +1210,15 @@ fn exchange(mut s: App, mut wire: Option<transfuse.Wire>, mut sign: Option<trans
     }
     if s.sending && next is .None {
         let .Some(w) = move now else { return false }
-        if w.pump() {
-            let got = transfuse.Wire.finish(move w)
+        let over = w.pump()
+        let new = !s.run.on && s.follow(w, over)
+        if over || s.cut {
+            let some: Option<transfuse.Reply> = if s.live is .Some(_) { w.so_far(transfuse.now_ms() - s.sent_ms) } else { .None }
+            let got = transfuse.Reply {}
+            if s.cut { transfuse.Wire.drop(move w); s.log("  Stopped") } else { got = transfuse.Wire.finish(move w) }
+            // A stream that breaks off keeps what came.
+            if got.status == 0 && some is .Some(r) { if !s.cut { s.log("  ${got.error}") }; got = r.clone() }
+            s.cut = false
             if got.status == 401 && s.held is .Some(r) { transfuse.expire_token(s.folder, r) }
             s.remember(got.status, got.micros)
             if s.wipe is .None { s.cookies = transfuse.cookies_in(s.folder) }
@@ -1174,13 +1229,16 @@ fn exchange(mut s: App, mut wire: Option<transfuse.Wire>, mut sign: Option<trans
         }
         // One request that never ends would hold up the others.
         if s.run.on && transfuse.now_ms() > s.sent_ms + RUN_WAIT_MS {
+            let some = w.so_far(RUN_WAIT_MS)
             transfuse.Wire.drop(move w)
+            // A stream can go on for ever, so what came is the reply.
+            if some is .Some(r) { s.remember(r.status, r.micros); s.arrived(r); return true }
             s.remember(0, 0)
             s.arrived(transfuse.Reply { error: "There was no complete reply within a minute" })
             return true
         }
         keep(mut wire, move w)
-        return false
+        return new
     }
     if move now is .Some(old) { transfuse.Wire.drop(move old) }
     let .Some(r) = next else { return false }
@@ -1326,7 +1384,7 @@ pub fn main() -> u8 {
         while running {
             let host = r.window_handle(ui.app.MAIN)
             s.today = transfuse.local_s() / 86_400
-            r.set_idle_wait_ms(if wire is .Some(_) || s.run.on { LOOK_MS } else if socket is .Some(_) { talk_wait(s) } else if sign is .Some(_) { 20 } else if picker is .Some(_) || asked is .Some(_) || theme is .Some(_) { 50 } else { ui.app.DEFAULT_IDLE_WAIT_MS })
+            r.set_idle_wait_ms(if s.live is .Some(e) && transfuse.now_ms() > e.last_ms + 1000 { 30 } else if wire is .Some(_) || s.run.on { LOOK_MS } else if socket is .Some(_) { talk_wait(s) } else if sign is .Some(_) { 20 } else if picker is .Some(_) || asked is .Some(_) || theme is .Some(_) { 50 } else { ui.app.DEFAULT_IDLE_WAIT_MS })
             running = r.next(
                 mut s,
                 { s, mut sh =>

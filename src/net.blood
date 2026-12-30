@@ -54,18 +54,20 @@ pub fn Wire.start_with(r: Request, more: str) -> Wire needs { std.sys.Process } 
 
 /// Takes in what has come so far, without waiting. Says whether that was the last of it.
 pub fn Wire.pump(mut w: Wire) -> bool {
+    let over = false
     while true {
         let n: Option<u64> = try w.child.read_stdout_within(mut w.out, 0)
-        let .Some(n) = n else { return false }
-        if n == 0 { break }
+        let .Some(n) = n else { break }
+        if n == 0 { over = true; break }
         if w.out.len() > MAX_REPLY { return true }
     }
+    // The headers of a stream are needed long before its body ends.
     while true {
         let n: Option<u64> = try w.child.read_stderr_within(mut w.err, 0)
         let .Some(n) = n else { return false }
-        if n == 0 { return true }
+        if n == 0 { return over }
     }
-    true
+    over
 }
 
 pub fn Wire.drop(move w: Wire) needs { std.sys.Process } {
@@ -90,7 +92,7 @@ pub fn Wire.finish(move w: Wire) -> Reply needs { std.sys.Process } {
 
 /// What curl is told to do, in the form of its settings file.
 pub fn Request.curl_config(r: Request) -> str {
-    let out = "silent\nshow-error\ncompressed\ngloboff\nconnect-timeout = 30\nmax-redirs = 10\n"
+    let out = "silent\nshow-error\ncompressed\ngloboff\nno-buffer\nconnect-timeout = 30\nmax-redirs = 10\n"
     out.push("proto = \"=http,https\"\nproto-redir = \"=http,https\"\n")
     // Windows has no name for the second stream, so the headers go in front of the body there.
     out.push(if WINDOWS { "dump-header = \"-\"\n" } else { "dump-header = \"/dev/stderr\"\n" })

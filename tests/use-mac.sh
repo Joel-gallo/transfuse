@@ -39,6 +39,20 @@ key 36 return
 wait .5
 mark $home/typed
 click 79 56
+click 588 116
+click 400 190
+type status is 200
+click 400 224
+type header X-Id exists
+click 700 66
+type localhost:8765/events/forever
+key 36 return
+wait .9
+mark $home/stream
+key 53 escape
+wait .6
+mark $home/checks
+click 79 56
 click 700 66
 type ws://localhost:8765/live
 key 36 return
@@ -84,7 +98,7 @@ STEPS
 open -g -n --env HOME="$home" --env STEPS="$home/steps" --env DYLD_INSERT_LIBRARIES="$home/inside.dylib" "$app"
 wait_for pgrep -f "$app/Contents/MacOS/transfuse" || fail opening
 pid=$(pgrep -nf "$app/Contents/MacOS/transfuse")
-for name in open sent run typed live closed history settings light-settings light; do
+for name in open sent run typed stream checks live closed history settings light-settings light; do
     wait_for test -f "$home/$name" || fail "reaching $name"
     # Only the app's own window. It needs the Screen Recording permission, and the test goes on without it.
     # macOS doesn't redraw a window behind others until it is pictured, so the first picture can be old.
@@ -94,9 +108,9 @@ done
 closed() { ! kill -0 "$pid"; }
 wait_for closed || fail closing
 echo "$(seen)"
-[ "$(seen)" = '["GET /users", "GET /users", "GET /teapot", "POST /typed", "WS 1 {\"type\":\"subscribe\",\"channel\":\"orders\"}", "WS 8 \u0003\u00e8"]' ] || fail 'sending, running a folder, picking a method and using a WebSocket'
+[ "$(seen)" = '["GET /users", "GET /users", "GET /teapot", "POST /typed", "GET /events/forever", "STREAM closed", "WS 1 {\"type\":\"subscribe\",\"channel\":\"orders\"}", "WS 8 \u0003\u00e8"]' ] || fail 'sending, running a folder, picking a method, stopping a stream and using a WebSocket'
 [ "$(cat "$home/size1")" = "$(cat "$home/size3")" ] && [ "$(cat "$home/size1")" != "$(cat "$home/size2")" ] || fail 'a double-click on the top of the window'
 [ "$(cat "$box/.theme")" = Dark ] || fail 'keeping the appearance'
-[ "$(wc -l < "$box/.history")" -eq 5 ] || fail 'keeping the history'
+[ "$(wc -l < "$box/.history")" -eq 6 ] || fail 'keeping the history'
 grep -rq 'changed=1' "$box" || fail 'saving on close'
 echo "RESULT everything worked"

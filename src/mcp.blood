@@ -171,20 +171,27 @@ priv fn use_tool(name: str, args: std.json.Value, folder: str, mut carry: Carry)
     match got { .Ok(reply) => .Some((true, "${missed(carry)}${told(reply)}")), .Err(why) => .Some((false, why)) }
 }
 
-/// What the last reply didn't have, a line for each.
-priv fn missed(c: Carry) -> str { if c.miss.is_empty() { "" } else { "${std.text.join(c.miss, "\n")}\n" } }
+/// What was wrong with the last reply, a line for each, or that its checks passed.
+priv fn missed(c: Carry) -> str {
+    let good = c.passed()
+    if !c.miss.is_empty() { "${std.text.join(c.miss, "\n")}\n" } else if !good.is_empty() { "$good\n" } else { "" }
+}
 
-/// Sends a saved request with its sign-in and the values of the environment of `carry`, and saves what its rules find.
+/// Sends a saved request with its sign-in and the values of the environment of `carry`, saves what its rules find and does its checks.
 priv fn send_own(folder: str, title: str, r: Request, most: u64, mut carry: Carry) -> Result<Reply, str> needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Random } {
-    let got = send_filled(folder, title, r, most, carry)
+    let asked = ""
+    let got = send_filled(folder, title, r, most, carry, mut asked)
     let none = Reply {}
-    carry.take(rules_in(r.headers), if got is .Ok(reply) { reply } else { none })
+    let reply = if got is .Ok(reply) { reply } else { none }
+    carry.take(rules_in(r.headers), reply)
+    carry.judge(r.headers, asked, reply)
     got
 }
 
-priv fn send_filled(folder: str, title: str, r: Request, most: u64, carry: Carry) -> Result<Reply, str> needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Random } {
+priv fn send_filled(folder: str, title: str, r: Request, most: u64, carry: Carry, mut asked: str) -> Result<Reply, str> needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Random } {
     let env = carry.env.clone()
     let (full, missing) = filled_with(folder, title, env, carry.vals, r)
+    asked = full.headers.clone()
     if missing is .Some(name) { return .Err("Not sent. {{$name}} has no value${if env.is_empty() { "" } else { " in the $env environment" }}. The user has to add it in Transfuse, under Variables.") }
     if full.lost_file() is .Some(why) { return .Err("Not sent. $why") }
     let (ready, want) = signed(folder, full, now_s())
@@ -208,7 +215,13 @@ priv fn deliver(folder: str, r: Request, way: Result<str, str>, most: u64) -> Re
     count_sent(folder)
     let end = now_ms() + most
     while !w.pump() {
-        if now_ms() > end { Wire.drop(move w); return .Err("There was no complete reply within ${most / 1000} seconds.") }
+        if now_ms() > end {
+            // A stream can go on for ever, so what came is the reply.
+            let some = w.so_far(most)
+            Wire.drop(move w)
+            if some is .Some(r) { return .Ok(r) }
+            return .Err("There was no complete reply within ${most / 1000} seconds.")
+        }
         std.sys.Clock.sleep(std.time.millis(5))
     }
     let got = Wire.finish(move w)
@@ -249,11 +262,11 @@ priv fn run_folder(list: Vec<Saved>, folder: str, args: std.json.Value, mut carr
         out.push("\n## ${names[next]}: ${r.method} ${hide_address(r.url)}\n")
         match send_own(folder, names[next], r, RUN_WAIT_MS, mut carry) {
             .Ok(reply) => {
-                if !went_well(reply.status) || !carry.miss.is_empty() { bad += 1 }
+                if !carry.well(reply.status) { bad += 1 }
                 out.push(missed(carry))
                 out.push("Status ${reply.status}, ${time_text(reply.micros)}, ${size_text(reply.body.len())}\n")
                 let text = if reply.readable() is .Some((text, _)) { text } else { "The body isn't text." }
-                let most = std.num.min(if went_well(reply.status) { 1500 } else { 4000 }, std.num.max(out.len(), SHOWN_MAX) - out.len())
+                let most = std.num.min(if carry.well(reply.status) { 1500 } else { 4000 }, std.num.max(out.len(), SHOWN_MAX) - out.len())
                 if text.len() > most { text = "${text[0..std.text.floor_char_boundary(text, most)]}\n(cut off, send_saved_request shows all of it)" }
                 out.push("$text\n")
             }
@@ -262,7 +275,7 @@ priv fn run_folder(list: Vec<Saved>, folder: str, args: std.json.Value, mut carr
         sent += 1
         next += 1
     }
-    let head = "Sent $sent of ${names.len()} requests in $dir. $bad had an error or a status of 400 or higher.\n"
+    let head = "Sent $sent of ${names.len()} requests in $dir. $bad had an error, a status of 400 or higher, or a check that failed.\n"
     if next < names.len() { head.push("Stopped because it took long. Call run_folder again with start_at \"${names[next]}\" for the rest.\n") }
     (true, "$head$out")
 }

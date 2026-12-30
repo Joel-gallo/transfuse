@@ -188,3 +188,41 @@ test "a real server that wants a client certificate gets it, and no other server
         clean(dir)
     }
 }
+
+test "a real stream shows while it comes in, and stops when asked" {
+    provide { std.sys.Host } {
+        if std.sys.Env.var("TRANSFUSE_LIVE") is .None { return }
+        let dir = box("transfuse-stream")
+        clean(dir)
+        let s = App.start(dir)
+        s.headers = transfuse.Code.of("# @check body contains [DONE]", "headers", true)
+        assert send_to(mut s, "127.0.0.1:8765/events") == 200
+        assert s.reply.lang == "events" && s.live is .None && s.carry.passed() == "1 check passed"
+        assert s.reply.text.contains(" < {\"n\": 1}\n") && s.reply.text.ends_with(" < done [DONE]") && s.reply_head.text.contains("text/event-stream")
+        // Save keeps what the server sent.
+        assert s.raw is .Some(body) && std.text.from_utf8_lossy(body).starts_with(": hello\n")
+        assert send_to(mut s, "127.0.0.1:8765/events/broken") == 200 && s.result is .Some(r) && r.error.is_empty()
+        assert s.reply.text.contains("two\n") && s.carry.miss.len() == 1
+
+        tell(mut s, .Url("127.0.0.1:8765/events/forever"))
+        tell(mut s, .Send)
+        let wire: Option<transfuse.Wire> = .None
+        defer if move wire is .Some(w) { transfuse.Wire.drop(move w) }
+        let sign: Option<transfuse.SignIn> = .None
+        defer if move sign is .Some(i) { transfuse.SignIn.drop(move i) }
+        let end = transfuse.now_ms() + 10_000
+        while transfuse.now_ms() < end && !(s.live is .Some(e) && e.count == 2) { let _ = exchange(mut s, mut wire, mut sign); std.sys.Clock.sleep(std.time.millis(1)) }
+        assert s.sending && s.live is .Some(_) && s.reply.text.contains("{\"n\": 1}")
+        tell(mut s, .Cancel)
+        assert exchange(mut s, mut wire, mut sign) && wire is .None
+        assert !s.sending && s.live is .None && s.result is .Some(r) && r.status == 200 && r.bytes > 20 && s.reply.text.ends_with("  Stopped")
+        // Opening something else drops it.
+        tell(mut s, .Send)
+        let end = transfuse.now_ms() + 10_000
+        while transfuse.now_ms() < end && s.live is .None { let _ = exchange(mut s, mut wire, mut sign); std.sys.Clock.sleep(std.time.millis(1)) }
+        tell(mut s, .New)
+        let _ = exchange(mut s, mut wire, mut sign)
+        assert s.live is .None && wire is .None && s.reply.text == "" && s.result is .None
+        clean(dir)
+    }
+}

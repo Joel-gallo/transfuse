@@ -17,7 +17,8 @@ pub const USAGE: str = """
       --help         shows this
 
     The exit code is 0 if everything went well, 1 if a request failed and 2 if the command was wrong.
-    A request failed if it got no reply, a status of 400 or higher, or a reply without a value to save.
+    A request failed if it got no reply, a status of 400 or higher, a check that
+    failed, or a reply without a value to save.
     """
 
 pub fn say(text: str) needs { std.sys.Stdio } { let _ = try std.sys.Stdio.write_out(std.bytes.of_str("$text\n")) }
@@ -104,8 +105,8 @@ priv fn run_line(folder: str, s: Saved, mut carry: Carry) -> (bool, str) needs {
     let before = carry.vals.clone()
     match send_own(folder, s.name, s.request, WAIT_MS, mut carry) {
         .Ok(r) => {
-            let miss = std.text.join(carry.miss, " ")
-            (went_well(r.status) && miss.is_empty(), "${r.status}  ${s.request.method}  ${s.name}  ${time_text(r.micros)}${if miss.is_empty() { "" } else { "  $miss" }}")
+            let more = if carry.miss.is_empty() { carry.passed() } else { std.text.join(carry.miss, " ") }
+            (carry.well(r.status), "${r.status}  ${s.request.method}  ${s.name}  ${time_text(r.micros)}${if more.is_empty() { "" } else { "  $more" }}")
         }
         .Err(why) => {
             // The same words as for an AI tool, apart from who has to do something.

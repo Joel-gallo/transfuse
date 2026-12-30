@@ -6,6 +6,8 @@ Transfuse 0.9.2 fixes problems on Windows, 0.10.0 looks for updates, 0.11.0 adds
 
 ### Added
 
+- **Next version:** Checks. In the new Checks tab, write what a reply has to be like, such as `status is 200` or `data.id exists`. The app says above the reply which ones failed. In a run of a folder and with `transfuse run`, a failed check makes the request fail. A request that should give an error can say so with `status is 404`, and then counts as good.
+- **Next version:** Live event streams (server-sent events), which many AI services use for their replies. Each event shows when it comes, with the time in front, until the stream ends or you click Stop. Before, nothing showed until the stream ended, and one that didn't end never showed.
 - **Next version:** Save a reply as a file. Click Save beside Copy and choose where. It writes the exact bytes the server sent, also for pictures and other replies that aren't text. Before, those couldn't be used at all.
 - **Next version:** Cookies are kept between requests, also in a run of a folder. Before, every request started without cookies, so an API that signs in with one couldn't be used without copying it by hand. You can clear them or turn them off in Settings. Requests from AI tools don't use them.
 - **Next version:** A proxy. Type its address in Settings, for `http://`, `https://` or `socks5://`, with a name and password if it needs them. Requests, OAuth 2.0 tokens and the update check go through it. WebSockets don't. Before, a computer that reaches the internet only through a proxy couldn't use the app without setting variables for `curl`.

@@ -33,13 +33,14 @@ Transfuse is free and open source, for personal and commercial use.
 9. [Signs in](#sign-ins) with a token, a password, Digest, NTLM, an AWS signature or OAuth 2.0.
 10. Sends [GraphQL](#graphql) queries.
 11. Imports Postman collections, in the v2.0 and v2.1 formats, and Bruno collections, in the YAML and `.bru` formats. Also makes requests from [OpenAPI and Swagger files](#import-from-openapi).
-12. Opens [WebSockets](#websockets).
-13. Keeps a [history](#history) of what you sent.
-14. Keeps [cookies](#cookies) between requests.
-15. Sends requests through a [proxy](#proxy).
-16. Shows a [client certificate](#client-certificates) to servers that ask for one.
-17. Is [light or dark](#light-and-dark), or follows your system.
-18. Lets AI tools send your saved requests, [through MCP](#use-it-from-ai-tools).
+12. Opens [WebSockets](#websockets), and shows [event streams](#event-streams) live.
+13. [Checks](#check-a-reply) that a reply is what you expect.
+14. Keeps a [history](#history) of what you sent.
+15. Keeps [cookies](#cookies) between requests.
+16. Sends requests through a [proxy](#proxy).
+17. Shows a [client certificate](#client-certificates) to servers that ask for one.
+18. Is [light or dark](#light-and-dark), or follows your system.
+19. Lets AI tools send your saved requests, [through MCP](#use-it-from-ai-tools).
 
 On Windows and Linux, press Ctrl instead of Command.
 
@@ -124,11 +125,11 @@ System is chosen at first. The app then follows your computer, also while it is 
 
 1. Click the play button beside a folder. Transfuse shows what it will send.
 2. Click Run. Every request in the folder and its subfolders is sent, one after another, with the environment in use.
-3. Look at the list. A request failed if it got no reply, or a status of 400 or higher. Click one to open it.
+3. Look at the list. A request failed if it got no reply, a status of 400 or higher, or a failed [check](#check-a-reply). Click one to open it.
 
 Requests are sent in the order of their names, folder by folder. To change the order, put numbers in front, such as `1 Sign in` and `2 List`. A run really sends everything, so a `DELETE` in the folder deletes. To use a token from the first reply in the others, see [Use a value from a reply](#use-a-value-from-a-reply).
 
-To also check what is in the replies, let an [AI tool](#use-it-from-ai-tools) run the folder.
+To also check what is in the replies, add [checks](#check-a-reply), or let an [AI tool](#use-it-from-ai-tools) run the folder and judge them.
 
 ## Run a folder with a data file
 
@@ -170,6 +171,37 @@ A value from a reply is filled in as it is. If it has `{{names}}` or line breaks
 
 The rule is kept with the request, as a line such as `# @set token = data.token` among its headers. You can also write it there yourself. Such lines aren't sent. An import, a pasted curl command and an AI tool can't bring rules with them. A name with a dot or a bracket in it can't be used in a path.
 
+## Check a reply
+
+A check says what the reply of a request has to be like. You need no scripts.
+
+1. Open the request and click Checks.
+2. Write one check in each field, such as `status is 200`.
+3. Send the request. The app says above the reply what failed, or that all checks passed.
+
+| Write first | To look at |
+|---|---|
+| `status` | The status, such as `200` |
+| `time` | How long the reply took, in milliseconds |
+| `body` | The whole body, as text |
+| `header ETag` | A header of the reply |
+| `data.id` or `users[0].name` | A value in a JSON reply |
+
+| Then | It passes if the value |
+|---|---|
+| `is 200` | is the same |
+| `is not draft` | is something else |
+| `contains @example.com` | has this text in it |
+| `above 5`, `below 500` | is a larger or a smaller number |
+| `exists`, `is missing` | is in the reply, or isn't |
+
+- **In a run:** a request with a failed check counts as failed. This also works with a [data file](#run-a-folder-with-a-data-file) and [on the command line](#run-from-the-command-line).
+- **When an error is right:** a status of 400 or higher usually counts as failed. With a check such as `status is 404`, that status counts as good.
+- **Variables:** you can use `{{names}}`, such as `data.email is {{email}}`.
+- **Exact text:** capital letters matter. Put the value in quotes if it starts or ends with a space, or is empty, such as `name is ""`.
+
+Checks are kept with the request, as lines such as `# @check status is 200` among its headers. They aren't sent.
+
 ## Run from the command line
 
 The app is also a command, for a terminal, a CI job or cron. It opens no window and needs no display.
@@ -197,10 +229,10 @@ FAIL  404  GET  Shop/2 List  41 ms
 2 requests, 1 failed. Environment: Local
 ```
 
-- **Exit code:** 0 if everything went well, 1 if a request failed, and 2 if the command itself was wrong, such as a folder that isn't there. A request failed if it got no reply within a minute, a status of 400 or higher, or a reply without a value that it should [save](#use-a-value-from-a-reply).
+- **Exit code:** 0 if everything went well, 1 if a request failed, and 2 if the command itself was wrong, such as a folder that isn't there. A request failed if it got no reply within a minute, a status of 400 or higher, a failed [check](#check-a-reply), or a reply without a value that it should [save](#use-a-value-from-a-reply).
 - **Environment:** without `--env`, it is the one you chose in the window.
 - **Folder or request:** if both have the same name, `Shop` is the request and `Shop/` is the folder.
-- **Secrets:** it never prints headers, bodies or addresses. In an error message, it hides values from replies and values whose name looks like a token or a password.
+- **Secrets:** it never prints headers, bodies or addresses. A failed [check](#check-a-reply) prints the one value that it looked at, up to 80 characters. It leaves that out if it is the whole body, or if the name looks like a token or a password. In an error message, it hides values from replies and values whose name looks like a token or a password.
 - **OAuth 2.0:** it can get and renew tokens, but it never opens a browser. A request that needs one fails and says so. Tokens are kept in `.tokens` in the folder with the requests.
 - **Proxy and client certificates:** it uses the ones from Settings. They are read from the folder with the requests, so `--dir` uses that folder's.
 - **Cookies:** it doesn't use or keep any. If an API signs in with a cookie, run the folder in the window.
@@ -296,6 +328,17 @@ The address, the headers and the last message are saved with the request. The me
 A folder run leaves WebSockets out, and AI tools can't open them.
 
 `wss://` is encrypted, and the server's certificate is checked. Your system's own programs do this: Perl on a Mac, PowerShell on Windows and OpenSSL on Linux.
+
+## Event streams
+
+Some servers send a reply bit by bit, as events. Many AI services do this while they write an answer. It is also called server-sent events, or SSE.
+
+1. Send the request as usual. If the reply is an event stream, the app shows each event when it comes.
+2. Click Stop, or press Escape, to end it. What came stays, and you can save it.
+
+Each line has the time, the name of the event if it has one, and its data. Save keeps exactly what the server sent.
+
+In a run of a folder, on the command line and from an AI tool, a stream that doesn't end is stopped after the time that a request can take. What came until then counts as the reply. The app doesn't connect again when a stream ends.
 
 ## Environments and variables
 
@@ -440,7 +483,7 @@ For other tools, add this to their MCP settings. On Windows and Linux, use the p
 - **Environments:** requests are sent with the environment you chose in the window. The AI tool sees its name and can't switch it.
 - **Your sign-ins:** the AI tool can send a saved request with its sign-in, but Transfuse hides the values of headers and address parts that look like tokens or passwords. It doesn't hide secrets in a body, or ones the server repeats in its reply. The AI tool can't save a request that uses a variable whose name looks like a token or password.
 - **Cookies:** requests from the AI tool never use the cookies that Transfuse keeps, and don't add any. The values of `Cookie` and `Set-Cookie` headers are hidden.
-- **Values from replies:** a rule that you added, such as saving a token, also works when the AI tool sends that request. The value stays until the AI tool closes Transfuse. The AI tool can't add rules, or save a request that uses such a value.
+- **Values from replies:** a rule that you added, such as saving a token, also works when the AI tool sends that request. The value stays until the AI tool closes Transfuse. Your [checks](#check-a-reply) work too, and the AI tool sees how they went. The AI tool can't add rules, or save a request that uses such a value.
 - **Requests can change data.** A saved `DELETE` really deletes, also in a run of a folder. Let your AI tool ask you before it sends.
 - **Uploads:** the AI tool can send a saved request that has a file you chose. It can't add a file itself.
 - **Files:** the AI tool could still open `~/Transfuse` itself if you let it read your files.

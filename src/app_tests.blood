@@ -302,11 +302,11 @@ test "a value from one reply goes into the next request" {
         tell(mut s, .StartRun)
         s.step()
         s.arrived(json_reply("{}"))
-        assert s.run.steps[0].status == 200 && s.run.steps[0].error == "{{token}} wasn't saved. The reply has no value at data.token." && !s.run.steps[0].well()
+        assert s.run.steps[0].status == 200 && s.run.steps[0].error == "{{token}} wasn't saved. The reply has no value at data.token." && !s.run.steps[0].well
         s.step()
         assert going_to(s) == "a.test/old"
         s.arrived(json_reply("1"))
-        assert !s.run.on && s.run.steps[1].well()
+        assert !s.run.on && s.run.steps[1].well
 
         // It stays with its environment, also when that gets another name.
         tell(mut s, .Open(0))

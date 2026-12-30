@@ -10,6 +10,7 @@ import ssl
 import subprocess
 import tempfile
 import threading
+import time
 import urllib.parse
 
 challenges = {}
@@ -114,6 +115,31 @@ class Handler(http.server.BaseHTTPRequestHandler):
             carry(self.connection, there)
             back.join()
 
+    def events(self):
+        """A stream of events: three that end, two that don't end, or one that breaks off."""
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+        self.send_header("Transfer-Encoding", "chunked")
+        self.end_headers()
+        self.close_connection = True
+
+        def send(data):
+            self.wfile.write(b"%x\r\n%s\r\n" % (len(data), data))
+
+        try:
+            send(b": hello\n\nid: 1\ndata: {\"n\": 1}\n\nda")
+            time.sleep(.2)
+            send("ta: é\r\ndata: two\r\n\r\n".encode())
+            if self.path == "/events/broken":
+                return
+            while self.path == "/events/forever":
+                time.sleep(.2)
+                send(b":\n")
+            send(b"event: done\ndata: [DONE]\n\n")
+            self.wfile.write(b"0\r\n\r\n")
+        except OSError:
+            seen.append("STREAM closed")
+
     def answer(self):
         # A client that uses this server as its proxy asks for a whole address.
         if self.path.startswith("http://"):
@@ -145,6 +171,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             out, extra["Content-Type"] = bytes(range(256)), "image/png"
         elif self.path == "/big":
             out = b"[" + b'"0123456789",' * 300_000 + b"0]"
+        elif self.path.startswith("/events"):
+            return self.events()
         elif self.path == "/teapot":
             status = 418
         elif self.path in clients:

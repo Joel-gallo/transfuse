@@ -155,3 +155,34 @@ test "a copied curl command works in a shell" {
         }
     }
 }
+
+test "a real stream shows its events as they come" {
+    provide { std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Live } {
+        if std.sys.Env.var("TRANSFUSE_LIVE") is .None { return }
+        let kinds: Vec<(str, Vec<str>)> = [("/events", ["{\"n\": 1}", "é\ntwo", "done [DONE]"]), ("/events/broken", ["{\"n\": 1}", "é\ntwo"]), ("/events/forever", ["{\"n\": 1}", "é\ntwo"])]
+        for (path, want) in kinds {
+            let w = Wire.start(Request { url: "$AT$path" })?
+            let e = Events {}
+            let out: Vec<str> = []
+            let began = now_ms()
+            let first: u64 = 0
+            let over = false
+            while !over && out.len() < (if path == "/events/forever" { 2 } else { 9 }) && now_ms() < began + 5000 {
+                over = w.pump()
+                let .Some((_, at)) = w.head() else { continue }
+                if e.at == 0 { e.at = at }
+                e.read(w.out, over, mut out)
+                if first == 0 && !out.is_empty() { first = now_ms() }
+            }
+            // The first one shows before the others are there.
+            assert out == want && now_ms() >= first + 100
+            let .Some(r) = w.so_far(5) else { assert false; return }
+            assert r.status == 200 && r.is_stream() && std.text.from_utf8_lossy(r.body).starts_with(": hello\n\nid: 1\n")
+            Wire.drop(move w)
+        }
+        let w = Wire.start(Request { url: "$AT/users" })?
+        while !w.pump() {}
+        assert w.so_far(5) is .None
+        Wire.drop(move w)
+    }
+}

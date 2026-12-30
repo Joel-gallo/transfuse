@@ -649,3 +649,40 @@ test "a GraphQL query and its variables have a pane each" {
         assert again.query.text.starts_with("query A") && again.graph().op == "B"
     }
 }
+
+test "checks are typed in their tab, and show how the reply was" {
+    provide { std.sys.MemFs } {
+        transfuse.save("/box", "R/1", transfuse.Request { url: "a.test", headers: "# @check status is 418\n# @check a exists" })?
+        let r = rig()
+        r.s.url = "a.test"
+        r.w.invalidate()
+        r.frame()
+        r.click(588.0, 116.0)
+        assert r.s.ask is .Checks
+        r.click(400.0, 190.0)
+        r.type_text("status is 200")
+        r.click(400.0, 224.0)
+        r.type_text("nope exists")
+        assert r.s.headers.text == "# @check status is 200\n# @check nope exists"
+        tell(mut r.s, .Send)
+        r.s.arrived(sample())
+        r.w.invalidate()
+        r.frame()
+        assert r.s.carry.miss == ["Check failed: nope exists. It isn't there."] && r.s.carry.checks[0].why == ""
+        r.click(614.0, 224.0)
+        assert r.s.headers.text == "# @check status is 200"
+        tell(mut r.s, .Send)
+        r.s.arrived(sample())
+        assert r.s.carry.passed() == "1 check passed"
+        // In a run, a check can say that an error is right.
+        tell(mut r.s, .Run("R"))
+        tell(mut r.s, .StartRun)
+        r.s.step()
+        r.s.arrived(transfuse.Reply { status: 418, body: std.bytes.of_str("{\"a\": 1}") })
+        assert r.s.run.bad == 0 && r.s.run.steps[0].well
+        tell(mut r.s, .StartRun)
+        r.s.step()
+        r.s.arrived(transfuse.Reply { status: 200, body: std.bytes.of_str("{\"a\": 1}") })
+        assert r.s.run.bad == 1 && r.s.run.steps[0].error == "Check failed: status is 418. It is 200."
+    }
+}

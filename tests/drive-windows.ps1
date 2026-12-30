@@ -85,7 +85,7 @@ if (!(Expect 'Ada Lovelace')) { Fail 'copying a reply' }
 Click 80 28                      # New request
 Click 600 66; Keys 'localhost:8765/x'
 Click 300 66; Click 300 134      # POST, from the menu
-Click 396 116                    # Body
+Click 382 116                    # Body
 $word = -join [char[]](0x65E5, 0x672C, 0x8A9E, 0x20, 0xE9)
 Set-Clipboard "{`"pasted`": `"$word`", `"n`": 1}"
 Click 400 300; Keys '^v'; Keys ' '
@@ -96,10 +96,10 @@ if (!(Expect $word)) { Fail 'pasting a body' }
 
 Click 80 28                      # A request that signs in through the browser
 Click 600 66; Keys 'localhost:8765/mine'
-Click 331 116                    # Headers
+Click 326 116                    # Headers
 Set-Clipboard 'Authorization: OAuth2 grant=authorization_code token_url=http://localhost:8765/oauth/token auth_url=http://localhost:8765/oauth/authorize client_id=me'
 Click 400 300; Keys '^v'
-Click 456 116; Shot auth         # Auth
+Click 428 116; Shot auth         # Auth
 Click 600 66; Keys '{ENTER}'
 [void](WaitFor { Test-Path "$box\.tokens" })
 Sent 'GET /mine'
@@ -113,7 +113,7 @@ if (!(Expect 'Bearer authorization_code-1')) { Fail 'signing in through the brow
 Click 80 28                      # A form with a file
 Click 600 66; Keys 'localhost:8765/upload'
 Click 300 66; Click 300 134      # POST
-Click 396 116; Click 400 156; Click 400 252   # Body, Form with files
+Click 382 116; Click 400 156; Click 400 252   # Body, Form with files
 Set-Content -NoNewline -Encoding utf8 "$HOME\my file.txt" 'inside the file'
 Click 510 196; Pick "$HOME\my file.txt" upload
 Click 600 66; Keys '{ENTER}'; Sent 'POST /upload'
@@ -145,7 +145,7 @@ if (!(Test-Path "$box\Shop\Users\Add.http") -or !(Test-Path "$box\Shop\Teapot.ht
 Click 178 106; Shot run-ask; Click 916 159   # Runs the Shop folder
 Sent 'GET /teapot", "POST /users", "GET /users'
 Shot run
-Click 800 220; Click 600 66; Keys '{ENTER}'; Start-Sleep -Milliseconds 500
+Click 800 232; Click 600 66; Keys '{ENTER}'; Start-Sleep -Milliseconds 500
 
 Import bruno\opencollection.yml bruno Ward\Ping.http
 if (!(Test-Path "$box\Ward\Ping.http")) { Fail 'importing from Bruno' }
@@ -155,7 +155,7 @@ Shot bruno-sent
 if (!(Expect '/ping' 'Bearer abc')) { Fail 'filling in the environment' }
 Click 930 26; Shot envs; Click 930 121   # The Prod environment
 if (!(WaitFor { (Get-Content "$box\.environment") -eq 'Prod' })) { Fail 'switching the environment' }
-Click 516 116; Shot variables
+Click 486 116; Shot variables
 Click 930 26; Click 930 91               # and Local again
 
 Import bru\bruno.json bru 'Old\Old ping.http'

@@ -97,7 +97,7 @@ pub fn filled_with(folder: str, name: str, env: str, more: Map<str, str>, r: Req
     for line in r.headers.lines() {
         // A header that is off can name what it likes.
         let live = !line.trim().starts_with("#")
-        let full = if live { one_line(fill_line(line, vars)) } else { line.clone() }
+        let full = if live { one_line(fill_line(line, vars)) } else if check_on(line) is .Some(_) { one_line(fill(line, vars, false)) } else { line.clone() }
         if live { sent.push("\n"); sent.push(line) }
         if !out.headers.is_empty() { out.headers.push("\n") }
         out.headers.push(full)
