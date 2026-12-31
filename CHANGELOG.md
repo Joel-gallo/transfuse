@@ -13,6 +13,10 @@ Transfuse 0.19.0 adds more settings and gRPC in `transfuse run`, and fixes text 
 - **0.19.0:** More settings. Type a colour of your own, turn on a compact layout, choose the headers that new requests start with, set a time limit for requests, open the last request at the start, and reset the settings. Before, there were only six colours, and a server that never answered kept a request waiting until you stopped it.
 - **0.19.0:** `transfuse run` makes gRPC calls. It sends the saved gRPC calls in a folder along with the other requests, and shows their gRPC status. A status other than `0 OK` counts as failed. Checks and saved values work with them. Before, it left them out, so a CI job couldn't test a gRPC server.
 
+### Changed
+
+- **Next version:** A new icon on Mac, Windows and Linux: a drop cut by two slashes, like the `//` in an address. The old one was a plain drop, close to the logo of Blood itself.
+
 ### Fixed
 
 - **0.20.1:** On a Mac, the dialogs for importing, saving and choosing a file or folder have the keyboard as soon as they open, and belong to the window. Before, you had to click one before you could type in it, and pasting a path didn't work.
