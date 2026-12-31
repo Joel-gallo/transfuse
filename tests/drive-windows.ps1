@@ -64,7 +64,8 @@ function Front { [void][Win]::SetForegroundWindow($p.MainWindowHandle); Start-Sl
 # Picks a file in the dialog that a click has opened, then waits for the dialog to go.
 function Pick($file, $name) {
     if (!(WaitFor { [Win]::Dialog() })) { Fail 'opening the file dialog' }
-    Start-Sleep 1
+    # It shows before it takes keys, and then the first letter gets lost.
+    Start-Sleep 2
     Shot "$name-dialog"
     Keys $file; Keys '{ENTER}'
     if (!(WaitFor { ![Win]::Dialog() })) { Fail 'closing the file dialog' }
