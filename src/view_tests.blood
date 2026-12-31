@@ -1350,3 +1350,48 @@ test "an imported file asks before it adds something private" {
         assert transfuse.proxy_in("/box") == "http://theirs.test:2" && r.s.proxy == "http://theirs.test:2" && !r.has(page())
     }
 }
+
+test "Command-F searches the reply and the body" {
+    provide { std.sys.MemFs } {
+        let r = rig()
+        let cmd = ui.Mods { cmd: true }
+        r.s.url = "a.test/x"
+        tell(mut r.s, .Tab(.Body))
+        tell(mut r.s, .Send)
+        r.s.arrived(transfuse.Reply { status: 200, body: std.bytes.of_str(r#"{"id":1,"b":{"ID":2}}"#) })
+        r.w.invalidate()
+        r.frame()
+        // Nothing is typed in, so it is the reply.
+        r.does(.Key { key: .Char { ch: 'f' }, mods: cmd })
+        assert r.s.seeking is .Some(.Reply) && r.has(seek_id(.Reply)) && !r.has(seek_id(.Body))
+        r.click(700.0, 154.0)
+        r.type_text("id")
+        assert r.s.finder.value == "id" && r.s.reply.hits.len() == 2 && r.s.reply.hit() == .Some(0)
+        r.does(.Key { key: .Enter })
+        assert r.s.reply.hit() == .Some(1) && r.s.reply.selected() == "ID"
+        r.does(.Key { key: .Enter, mods: ui.Mods { shift: true } })
+        assert r.s.reply.hit() == .Some(0) && !r.s.sending
+        // A new reply is searched too.
+        r.s.arrived(transfuse.Reply { status: 200, body: std.bytes.of_str(r#"{"id":3}"#) })
+        let _ = r.s.fit()
+        assert r.s.reply.hits.len() == 1
+        r.does(.Key { key: .Escape })
+        let _ = r.s.fit()
+        assert r.s.seeking is .None && !r.has(seek_id(.Reply)) && r.s.reply.hits.is_empty()
+
+        // While the body is typed in, it is the body, and it starts with what is selected.
+        r.click(400.0, 400.0)
+        r.type_text("one two")
+        r.does(.Key { key: .Left, mods: ui.Mods { shift: true, opt: true } })
+        r.does(.Key { key: .Char { ch: 'f' }, mods: cmd })
+        assert r.s.seeking is .Some(.Body) && r.has(seek_id(.Body)) && r.s.body.hits.len() == 1 && r.s.finder.value == r.s.body.selected()
+        assert r.s.reply.hits.is_empty() && r.s.body.text == "one two"
+        // What is typed takes the place of the last search.
+        assert r.s.finder.selected() == r.s.finder.value
+        // A tab without a text has no search.
+        tell(mut r.s, .Tab(.Auth))
+        r.w.invalidate()
+        r.frame()
+        assert !r.has(seek_id(.Body))
+    }
+}

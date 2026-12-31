@@ -11,10 +11,11 @@ On Windows and Linux, press Ctrl instead of Command.
 | Return in the address, or Command-Return anywhere | Sends |
 | Command-N | Starts a new request |
 | Command-S | Saves now. Changes to a saved request are also saved by themselves. |
+| Command-F | [Finds text](#find-text) in the reply or in the request |
 | Command-comma | Opens Settings |
 | Command-plus, Command-minus | Zooms in and out |
 | Command-0 | Zooms back to 100% |
-| Escape | Cancels the request. It leaves an open WebSocket alone. |
+| Escape | Closes the search. Otherwise it cancels the request. It leaves an open WebSocket alone. |
 
 To change the ones with Command:
 
@@ -292,6 +293,18 @@ Under a reply, choose how to show it. The request isn't sent again.
 - **Hex** shows the bytes: where each row starts, the bytes, and the letters among them. It also works for a reply that isn't text, such as an image. It shows the first 256 KB.
 
 Copy takes what you see. Save always keeps the exact bytes that came. Your choice stays until you open another request. Replies from gRPC, WebSockets and event streams don't have this.
+
+## Find text
+
+1. Press Command-F, or Ctrl-F on Windows and Linux.
+2. Type what you look for. The app marks every place where it is, shows how many there are, and goes to the first one.
+3. Press Return for the next one and Shift-Return for the one before. After the last one it starts again at the top.
+4. Press Escape or click Done to close the search.
+
+- **Where it looks:** in the reply. Click in the body, the headers or another text of the request first to search there instead.
+- **Selected text:** select a word before you press Command-F to search for it.
+- **Capital letters:** `id` also finds `ID`.
+- **New replies:** the search stays open when you send again, and looks in the new reply.
 
 ## See what was sent
 

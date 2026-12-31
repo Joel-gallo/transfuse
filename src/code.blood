@@ -39,6 +39,10 @@ pub struct Code {
     /// How high a line was when the pane was last used.
     lh: f32 = LINE_H
     follow: bool = false
+    /// What is searched for, and where it is. After a jump, the pane shows the selection wherever it is.
+    sought: str = ""
+    hits: Vec<u64> = []
+    jumped: bool = false
     typing: Typing = .None
     /// Goes up with every change to the text.
     revision: u64 = 0
@@ -145,6 +149,62 @@ priv fn Code.index(mut c: Code) {
     }
     c.rows.clear()
     c.fold(0)
+    c.hits.clear()
+    c.find_in(0)
+}
+
+/// More hits than this aren't counted.
+pub const HITS_MAX: u64 = 10_000
+
+/// Searches for something else.
+pub fn Code.seek(mut c: Code, what: str) {
+    if c.sought == what { return }
+    c.sought = what.clone()
+    c.hits.clear()
+    c.find_in(0)
+}
+
+priv fn small(b: u8) -> u8 { if b >= 65 && b <= 90 { b + 32 } else { b } }
+
+/// Finds the hits from `at` on. Capital letters from A to Z are the same as small ones.
+priv fn Code.find_in(mut c: Code, at: u64) {
+    let n = c.sought.len()
+    if n == 0 || n > c.text.len() { return }
+    let first = small(c.sought.byte(0))
+    let i = at
+    while i + n <= c.text.len() && c.hits.len() < HITS_MAX {
+        let k: u64 = 0
+        if small(c.text.byte(i)) == first {
+            k = 1
+            while k < n && small(c.text.byte(i + k)) == small(c.sought.byte(k)) { k += 1 }
+        }
+        if k == n { c.hits.push(i); i += n } else { i += 1 }
+    }
+}
+
+/// The first hit that isn't before `at`.
+pub fn Code.hit_from(c: Code, at: u64) -> u64 {
+    let k = if c.hits.is_empty() { 0 } else { place_in(c.hits, at) }
+    if k < c.hits.len() && c.hits[k] < at { k + 1 } else { k }
+}
+
+/// The hit that is selected.
+pub fn Code.hit(c: Code) -> Option<u64> {
+    let (a, b) = c.selection()
+    let k = c.hit_from(a)
+    if k < c.hits.len() && c.hits[k] == a && b - a == c.sought.len() { .Some(k) } else { .None }
+}
+
+/// Selects the next hit or the one before. After the last one comes the first. With `stay`, the selected one can stay.
+pub fn Code.jump(mut c: Code, back: bool, stay: bool) {
+    let n = c.hits.len()
+    if n == 0 { return }
+    let k = c.hit_from(c.selection().0)
+    if back { k = if k == 0 { n - 1 } else { k - 1 } } else if !stay && c.hit() is .Some(_) { k += 1 }
+    c.anchor = c.hits[if k < n { k } else { 0 }]
+    c.caret = c.anchor + c.sought.len()
+    c.typing = .None
+    c.jumped = true
 }
 
 /// Wraps the lines from `first` on.
@@ -237,12 +297,31 @@ pub fn Code.add_line(mut c: Code, line: str, most: u64) {
     }
     c.revision += 1
     c.fold(first)
+    c.find_in(at)
     for row in first..c.starts.len() { let (a, b) = c.whole_line(row); c.cols = std.num.max(c.cols, text_cols(c.text[a..b])) }
 }
 
 /// How far a pane is scrolled down.
-pub fn Code.top_in(c: Code, p: Pane) -> f32 { if c.follow { c.end_in(p) } else { c.top } }
+pub fn Code.top_in(c: Code, p: Pane) -> f32 {
+    if c.jumped {
+        // A hit that is in view already doesn't move. Another one comes a third of the way down.
+        let y = c.row_of(c.anchor).to_f32() * p.lh
+        if y >= c.top && y + p.lh * 2.0 <= c.top + p.h { return c.top }
+        return std.num.clamp(y - p.h / 3.0, 0.0, c.end_in(p))
+    }
+    if c.follow { c.end_in(p) } else { c.top }
+}
 
+/// The same to the right.
+pub fn Code.left_in(c: Code, p: Pane) -> f32 {
+    if !c.jumped || c.wrap > 0 { return c.left }
+    let row = c.row_of(c.anchor)
+    let (l, r) = (c.col_in(row, c.anchor).to_f32() * p.cw, c.col_in(row, c.caret).to_f32() * p.cw)
+    if l >= c.left && r <= c.left + c.text_w(p) { c.left } else { std.num.clamp(r - c.text_w(p) * 0.7, 0.0, c.right_in(p)) }
+}
+
+/// How far it can be scrolled to the right, and down.
+priv fn Code.right_in(c: Code, p: Pane) -> f32 { std.num.max((c.cols + 2).to_f32() * p.cw - c.text_w(p), 0.0) }
 priv fn Code.end_in(c: Code, p: Pane) -> f32 { std.num.max(c.count().to_f32() * p.lh + PAD * 2.0 - p.h, 0.0) }
 
 /// The start and end of a row, without its line break.
@@ -402,10 +481,8 @@ priv fn Code.text_w(c: Code, p: Pane) -> f32 { std.num.max(p.w - c.gutter - PAD,
 
 priv fn Code.clamp(mut c: Code, p: Pane) {
     c.lh = p.lh
-    let tall = c.count().to_f32() * p.lh + PAD * 2.0
-    let wide = if c.wrap > 0 { 0.0 } else { (c.cols + 2).to_f32() * p.cw }
-    c.top = std.num.clamp(c.top, 0.0, std.num.max(tall - p.h, 0.0))
-    c.left = std.num.clamp(c.left, 0.0, std.num.max(wide - c.text_w(p), 0.0))
+    c.top = std.num.clamp(c.top, 0.0, c.end_in(p))
+    c.left = if c.wrap > 0 { 0.0 } else { std.num.clamp(c.left, 0.0, c.right_in(p)) }
 }
 
 /// Scrolls until the caret is in view.
@@ -421,7 +498,10 @@ priv fn Code.reveal(mut c: Code, p: Pane) {
 
 /// Does what was asked. Copying and pasting are up to the app.
 pub fn Code.act(mut c: Code, a: Act, p: Pane) {
-    c.top = c.top_in(p)
+    let (top, left) = (c.top_in(p), c.left_in(p))
+    c.top = top
+    c.left = left
+    c.jumped = false
     c.do_act(a, p)
     // Scrolling back to the end of a log or a run follows it again.
     c.follow = (c.lang == "log" || c.lang == "run" || c.lang == "events") && c.top >= c.end_in(p)

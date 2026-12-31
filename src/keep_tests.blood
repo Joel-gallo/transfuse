@@ -129,5 +129,8 @@ test "the colour, the font and the keys are kept" {
         assert choices_in("/box").chords[1] == CHORDS[2] && choices_in("/box").chords[2] == CHORDS[1]
         replace_file("/box/.view", "keys new s\n")?
         assert choices_in("/box").chords == CHORDS
+        // Keys that were chosen before the app had the search stay.
+        replace_file("/box/.view", "keys new f\n")?
+        assert choices_in("/box").chords[1] == Chord { ch: 'f' } && choices_in("/box").chords[7] == Chord { ch: 'f', shift: true }
     }
 }

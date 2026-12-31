@@ -138,3 +138,58 @@ test "wrapping never cuts a wide character, and keeps the colours and the place"
     let (a, _b) = l.line((l.top / LINE_H).to_u64())
     assert l.text[a..l.text.len()].starts_with("line 50 ")
 }
+
+test "a text is searched, forwards and backwards" {
+    let c = Code.of("Ab ab\nxAB", "", true)
+    c.seek("ab")
+    assert c.hits == [0, 3, 7] && c.hit() is .None
+    // Typing more of the word stays at the same hit, and the next one is another.
+    c.jump(false, true)
+    assert c.hit() == .Some(0)
+    c.jump(false, true)
+    assert c.hit() == .Some(0)
+    c.jump(false, false)
+    assert c.hit() == .Some(1) && c.selected() == "ab"
+    c.jump(false, false)
+    c.jump(false, false)
+    assert c.hit() == .Some(0)
+    c.jump(true, false)
+    assert c.hit() == .Some(2) && c.selected() == "AB"
+    // From the caret, the next hit is the one after it.
+    c.caret = 1
+    c.anchor = 1
+    c.jump(false, false)
+    assert c.hit() == .Some(1)
+    // It keeps up with what is typed, and with lines that come in.
+    c.insert("--", .Typed)
+    assert c.text == "Ab --\nxAB" && c.hits == [0, 7]
+    c.add_line("cab", 1000)
+    assert c.hits == [0, 7, 11]
+    c.seek("aba")
+    assert c.hits.is_empty()
+    c.jump(false, false)
+    assert c.hit() is .None
+    c.seek("")
+    assert c.hits.is_empty()
+    // Hits don't overlap, and other letters have to be the same.
+    let d = Code.of("aaaa \u{e9}\u{c9}", "", false)
+    d.seek("aa")
+    assert d.hits == [0, 2]
+    d.seek("\u{e9}")
+    assert d.hits == [5]
+}
+
+test "a hit comes into view, down and to the right" {
+    let text = ""
+    for i in 0..200u64 { text.push(if i == 150 { "${std.text.repeat("x", 300)}here\n" } else { "line\n" }) }
+    let c = Code.of(text, "", false)
+    let p = Pane { w: 400.0, h: 300.0, cw: 7.5, lh: 18.0 }
+    c.seek("here")
+    c.jump(false, true)
+    let (top, left) = (c.top_in(p), c.left_in(p))
+    assert top > 150.0 * 18.0 - 300.0 && top < 150.0 * 18.0
+    assert left > 304.0 * 7.5 - 400.0 && left < 300.0 * 7.5
+    // Scrolling goes on from there.
+    c.act(.Wheel { dx: 0.0, dy: 18.0 }, p)
+    assert c.top == top + 18.0 && c.left == left && c.top_in(p) == c.top
+}

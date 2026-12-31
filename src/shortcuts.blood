@@ -8,9 +8,9 @@ pub struct Chord { ch: u32, shift: bool = false }
 priv const RETURN: u32 = 13
 
 /// What has keys, how `.view` calls it, and its keys at first.
-pub const DEEDS: [str; 7] = ["Send", "New request", "Save", "Settings", "Zoom in", "Zoom out", "Zoom back to 100%"]
-const DEED_WORDS: [str; 7] = ["send", "new", "save", "settings", "zoom-in", "zoom-out", "zoom-back"]
-pub const CHORDS: [Chord; 7] = [Chord { ch: 13 }, Chord { ch: 'n' }, Chord { ch: 's' }, Chord { ch: ',' }, Chord { ch: '+' }, Chord { ch: '-' }, Chord { ch: '0' }]
+pub const DEEDS: [str; 8] = ["Send", "New request", "Save", "Settings", "Zoom in", "Zoom out", "Zoom back to 100%", "Find in the text"]
+const DEED_WORDS: [str; 8] = ["send", "new", "save", "settings", "zoom-in", "zoom-out", "zoom-back", "find"]
+pub const CHORDS: [Chord; 8] = [Chord { ch: 13 }, Chord { ch: 'n' }, Chord { ch: 's' }, Chord { ch: ',' }, Chord { ch: '+' }, Chord { ch: '-' }, Chord { ch: '0' }, Chord { ch: 'f' }]
 
 /// The key that goes with all of them.
 pub const COMMAND: str = if MAC { "Command" } else { "Ctrl" }

@@ -6,6 +6,7 @@ Transfuse 0.19.0 adds more settings and gRPC in `transfuse run`, and fixes text 
 
 ### Added
 
+- Search in the reply and in the request. Press Command-F, or Ctrl-F on Windows and Linux, and type. The app marks every hit and shows how many there are. Return goes to the next one and Shift-Return to the one before. Before, there was no way to find text in a long reply other than reading it.
 - A setting of its own for anonymous usage statistics. With it off, the daily look for updates only asks for the newest version, and says nothing about your app. Before, the two could only be turned off together.
 - A search in Settings. Type a word such as `proxy` or `dark` to find a setting. Before, you had to scroll through all of them.
 - The empty list has a Change link for the folder that keeps your requests. Before, that was only in Settings.
