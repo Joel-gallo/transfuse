@@ -4,6 +4,7 @@ namespace transfuse
 
 pub linear struct Picker { child: std.sys.IoChild, out: std.bytes.Bytes }
 
+// Another program shows the dialog on a Mac. Without `activate`, it can open behind the keyboard: typing still goes to the app.
 priv const MAC_DIALOG: str = "POSIX path of (choose file with prompt \"Import a collection or an OpenAPI file\" of type {\"public.json\", \"public.yaml\", \"public.zip-archive\"})"
 priv const MAC_ANY: str = "POSIX path of (choose file with prompt \"Choose a file\")"
 priv const WINDOWS_DIALOG: str = r#"[Console]::OutputEncoding = [Text.Encoding]::UTF8; Add-Type -AssemblyName System.Windows.Forms; $d = New-Object Windows.Forms.OpenFileDialog -Property @{ Title = 'Import a collection or an OpenAPI file'; Filter = 'Collections|*.json;*.yml;*.yaml;*.zip' }; $top = New-Object Windows.Forms.Form -Property @{ TopMost = $true }; if ($d.ShowDialog($top) -eq 'OK') { $d.FileName }"#
@@ -11,7 +12,7 @@ priv const WINDOWS_DIALOG: str = r#"[Console]::OutputEncoding = [Text.Encoding]:
 /// `any` is for every kind of file, and not one to import.
 pub fn Picker.open(any: bool) -> Picker needs { std.sys.Process } fails { std.sys.IoError } {
     let words: Vec<str> = match std.os.target() {
-        .MacOs => ["/usr/bin/osascript", "-e", if any { MAC_ANY } else { MAC_DIALOG }]
+        .MacOs => ["/usr/bin/osascript", "-e", "activate", "-e", if any { MAC_ANY } else { MAC_DIALOG }]
         .Windows => ["C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", "-NoProfile", "-STA", "-Command", if any { WINDOWS_DIALOG.replace("Import a collection or an OpenAPI file", "Choose a file").replace("Collections|*.json;*.yml;*.yaml;*.zip", "All files|*.*") } else { WINDOWS_DIALOG }]
         // GNOME and most other desktops come with this one.
         _ => if any { ["zenity", "--file-selection", "--title=Choose a file"] } else { ["zenity", "--file-selection", "--title=Import a collection or an OpenAPI file", "--file-filter=*.json *.yml *.yaml *.zip"] }
@@ -25,7 +26,7 @@ pub fn Picker.open(any: bool) -> Picker needs { std.sys.Process } fails { std.sy
 /// Asks for a folder.
 pub fn Picker.folder() -> Picker needs { std.sys.Process } fails { std.sys.IoError } {
     let words: Vec<str> = match std.os.target() {
-        .MacOs => ["/usr/bin/osascript", "-e", "POSIX path of (choose folder with prompt \"Choose a folder for your requests\")"]
+        .MacOs => ["/usr/bin/osascript", "-e", "activate", "-e", "POSIX path of (choose folder with prompt \"Choose a folder for your requests\")"]
         .Windows => ["C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", "-NoProfile", "-STA", "-Command", WINDOWS_DIALOG.replace("OpenFileDialog", "FolderBrowserDialog").replace("Title = 'Import a collection or an OpenAPI file'; Filter = 'Collections|*.json;*.yml;*.yaml;*.zip'", "Description = 'Choose a folder for your requests'").replace("FileName", "SelectedPath")]
         _ => ["zenity", "--file-selection", "--directory", "--title=Choose a folder for your requests"]
     }
@@ -39,7 +40,7 @@ pub fn Picker.folder() -> Picker needs { std.sys.Process } fails { std.sys.IoErr
 pub fn Picker.save(title: str, name: str) -> Picker needs { std.sys.Process } fails { std.sys.IoError } {
     // The name comes from an address, so it never becomes part of a script.
     let words: Vec<str> = match std.os.target() {
-        .MacOs => ["/usr/bin/osascript", "-e", "on run argv", "-e", "POSIX path of (choose file name with prompt \"$title\" default name (item 1 of argv))", "-e", "end run", "--", name.clone()]
+        .MacOs => ["/usr/bin/osascript", "-e", "on run argv", "-e", "activate", "-e", "POSIX path of (choose file name with prompt \"$title\" default name (item 1 of argv))", "-e", "end run", "--", name.clone()]
         .Windows => ["C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", "-NoProfile", "-STA", "-Command", windows_save(title, name)]
         _ => ["zenity", "--file-selection", "--save", "--confirm-overwrite", "--title=$title", "--filename=$name"]
     }
