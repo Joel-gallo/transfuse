@@ -563,7 +563,7 @@ Postman 12.42.3 and Transfuse, on the same machine for each system. The sizes ar
 | **Mac**, memory when idle | 59 MB | about 400 MB |
 | **Windows**, installed | 2.6 MB | 583 MB |
 | **Windows**, memory when idle | 82 MB | 361 MB |
-| **Linux**, installed | 5.2 MB | 580 MB |
+| **Linux**, installed | 5.3 MB | 580 MB |
 | **Linux**, memory when idle | 162 MB | 556 MB |
 
 - Postman was on its first screen, before any request. It also does far more than Transfuse, and that is part of the difference.

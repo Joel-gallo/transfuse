@@ -15,7 +15,7 @@ Transfuse 0.19.0 adds more settings and gRPC in `transfuse run`, and fixes text 
 
 ### Fixed
 
-- **0.20.0:** On a Mac, the dialogs for importing, saving and choosing a file or folder open ready for the keyboard. Before, one could open without being the active window, and then had to be clicked before you could type in it.
+- **0.20.0:** On a Mac, the app asks for the dialogs for importing, saving and choosing a file or folder to come to the front. They could open without being the active window, and then had to be clicked before you could type in them. This change hasn't been confirmed on a real Mac yet.
 - **0.19.0:** Text with emoji is shown in full. Before, a single emoji in a value could turn into `…`, and the rest of that value disappeared. The caret also lands in the right place after emoji and in Persian text.
 - **0.19.0:** Replies in other encodings than UTF-8 can be read, such as `windows-1256`, `ISO-8859-1`, `Shift_JIS`, `GBK` and UTF-16. The app goes by the `charset` that the server names. Before, letters outside English showed as `�`, and UTF-16 wasn't shown at all. Save still writes the exact bytes that came.
 
