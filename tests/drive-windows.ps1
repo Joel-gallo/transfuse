@@ -166,6 +166,11 @@ if (!(Expect '"all": {' '"maybe": 0')) { Fail 'using a .proto file' }
 # What carries that connection says no to these, and why.
 $wrong = @()
 foreach ($try in @('localhost 8772', 'certificate: not trusted'), @('localhost 8766', 'certificate: not trusted'), @('localhost 8771', 'encryption:'), @('localhost 9', 'refused'), @('nosuch.invalid 443', 'not known'), @('expired.badssl.com 443', 'certificate: expired'), @('wrong.host.badssl.com 443', 'certificate: name mismatch')) {
+    # Those sites belong to others, and are down at times.
+    if ($try[0].Contains('badssl')) {
+        curl.exe -sk -m 10 -o NUL "https://$($try[0].Split(' ')[0])/"
+        if ($LASTEXITCODE) { Write-Host "$($try[0]): SKIPPED, the site is down (curl $LASTEXITCODE)"; continue }
+    }
     $pipe = Start-Process $App "h2-pipe $($try[0])" -Wait -PassThru -RedirectStandardError "$Out-pipe.txt"
     $said = Get-Content -Raw "$Out-pipe.txt"
     Write-Host "$($try[0]): $said"
