@@ -108,7 +108,14 @@ bool transfuse_window_pick(int kind, const unsigned char *title, size_t title_n,
         panel.allowedContentTypes = types;
     }
     picked = nil;
-    [panel beginSheetModalForWindow:w completionHandler:^(NSModalResponse how) { picked = how == NSModalResponseOK ? panel.URL.path ?: @"" : @""; }];
+    // When a sheet of the dialog's own closes, such as Go to Folder, macOS leaves no window with the keyboard. The dialog takes it back.
+    id back = [NSNotificationCenter.defaultCenter addObserverForName:NSWindowDidEndSheetNotification object:panel queue:nil usingBlock:^(NSNotification *n) {
+        dispatch_async(dispatch_get_main_queue(), ^{ if (panel.visible) [panel makeKeyWindow]; });
+    }];
+    [panel beginSheetModalForWindow:w completionHandler:^(NSModalResponse how) {
+        [NSNotificationCenter.defaultCenter removeObserver:back];
+        picked = how == NSModalResponseOK ? panel.URL.path ?: @"" : @"";
+    }];
     return true;
 }
 
