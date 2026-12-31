@@ -45,7 +45,7 @@ fn place_of(url: str) -> Option<(str, str)> {
 
 /// Whether what the user typed as the host of a certificate is where `url` goes. Without a port it is for every port.
 fn is_for(typed: str, url: str) -> bool {
-    let typed = low(typed).trim().clone()
+    let typed = web_form(low(typed))
     let whole = if typed.contains("://") { typed } else { "https://$typed" }
     let (Some((host, port)), Some((to, to_port))) = (place_of(whole), place_of(url)) else { return false }
     let any = !whole.contains("$host:")

@@ -21,6 +21,25 @@ test "an address without a scheme gets one" {
     assert Request { url: "http://a.test" }.address() == "http://a.test"
 }
 
+test "an address in another language is encoded" {
+    assert Request { url: "a.test/سلام/é x?q=日本&n=%D8%B3#ü" }.address() == "https://a.test/%D8%B3%D9%84%D8%A7%D9%85/%C3%A9%20x?q=%E6%97%A5%E6%9C%AC&n=%D8%B3#%C3%BC"
+    assert Request { url: "http://é:p@a.test@münchen.de:81/ü:1@b" }.address() == "http://%C3%A9:p@a.test@xn--mnchen-3ya.de:81/%C3%BC:1@b"
+    assert Request { url: "LOCALHOST:3000/é" }.address() == "http://localhost:3000/%C3%A9"
+    assert web_form("wss://例え。テスト") == "wss://xn--r8jz45g.xn--zckzah" && web_form("[::1]:80/é") == "[::1]:80/%C3%A9"
+    for (host, want) in [
+        ("münchen.de", "xn--mnchen-3ya.de")
+        ("例え.テスト", "xn--r8jz45g.xn--zckzah")
+        ("سلام.ایران", "xn--mgbx5cf.xn--mgba3a4f16a")
+        ("bücher.example", "xn--bcher-kva.example")
+        ("Ünï.example", "xn--n-nga1b.example")
+        ("他们为什么不说中文.test", "xn--ihqwcrb4cv8a8dqg056pqjye.test")
+        ("ليهمابتكلموشعربي؟.test", "xn--egbpdaj6bu4bxfgehfvwxn.test")
+        ("почемужеонинеговорятпорусски.test", "xn--b1abfaaepdrnnbgefbadotcwatmq2g4l.test")
+        ("παράδειγμα.δοκιμή", "xn--hxajbheg2az3al.xn--jxalpdlp")
+        ("a中b文c.test", "xn--abc-v68dp18h.test")
+    ] { assert web_form(host) == want }
+}
+
 test "headers are cleaned up and a body gets a type" {
     let r = Request { headers: "A:b\n# Off: 1\nnonsense\nEmpty:\n", body: "[1]" }
     assert r.header_lines() == "A: b\nEmpty;\nContent-Type: application/json\nExpect:\n"

@@ -72,6 +72,11 @@ lines = out.splitlines()
 assert code == 1 and lines[0].startswith("FAIL  200  GET  Checks/Bad") and "Check failed: users[0].name is Bob. It is Ada Lovelace." in out and "s3cret" not in out, out
 assert lines[1].startswith("ok    418  GET  Checks/Good") and lines[1].endswith("  2 checks passed") and lines[2].startswith("ok    200") and lines[2].endswith("  1 check passed"), out
 
+# An address in another language.
+put(box + "/Words/سلام.http", "GET {{host}}/سلام?q=日本&n=%D8%B3\n# @check path is /%D8%B3%D9%84%D8%A7%D9%85?q=%E6%97%A5%E6%9C%AC&n=%D8%B3\n\n")
+code, out, err = run("run", "Words")
+assert code == 0 and "Words/سلام" in out and "1 check passed" in out, out + err
+
 # An order of your own, stopping at a failure, and reports.
 put(box + "/Smoke.run", "\ufeff# Sign in first\r\n\r\nshop/2 é cleanup\r\nShop/1 Sign in\r\nShop\r\nRows/Get\r\n")
 code, out, err = run("run", "Smoke.run", "--report", "r.xml")

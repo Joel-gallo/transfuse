@@ -143,6 +143,15 @@ Keys '^v'; Keys '^{ENTER}'; Sent 'POST /pasted'
 Shot curl
 if (!(Expect '"X-A": "yes"' '{\"a\":\n 1}')) { Fail 'pasting a curl command' }
 
+Click 80 28; Click 600 66         # Other languages, in the address and in the body. This file has only ASCII, so they are in codes.
+$other = ConvertFrom-Json '["localhost:8765/\u0633\u0644\u0627\u0645/\u062f\u0646\u06cc\u0627?q=\u65e5\u672c", "{\n  \"\u0646\u0627\u0645\": \"\u0633\u0644\u0627\u0645 \u062f\u0646\u06cc\u0627 123\",\n  \"mixed\": \"name: \u0633\u0644\u0627\u0645 (\u062e\u0648\u0628), ok\",\n  \"\u05e2\u05d1\u05e8\u05d9\u05ea\": \"\u05e9\u05dc\u05d5\u05dd\",\n  \"\u65e5\u672c\u8a9e\": \"\ud55c\uad6d\uc5b4 \u4e2d\u6587\",\n  \"\u0939\u093f\u0928\u094d\u0926\u0940\": \"\u0928\u092e\u0938\u094d\u0924\u0947\", \"\u0e44\u0e17\u0e22\": \"\u0e2a\u0e27\u0e31\u0e2a\u0e14\u0e35\"\n}", "\u0633\u0644\u0627\u0645 \u062f\u0646\u06cc\u0627 123", "\u0928\u092e\u0938\u094d\u0924\u0947"]'
+Set-Clipboard $other[0]; Keys '^v'
+Click 300 66; Click 300 134; Click 382 116   # POST, Body
+Set-Clipboard $other[1]; Click 400 300; Keys '^v'; Keys '^{ENTER}'
+Sent 'POST /%D8%B3%D9%84%D8%A7%D9%85/%D8%AF%D9%86%DB%8C%D8%A7?q=%E6%97%A5%E6%9C%AC'
+Shot languages
+if (!(Expect $other[2] $other[3])) { Fail 'sending text in other languages' }
+
 Click 80 28; Click 600 66; Keys 'ws://localhost:8765/live'; Keys '{ENTER}'   # A WebSocket
 Start-Sleep 3
 Click 400 300; Keys 'hello there'; Keys '^{ENTER}'; Sent 'WS 1 hello there'

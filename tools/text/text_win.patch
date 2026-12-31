@@ -1,0 +1,187 @@
+--- a/text_win.c
++++ b/text_win.c
+@@ -32,6 +32,7 @@
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
++#include "bidi.h"
+ 
+ #define GLYPH_BITS            14u
+ #define GLYPH_CAP             (1u << GLYPH_BITS)
+@@ -1422,7 +1423,60 @@
+     if (tail >= 0xD800u && tail <= 0xDBFFu && clen > 1u) clen--;
+     return clen;
+ }
++
++// Where every piece of a line with right-to-left text starts, and which way it goes.
++typedef struct {
++    uint32_t *cps, *order, *from;
++    uint8_t  *levels, *piece_levels;
++    uint32_t  pieces;
++} Bidi;
+ 
++// Answers false for a line that only goes to the right, which is nearly every one. Free b->cps afterwards.
++static bool bidi_start(Bidi *b, const WCHAR *w, uint32_t n) {
++    memset(b, 0, sizeof(*b));
++    bool rtl = false;
++    for (uint32_t i = 0u; i < n && !rtl; i++) rtl = w[i] >= 0x590u && (tf_is_rtl(w[i]) || (w[i] >= 0xD802u && w[i] <= 0xD83Bu));
++    if (!rtl) return false;
++    b->cps = malloc(((size_t)n + 1u) * (3u * sizeof(uint32_t) + 2u));
++    if (!b->cps) return false;
++    b->order = b->cps + n + 1u;
++    b->from = b->order + n + 1u;
++    b->levels = (uint8_t *)(b->from + n + 1u);
++    b->piece_levels = b->levels + n + 1u;
++    for (uint32_t i = 0u; i < n; i++) {
++        b->cps[i] = w[i];
++        if (w[i] >= 0xD800u && w[i] <= 0xDBFFu && i + 1u < n && w[i + 1u] >= 0xDC00u && w[i + 1u] <= 0xDFFFu) {
++            b->cps[i] = 0x10000u + ((uint32_t)(w[i] - 0xD800u) << 10) + (uint32_t)(w[i + 1u] - 0xDC00u);
++            // The second half goes with the first.
++            b->cps[++i] = 0x200Du;
++        }
++    }
++    tf_levels(b->cps, b->levels, n);
++    return true;
++}
++
++// Puts the glyphs of the pieces in the order in which they are drawn, from left to right.
++static bool bidi_finish(Bidi *b, ShapedGlyph *all, uint32_t n) {
++    ShapedGlyph *was = malloc((size_t)n * sizeof(*was) + 1u);
++    if (!was) return false;
++    memcpy(was, all, (size_t)n * sizeof(*was));
++    b->from[b->pieces] = n;
++    tf_order(b->piece_levels, b->order, b->pieces);
++    uint32_t at = 0u;
++    for (uint32_t p = 0u; p < b->pieces; p++) {
++        uint32_t k = b->order[p], lo = b->from[k], hi = b->from[k + 1u];
++        for (uint32_t i = lo; i < hi; i++) {
++            bool rtl = (b->piece_levels[k] & 1u) != 0u;
++            all[at] = was[rtl ? hi - 1u - (i - lo) : i];
++            // DirectWrite counts this one from right to left there.
++            if (rtl) all[at].dx = -all[at].dx;
++            at++;
++        }
++    }
++    free(was);
++    return true;
++}
++
+ static uint32_t shape_utf16(
+     UiText *t, const FaceSlot *slot, IDWriteFontFace *primary_face,
+     const WCHAR *wstr, uint32_t wlen, float base_em_px, bool intern_faces,
+@@ -1445,6 +1499,8 @@
+     bool all_interned = true;
+     bool complete = true;
+     bool oom = false;
++    Bidi bidi;
++    bool has_bidi = bidi_start(&bidi, wstr, wlen);
+ 
+     uint32_t pos = 0u;
+     while (pos < wlen && out_n < SHAPE_MAX && !oom) {
+@@ -1542,6 +1598,16 @@
+                     if (out_n >= SHAPE_MAX || oom) { complete = false; break; }
+                     uint32_t rstart = run_start + run_off;
+                     uint32_t rlen = pick_shape_chunk_len(wstr, rstart, run_len - run_off);
++                    BOOL rtl = FALSE;
++                    if (has_bidi) {
++                        uint8_t level = bidi.levels[rstart];
++                        uint32_t same = 1u;
++                        while (same < rlen && bidi.levels[rstart + same] == level) same++;
++                        rlen = same;
++                        rtl = level & 1u;
++                        bidi.from[bidi.pieces] = out_n;
++                        bidi.piece_levels[bidi.pieces++] = level;
++                    }
+                     run_off += rlen;
+ 
+                     uint32_t max_g = (rlen * 3u) / 2u + 16u;
+@@ -1558,7 +1624,7 @@
+                         }
+                         actual = 0u;
+                         hrg = t->analyzer->lpVtbl->GetGlyphs(
+-                            t->analyzer, wstr + rstart, rlen, run_face, FALSE, FALSE,
++                            t->analyzer, wstr + rstart, rlen, run_face, FALSE, rtl,
+                             &sink.runs[si].sa, L"", NULL, NULL, NULL, 0u,
+                             max_g, t->sh_cmap, t->sh_tprops, t->sh_gids, t->sh_gprops, &actual
+                         );
+@@ -1575,7 +1641,7 @@
+                     HRESULT hrp = t->analyzer->lpVtbl->GetGlyphPlacements(
+                         t->analyzer, wstr + rstart, t->sh_cmap, t->sh_tprops, rlen,
+                         t->sh_gids, t->sh_gprops, actual, run_face, run_em_quant,
+-                        FALSE, FALSE, &sink.runs[si].sa, L"", NULL, NULL, 0u,
++                        FALSE, rtl, &sink.runs[si].sa, L"", NULL, NULL, 0u,
+                         t->sh_advs, t->sh_offs
+                     );
+                     if (FAILED(hrp)) { complete = false; continue; }
+@@ -1635,6 +1701,10 @@
+         pos += mapped_len;
+     }
+     if (pos < wlen) complete = false;
++    if (has_bidi) {
++        if (!bidi_finish(&bidi, t->shaped, out_n)) complete = false;
++        free(bidi.cps);
++    }
+ 
+     *out_width_px = total_w;
+     if (out_all_interned) *out_all_interned = all_interned;
+@@ -1818,6 +1888,11 @@
+     *line_px = fmaxf(*ascent_px + *descent_px + (gap > 0.0f ? gap : 0.0f), *ascent_px + *descent_px);
+ }
+ 
++static bool has_rtl(const uint8_t *s, uint32_t len) {
++    for (uint32_t i = 0u; i < len; i++) if (s[i] >= 0xD6u && tf_is_rtl(ui_utf8_scalar_at(s, len, i))) return true;
++    return false;
++}
++
+ static void emit_line(UiText *t, EmitCtx *em, uint32_t fslot, const uint8_t *utf8, uint32_t utf8_len, float em_px, const TextRun *tr) {
+     FaceSlot *slot = &t->slots[fslot];
+     float sc = t->scale;
+@@ -1828,6 +1903,20 @@
+     float tw = 0.0f;
+     const ShapedGlyph *glyphs = NULL;
+     uint32_t n = shape_cached_opsz(t, fslot, utf8, utf8_len, em_px, bucket, &glyphs, &tw);
++    uint8_t cut[512];
++    if (tw > (tr->rect[2] + 1.0f) * sc && tr->rect[2] > 20.0f && has_rtl(utf8, utf8_len)) {
++        // Too wide, and its end isn't on the right: as much of the text as fits together with an ellipsis.
++        uint32_t lo = 0u, hi = utf8_len < sizeof(cut) - 3u ? utf8_len : (uint32_t)sizeof(cut) - 3u;
++        while (true) {
++            uint32_t mid = lo + (hi - lo + 1u) / 2u;
++            while (mid > lo && mid < utf8_len && (utf8[mid] & 0xC0u) == 0x80u) mid--;
++            memcpy(cut, utf8, mid);
++            memcpy(cut + mid, "\xE2\x80\xA6", 3u);
++            n = shape_cached_opsz(t, fslot, cut, mid + 3u, em_px, bucket, &glyphs, &tw);
++            if (mid == lo) break;
++            if (tw <= box_w) lo = mid; else hi = mid - 1u;
++        }
++    }
+     uint32_t keep = n;
+     UINT16 ell_gid = 0u;
+     float ell_adv = 0.0f;
+@@ -1884,6 +1973,27 @@
+         while (p1 < utf8_len && utf8[p1] != '\n') p1++;
+         float pw = 0.0f;
+         const ShapedGlyph *glyphs = NULL;
++        // The glyphs of a line with right-to-left text aren't in the order of the text. So each line is cut from the text first.
++        if (has_rtl(utf8 + p0, p1 - p0)) {
++            for (uint32_t from = p0; from < p1;) {
++                if (base + desc > bottom + 0.5f) return;
++                uint32_t to = from, next = p1;
++                for (uint32_t i = from + 1u; i <= p1; i++) {
++                    if (i < p1 && utf8[i] != ' ') continue;
++                    shape_cached(t, fslot, utf8 + from, i - from, em_px, &glyphs, &pw);
++                    if (pw > box_w && to > from) break;
++                    to = i;
++                    next = i + 1u;
++                }
++                uint32_t n = shape_cached(t, fslot, utf8 + from, to - from, em_px, &glyphs, &pw);
++                emit_range(t, em, glyphs, 0u, n, box_x, base);
++                base += pitch;
++                from = next;
++            }
++            if (p1 >= utf8_len) break;
++            p0 = p1 + 1u;
++            continue;
++        }
+         uint32_t n = p1 > p0 ? shape_cached(t, fslot, utf8 + p0, p1 - p0, em_px, &glyphs, &pw) : 0u;
+         uint32_t start = 0u;
+         do {

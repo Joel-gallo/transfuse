@@ -23,6 +23,9 @@ Transfuse 0.19.0 adds more settings and gRPC in `transfuse run`, and fixes text 
 
 ### Fixed
 
+- **Next version:** Addresses can have letters of any language, such as `https://example.com/سلام?q=日本`. The app encodes them the way browsers do, also in domain names such as `münchen.de`, and also for WebSockets and gRPC. Before, they were sent as they were typed. Some servers answered with 400, and on a Mac such a domain name wasn't found.
+- **Next version:** Persian, Arabic and Hebrew are drawn in the right order on Windows and Linux, and their letters are joined. Before, letters could be apart and in reverse, mostly in lines that also had English in them. The Mac was right already.
+- **Next version:** On Linux, the app uses every font on the computer to find a letter. Before, it looked in only one, so Chinese, Japanese and Korean names, and all Hindi and Thai text, showed as boxes.
 - **0.20.1:** On a Mac, the dialogs for importing, saving and choosing a file or folder have the keyboard as soon as they open, and belong to the window. Before, you had to click one before you could type in it, and pasting a path didn't work.
 - **0.19.0:** Text with emoji is shown in full. Before, a single emoji in a value could turn into `…`, and the rest of that value disappeared. The caret also lands in the right place after emoji and in Persian text.
 - **0.19.0:** Replies in other encodings than UTF-8 can be read, such as `windows-1256`, `ISO-8859-1`, `Shift_JIS`, `GBK` and UTF-16. The app goes by the `charset` that the server names. Before, letters outside English showed as `�`, and UTF-16 wasn't shown at all. Save still writes the exact bytes that came.

@@ -1,0 +1,31 @@
+--- a/wgpu_linux.c
++++ b/wgpu_linux.c
+@@ -2504,6 +2504,8 @@
+     pthread_mutex_unlock(&g_measure_mu);
+ }
+ #endif
++
++float ui_text_width_px(UiText *t, float scale, uint32_t face, uint16_t size_milli, const uint8_t *s, uint32_t len);
+ 
+ // Single-pass non-rasterizing HarfBuzz width measurement: never calls ui_text_shape or
+ // ui_text_begin_frame, so it never writes to or wipes the live glyph atlas.
+@@ -2544,6 +2546,19 @@
+             return cached;
+         }
+     }
++    bool ascii = true;
++    for (uint64_t i = 0; i < text_len && ascii; i++) ascii = text[i] < 0x80u;
++    if (!ascii && !custom_family) {
++        float wide = ui_text_width_px(t, sc, face, size_milli, text, (uint32_t)text_len) / sc;
++        if (cacheable) {
++            ui_measure_width_store(
++                &g_measure.widths[wslot], owner_id, wh, wide,
++                px_q4, scale_bits, size_milli, face, text, (size_t)text_len
++            );
++        }
++        pthread_mutex_unlock(&g_measure_mu);
++        return wide;
++    }
+     if (!ui_measure_ensure_init_locked()) {
+         pthread_mutex_unlock(&g_measure_mu);
+         return 0.0f;

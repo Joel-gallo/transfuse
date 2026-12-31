@@ -74,7 +74,7 @@ pub linear struct Rpc {
 /// Starts a call with `r.body`, or only asks for the methods. With an `api` from before, the server isn't asked about itself again.
 /// `exe` is where this app is.
 pub fn Rpc.open(r: Request, only_ask: bool, api: Option<Api>, exe: str) -> Result<Rpc, str> needs { std.sys.Process, std.sys.Clock } {
-    let (base, path) = split_rpc(r.url)
+    let (base, path) = split_rpc(web_form(r.url))
     let bad = "This address isn't right for gRPC. It should look like grpcs://example.com/shop.Orders/List"
     let made: Result<http.Url, http.WsError> = try http.ws_parse_url("${if low(base).starts_with("grpcs") { "wss" } else { "ws" }}${base[base.find("://") ?? 0..base.len()]}/")
     let .Ok(at) = made else { return .Err(bad) }

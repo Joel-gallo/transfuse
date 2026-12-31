@@ -67,7 +67,7 @@ priv fn mask() -> [u8; 4] needs { std.sys.Random } {
 }
 
 pub fn Socket.open(r: Request) -> Result<Socket, str> needs { std.sys.Process, std.sys.Random, std.sys.Clock } {
-    let made: Result<http.Url, http.WsError> = try http.ws_parse_url(r.url.trim().replace(" ", "%20"))
+    let made: Result<http.Url, http.WsError> = try http.ws_parse_url(web_form(r.url))
     let .Ok(at) = made else { return .Err("This address isn't right for a WebSocket. It should look like wss://example.com/path") }
     let tls = at.scheme is .Https
     let port = at.port

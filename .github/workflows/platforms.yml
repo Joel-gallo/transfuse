@@ -88,6 +88,8 @@ jobs:
           mkdir -p build/transfuse
           sudo cp "$RUNNER_TEMP/wgpu/libwgpu_native.so" /usr/local/lib/
           sudo cp tools/clang.sh /usr/lib/llvm-19/bin/clang-small
+          OVERLAY=$(python3 tools/patch-text.py build/text)
+          export OVERLAY
           BLOOD_CC=/usr/lib/llvm-19/bin/clang-small blood build transfuse.app.main --opt z --lto full --strip-blame -o build/transfuse/transfuse
           strip build/transfuse/transfuse
           cp /usr/local/lib/libwgpu_native.so build/transfuse/
@@ -186,10 +188,12 @@ jobs:
           mkdir build
           # `--lto full` asks for these two functions, and for what unpacks the shaders, once it is too late to find them.
           $env:LINK = '/INCLUDE:__truncsfhf2 /INCLUDE:__extendhfsf2 cabinet.lib'
-          # The same as tools/clang.sh, in a file that clang always reads: C code for size, and packed shaders.
+          # The same as tools/clang.sh, in a file that clang always reads: C code for size, packed shaders and the text of all languages.
           $shaders = python tools/pack-shaders.py build/shaders
           if ($LASTEXITCODE) { exit 1 }
-          "-flto=full -Xclang -Oz -ivfsoverlay $($shaders.Replace('\', '/'))" | Set-Content -Encoding ascii "C:\Program Files\LLVM\bin\clang.cfg"
+          $text = python tools/patch-text.py build/text
+          if ($LASTEXITCODE) { exit 1 }
+          "-flto=full -Xclang -Oz -ivfsoverlay $($shaders.Replace('\', '/')) -ivfsoverlay $($text.Replace('\', '/'))" | Set-Content -Encoding ascii "C:\Program Files\LLVM\bin\clang.cfg"
           clang --version
           blood build transfuse.app.main --opt z --lto full --strip-blame -o build/Transfuse.exe
           if ($LASTEXITCODE) { exit 1 }

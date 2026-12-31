@@ -119,6 +119,14 @@ click 823 26; wait_for eval 'timeout 5 xclip -o -selection clipboard | grep -q "
 got=$(bash -c "$(timeout 5 xclip -o -selection clipboard) -s")
 echo "$got" | grep -q "it's" && echo "$got" | grep -qF '{\"a\":\n 1}' || fail 'copying a curl command'
 
+click 90 28; click 700 66        # Other languages, in the address and in the body
+printf 'localhost:8765/سلام/دنیا?q=日本' | xclip -selection clipboard; key ctrl+v
+click 300 66; click 300 134; click 396 116   # POST, Body
+printf '{\n  "نام": "سلام دنیا 123",\n  "mixed": "name: سلام (خوب), ok",\n  "עברית": "שלום",\n  "日本語": "한국어 中文",\n  "हिन्दी": "नमस्ते", "ไทย": "สวัสดี"\n}' | xclip -selection clipboard
+click 400 300; key ctrl+v; key ctrl+Return; sent 'POST /%D8%B3%D9%84%D8%A7%D9%85/%D8%AF%D9%86%DB%8C%D8%A7?q=%E6%97%A5%E6%9C%AC'
+shot languages
+expect 'سلام دنیا 123' 'नमस्ते' || fail 'sending text in other languages'
+
 click 90 28; click 700 66; say 'ws://localhost:8765/live'; key Return   # A WebSocket
 sleep 1.5; click 400 300; say '{"n": 1}'; key ctrl+Return; sent 'WS 1 {\"n\": 1}'
 shot socket

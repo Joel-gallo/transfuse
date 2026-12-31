@@ -644,7 +644,7 @@ Postman 12.42.3 and Transfuse, on the same machine for each system. The sizes ar
 ![Transfuse on Linux](docs/linux.png)
 
 - **Windows** needs Windows 10 or 11 on x64, which come with curl. The app isn't signed, so Windows warns about it.
-- **Linux** needs x64, `curl`, a Vulkan driver, FreeType, HarfBuzz and Fontconfig. Import, Save and choosing files also need `zenity`, and WebSockets and gRPC need `openssl` and `bash`. Chinese, Japanese and Korean text needs the Noto Sans Mono CJK font, and still shows as boxes in request names and addresses.
+- **Linux** needs x64, `curl`, a Vulkan driver, FreeType, HarfBuzz and Fontconfig. Import, Save and choosing files also need `zenity`, and WebSockets and gRPC need `openssl` and `bash`. Text in other languages needs a font that has its letters, such as Noto Sans. For Chinese, Japanese and Korean, use Noto Sans Mono CJK. Colour emoji show as boxes.
 - The Platforms workflow on GitHub uses the app on both like a person would. It sends requests, opens a WebSocket, makes gRPC calls, pastes a body, copies a reply, imports a collection through the system's file dialog and checks that closing the window saves. We have not tried it on other Windows or Linux computers.
 
 ## Import from Postman
@@ -768,6 +768,8 @@ The app's own code is Blood. It relies on three things that are not:
 You need Blood 0.0.25 and a Clang newer than Apple's version 16 ([anomalyco/blood#1926](https://github.com/anomalyco/blood/issues/1926)). Put it in `.toolchain/` or set `BLOOD_CC`.
 
 For an app as small as the released one, also put LLVM's linker in `.toolchain/bin/`, as `ld64.lld`. The build then also needs `python3`, for [tools/pack-shaders.py](tools/pack-shaders.py). Without the linker the app works the same and is about 0.4 MB larger.
+
+On Windows and Linux, the released app also has changes to how Blood's `ui` package draws text, so Persian, Arabic, Hebrew and other languages look right. They are in [tools/text](tools/text), and [tools/patch-text.py](tools/patch-text.py) puts them in. See [platforms.yml](.github/workflows/platforms.yml) for the whole build.
 
 ```sh
 tools/bundle.sh   # makes build/Transfuse.app

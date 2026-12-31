@@ -11,8 +11,8 @@ if [ -z "${BLOOD_CC:-}" ] && [ -x .toolchain/bin/clang ]; then
   if [ -x .toolchain/bin/ld64.lld ]; then
     cp tools/clang.sh .toolchain/bin/clang-small
     export BLOOD_CC="$PWD/.toolchain/bin/clang-small"
-    SHADERS=$(python3 tools/pack-shaders.py build/shaders)
-    export SHADERS
+    OVERLAY=$(python3 tools/pack-shaders.py build/shaders)
+    export OVERLAY
     lto=full
   fi
 fi
