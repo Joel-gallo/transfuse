@@ -9,6 +9,8 @@ pub extern service Keys {
     fn clear() = "transfuse_keys_clear"
     /// Turns text in the encoding `name` into UTF-8, on every system. Gives how long that is, and fills `out` if it is that long. 0 means it can't.
     fn utf8(name: [u8], text: [u8], mut out: [u8]) -> i64 = "transfuse_keys_utf8"
+    /// Unpacks a file of a zip into `out` on a Mac, which has what it needs for that. Gives how long it is. Other systems use Blood's own.
+    fn inflate(from_: [u8], mut out: [u8]) -> i64 = "transfuse_keys_inflate"
 }
 
 /// Stands for a certificate in what `route_config` gives on Windows. Curl takes the line for a comment.

@@ -31,7 +31,7 @@ priv fn within(list: Vec<Saved>, dir: str) -> Vec<Saved> {
     out
 }
 
-priv fn given(text: str) -> Backup { read_backup(std.bytes.of_str(text)) ?? Backup { collections: [], envs: [], globals: [], broken: [] } }
+priv fn given(text: str) -> Backup needs { Keys } { read_backup(std.bytes.of_str(text)) ?? Backup { collections: [], envs: [], globals: [], broken: [] } }
 
 test "a shared folder has no secret in it unless the user ticks one" {
     provide { std.sys.MemFs } {
@@ -49,7 +49,7 @@ test "a shared folder has no secret in it unless the user ticks one" {
 }
 
 test "a shared folder comes back as it was" {
-    provide { std.sys.MemFs } {
+    provide { Keys, std.sys.MemFs } {
         let list = within(shop()?, "Shop")
         let text = share("/box", "", "Shop", "Shop", list, ticks(ALL)).text
         let back = import_backup(given(text), ["Shop"])
@@ -74,7 +74,7 @@ test "a shared folder comes back as it was" {
 }
 
 test "one request can be shared, and its names keep their brackets" {
-    provide { std.sys.MemFs } {
+    provide { Keys, std.sys.MemFs } {
         let list = shop()?
         let got = share("/box", "", "Shop", "A", [list[0].clone()], ticks(NONE))
         let back = import_backup(given(got.text), [])
@@ -87,14 +87,16 @@ test "one request can be shared, and its names keep their brackets" {
 }
 
 test "GraphQL and files keep their kind" {
-    let g = Request { method: "POST", url: "a.test", headers: "# @graphql\nContent-Type: application/json", body: Graph { query: "{ a }", vars: "{\"x\": {{n}}}" }.text() }
-    let back = import_backup(given("{\"item\": [${item_text("G", g)}, ${item_text("F", Request { method: "PUT", url: "a.test", body: "< /etc/passwd" })}]}"), [])
-    assert back.list[0].request.shape() is .Graph && back.list[0].request.body == g.body
-    assert back.list[1].request.body == "< "
+    provide { Keys } {
+        let g = Request { method: "POST", url: "a.test", headers: "# @graphql\nContent-Type: application/json", body: Graph { query: "{ a }", vars: "{\"x\": {{n}}}" }.text() }
+        let back = import_backup(given("{\"item\": [${item_text("G", g)}, ${item_text("F", Request { method: "PUT", url: "a.test", body: "< /etc/passwd" })}]}"), [])
+        assert back.list[0].request.shape() is .Graph && back.list[0].request.body == g.body
+        assert back.list[1].request.body == "< "
+    }
 }
 
 test "private things only come in when they are ticked, and only for these addresses" {
-    provide { std.sys.MemFs } {
+    provide { Keys, std.sys.MemFs } {
         let list = within(shop()?, "Shop")
         let sign = list[3].request
         keep_token("/box", token_key(sign_in_of(sign.headers).1), .Some(Token { key: "", until: 5000, access: "s3c-access", refresh: "s3c-refresh" }))
@@ -139,7 +141,7 @@ test "private things only come in when they are ticked, and only for these addre
 }
 
 test "a file from someone else can't reach further than its requests" {
-    provide { std.sys.MemFs } {
+    provide { Keys, std.sys.MemFs } {
         let bad = r##"{"info": {"name": "X"}, "item": [{"name": "a", "request": "https://a.test", "transfuse": ["# @set host = data.x", "# @proto /etc/passwd", "Evil: 1", "# @check status is 200\nEvil: 2"]}],
             "transfuse": {"tokens": [["a", "9", "x y", ""], 3], "cookies": ["bank.test\tFALSE\t/\tTRUE\t0\tsid\tx", "a.test\tFALSE\t/\tTRUE\t0\tsid\tx\nbank.test\tFALSE\t/\tTRUE\t0\tsid\tx", 4],
             "history": [{"at": 1, "name": "a", "method": "POST", "url": "https://a.test", "headers": "", "body": "< /etc/passwd", "cut": false, "status": 200, "micros": 1}, {}], "proxy": ["nonsense"],

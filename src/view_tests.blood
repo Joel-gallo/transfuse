@@ -181,7 +181,7 @@ test "the lines between the parts of the window can be moved" {
 }
 
 test "an import brings its environments, and one of them is used" {
-    provide { std.sys.MemFs } {
+    provide { transfuse.Keys, std.sys.MemFs } {
         transfuse.old_shop()?
         transfuse.put("/shop/environments/Prod.bru", "vars {\n  host: https://prod\n}\n")?
         let r = rig()
@@ -1331,7 +1331,7 @@ test "the open request or its folder is shared, with what is ticked" {
 }
 
 test "an imported file asks before it adds something private" {
-    provide { std.sys.MemFs } {
+    provide { transfuse.Keys, std.sys.MemFs } {
         assert transfuse.keep_proxy("/box", "http://mine.test:1")
         transfuse.replace_file("/x.json", r#"{"info": {"name": "X"}, "item": [{"name": "a", "request": "https://a.test"}], "transfuse": {"proxy": ["http://theirs.test:2"]}}"#)?
         let r = rig()

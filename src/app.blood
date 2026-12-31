@@ -1717,7 +1717,7 @@ pub fn App.save_backup(mut s: App, path: str) needs { std.sys.Fs } {
 }
 
 /// Looks into a backup. Nothing changes before the user says yes.
-pub fn App.look_back(mut s: App, path: str) needs { std.sys.Fs } {
+pub fn App.look_back(mut s: App, path: str) needs { transfuse.Keys, std.sys.Fs } {
     let read: Option<Vec<u8>> = try std.sys.Fs.read(path)
     let .Some(bytes) = read else { s.backed = "That file can't be read."; return }
     match transfuse.unzip_kept(bytes) {
@@ -1833,7 +1833,7 @@ priv fn App.take_offer(mut s: App) needs { std.sys.Fs } {
 }
 
 /// Imports what Postman or Bruno saved, or an OpenAPI file.
-pub fn App.import_file(mut s: App, path: str) needs { std.sys.Fs } {
+pub fn App.import_file(mut s: App, path: str) needs { transfuse.Keys, std.sys.Fs } {
     let bytes: Option<Vec<u8>> = try std.sys.Fs.read(path)
     let text = transfuse.read_text(path)
     if !s.leave() { return }
@@ -1904,7 +1904,7 @@ priv fn home_folder() -> str needs { std.sys.Env } {
 priv const PATH_MAX: u64 = 4096
 
 /// Opens the file dialog when asked, and uses what was picked. Says whether there is something new to show.
-fn choose(mut s: App, mut picker: Option<transfuse.Picker>) -> bool needs { std.sys.Fs, std.sys.Process, MacWindow } {
+fn choose(mut s: App, mut picker: Option<transfuse.Picker>) -> bool needs { transfuse.Keys, std.sys.Fs, std.sys.Process, MacWindow } {
     let asked = s.choosing
     s.choosing = .None
     if s.picking {
@@ -1956,7 +1956,7 @@ fn choose(mut s: App, mut picker: Option<transfuse.Picker>) -> bool needs { std.
 }
 
 /// Uses the path from the file dialog.
-priv fn App.chose(mut s: App, path: str) needs { std.sys.Fs } {
+priv fn App.chose(mut s: App, path: str) needs { transfuse.Keys, std.sys.Fs } {
     if s.wants == .Some(.Import) { s.import_file(path) } else if s.wants is .Some(.Reply(n)) { s.save_reply(n, path) } else if s.wants == .Some(.Backup) { s.save_backup(path) } else if s.wants == .Some(.Share) { s.save_share(path) } else if s.wants == .Some(.Restore) { s.look_back(path) } else if s.wants == .Some(.Folder) { s.move_to(transfuse.folder_picked(path)) } else { s.picked(path) }
 }
 

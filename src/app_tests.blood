@@ -98,7 +98,7 @@ test "cancelling takes back a request that wasn't sent yet" {
 }
 
 test "an import saves everything, keeps what is open and reports" {
-    provide { std.sys.MemFs } {
+    provide { transfuse.Keys, std.sys.MemFs } {
         transfuse.save("/box", "m", transfuse.Request { url: "m.test" })?
         std.sys.Fs.write("/shop.json", std.bytes.of_str(r#"{"item": [{"name": "a", "request": "a.test"}, {"name": "M", "request": "{{x}}"}]}"#))?
         let s = App.start("/box")
@@ -357,7 +357,7 @@ test "a value from one reply goes into the next request" {
 }
 
 test "a backup is saved, and restored after a question" {
-    provide { std.sys.MemFs } {
+    provide { transfuse.Keys, std.sys.MemFs } {
         let s = App.start("/box")
         tell(mut s, .Url("a.test"))
         tell(mut s, .Name("One"))

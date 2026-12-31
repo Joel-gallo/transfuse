@@ -24,6 +24,7 @@ Transfuse 0.19.0 adds more settings and gRPC in `transfuse run`, and fixes text 
 
 ### Changed
 
+- On a Mac, the system unpacks zip files when you import a Postman backup or restore one of your own. The app no longer carries its own code for that, which makes it 33 KB smaller.
 - Settings that are on or off have a switch, and "Look for updates" is now called "Look for updates automatically". Before, a button said "Turn off" or "Turn on".
 - Settings is in six groups: Look, Text, Shortcuts, Requests, Network and App. Before, it was one long list.
 - Share opens as a pop-up too, like Settings.
