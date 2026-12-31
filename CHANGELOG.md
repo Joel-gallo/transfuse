@@ -6,6 +6,7 @@ Transfuse 0.19.0 adds more settings and gRPC in `transfuse run`, and fixes text 
 
 ### Added
 
+- Updating from the app on Windows. If you used the installer, click Update to install a new version. The app downloads it from GitHub, checks it, closes, and opens again. Before, the button only opened the download page.
 - A setting of its own for anonymous usage statistics. With it off, the daily look for updates only asks for the newest version, and says nothing about your app. Before, the two could only be turned off together.
 - A search in Settings. Type a word such as `proxy` or `dark` to find a setting. Before, you had to scroll through all of them.
 - The empty list has a Change link for the folder that keeps your requests. Before, that was only in Settings.
