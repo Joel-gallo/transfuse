@@ -104,6 +104,8 @@ priv fn walk(at: std.json.Value, around: Around, known: Map<str, str>, mut out: 
             if has_script(item) { note(mut out, path, "scripts were left out") }
             let made = request_of(r, path, around.auth, Map.new<str, str>(), mut out)
             made.example = reply_in(item)
+            // What src/share.blood adds for this app.
+            for line in words_of(member(item, "transfuse")) { if is_ours(line) { made.headers.push(if made.headers.is_empty() { line.clone() } else { "\n$line" }) } }
             keep(mut out, made, path, known)
         }
     }

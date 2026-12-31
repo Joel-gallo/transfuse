@@ -28,10 +28,16 @@ pub enum Want {
     Backup, Restore
     /// Another folder for the requests.
     Folder
+    /// Where to save a file for someone else.
+    Share
 }
 
 /// A backup that was picked, until the user says yes or no.
 priv struct Back { list: Vec<transfuse.Kept>, requests: u64, changed: u64 }
+
+/// The page that asks what goes into a file for someone else, or with `offer`, what to take from such a file.
+/// `name` is the request, or nothing for the whole folder. `with` has the boxes that are ticked.
+pub struct Sharing { dir: str = "", name: str = "", with: Vec<bool>, found: Vec<u64>, notes: Vec<str> = [], said: str = "", offer: Option<transfuse.Offer> = .None }
 
 pub enum Msg {
     Start
@@ -66,6 +72,14 @@ pub enum Msg {
     Flip { live: bool, i: u64 }
     PickFile(Want)
     CopyCurl
+    /// Asks what to share of a folder, or of the open request, or closes that page.
+    ShareFolder(str)
+    ShareOpen
+    CloseShare
+    /// Ticks one of the `EXTRAS`, or takes the tick away.
+    Tick(u64)
+    /// Adds what is ticked of an imported file.
+    TakeOffer
     /// Shows what a run of a folder would send, and then starts it.
     Run(str)
     StartRun
@@ -365,6 +379,7 @@ pub struct App {
     catching: Option<u64> = .None
     refused: str = ""
     back: Option<Back> = .None
+    sharing: Option<Sharing> = .None
     /// How the last backup went.
     backed: str = ""
     /// How the window is divided, and whether the mouse is on one of its lines or moves one.
@@ -778,7 +793,7 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
     let catching = s.catching
     if !(msg is .Autosave || msg is .Near(_)) { s.catching = .None; s.refused = "" }
     // These show something where the settings are.
-    if msg is .New || msg is .NewIn(_) || msg is .Open(_) || msg is .Again(_) || msg is .Send || msg is .Run(_) || msg is .Import { s.settings = false }
+    if msg is .New || msg is .NewIn(_) || msg is .Open(_) || msg is .Again(_) || msg is .Send || msg is .Run(_) || msg is .Import { s.settings = false; s.sharing = .None }
     match move msg {
         .Start => cmds.focus(url_id())
         .Updates(on) => {
@@ -791,7 +806,7 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
         }
         .GetNew => s.get_new = true
         .CheckNow => s.check = .Asking
-        .Settings => { s.settings = !s.settings; s.backed = ""; s.back = .None; s.resetting = false; s.place_trouble = ""; s.typed_colour = .None }
+        .Settings => { s.sharing = .None; s.settings = !s.settings; s.backed = ""; s.back = .None; s.resetting = false; s.place_trouble = ""; s.typed_colour = .None }
         .Theme(i) => {
             s.theme = transfuse.theme_at(i)
             if !transfuse.keep_theme(s.folder, s.theme) { s.trouble = "Could not save to ${s.folder}" }
@@ -1073,6 +1088,11 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
         }
         .CloseRun => { s.stop(); s.run = Run {} }
         .DropData => { s.run = s.run.again(); s.run.rows = []; s.run.file = "" }
+        .ShareFolder(dir) => { if s.store() { s.share_page(dir, "") } }
+        .ShareOpen => if s.store() && s.open is .Some(i) { let name = s.saved[i].name.clone(); s.share_page(transfuse.split_name(name).0, name) }
+        .CloseShare => s.sharing = .None
+        .Tick(i) => if s.sharing is .Some(x) { let x = x.clone(); x.with[i] = !x.with[i]; x.said = ""; s.sharing = .Some(x) }
+        .TakeOffer => s.take_offer()
         .CopyCurl => {
             let full = s.filled(s.name, s.request()).0
             // A token that has run out still shows what the command looks like.
@@ -1653,6 +1673,47 @@ pub fn App.save_reply(mut s: App, n: u64, path: str) needs { std.sys.Fs } {
     s.trouble = if done is .None { "Could not save the reply there" } else { "" }
 }
 
+priv fn App.share_page(mut s: App, dir: str, name: str) needs { std.sys.Fs } {
+    let x = Sharing { dir: dir.clone(), name: name.clone(), with: transfuse.no_ticks(), found: [] }
+    let got = s.shared(x)
+    x.found = got.found.clone()
+    x.notes = got.notes.clone()
+    s.sharing = .Some(x)
+}
+
+/// The file with what is ticked.
+priv fn App.shared(s: App, x: Sharing) -> transfuse.Shared needs { std.sys.Fs } {
+    let list: Vec<transfuse.Saved> = []
+    for item in s.saved { if if x.name.is_empty() { item.name.starts_with("${x.dir}/") } else { item.name == x.name } { list.push(item.clone()) } }
+    transfuse.share(s.folder, s.env, x.dir, x.title(), list, x.with)
+}
+
+/// The name of the folder or the request.
+fn Sharing.title(x: Sharing) -> str { transfuse.split_name(if x.name.is_empty() { x.dir } else { x.name }).1 }
+
+pub fn App.save_share(mut s: App, path: str) needs { std.sys.Fs } {
+    let .Some(x) = s.sharing else { return }
+    let x = x.clone()
+    let got = s.shared(x)
+    // Only this user can read it, because it can have secrets.
+    x.said = if transfuse.keep_private(path, got.text) { "Saved to $path" } else { "Could not save the file there." }
+    x.notes = got.notes.clone()
+    s.sharing = .Some(x)
+}
+
+/// Adds the private things that the user chose from an imported file.
+priv fn App.take_offer(mut s: App) needs { std.sys.Fs } {
+    let .Some(x) = std.mem.replace(mut s.sharing, .None) else { return }
+    let .Some(o) = x.offer else { return }
+    let notes = transfuse.accept(s.folder, s.env, o, x.with, s.saved)
+    s.cookies = transfuse.cookies_in(s.folder)
+    s.proxy = transfuse.proxy_in(s.folder)
+    s.certs = transfuse.certs_in(s.folder)
+    s.past = transfuse.past_in(s.folder) ?? []
+    if notes.is_empty() { return }
+    s.reply = transfuse.Code.of("${s.reply.text}\nNot everything was added:\n- ${std.text.join(notes, "\n- ")}\n", "", false)
+}
+
 /// Imports what Postman or Bruno saved, or an OpenAPI file.
 pub fn App.import_file(mut s: App, path: str) needs { std.sys.Fs } {
     let bytes: Option<Vec<u8>> = try std.sys.Fs.read(path)
@@ -1669,7 +1730,10 @@ pub fn App.import_file(mut s: App, path: str) needs { std.sys.Fs } {
     if transfuse.read_openapi(text ?? "") is .Some(d) {
         s.take(transfuse.import_openapi(d, taken), taken.len())
     } else if transfuse.read_backup(bytes ?? []) is .Some(b) {
-        s.take(transfuse.import_backup(b, taken), taken.len())
+        let got = transfuse.import_backup(b, taken)
+        let dir = if got.roots.len() > taken.len() { got.roots[taken.len()].clone() } else { "" }
+        s.take(got, taken.len())
+        if transfuse.offer_in(b, dir) is .Some(o) { s.sharing = .Some(Sharing { dir, with: transfuse.no_ticks(), found: o.found.clone(), offer: .Some(o) }) }
     } else if transfuse.read_bruno(path, text ?? "") is .Some(b) {
         s.take(transfuse.import_bruno(b, taken), taken.len())
     } else {
@@ -1752,6 +1816,7 @@ fn choose(mut s: App, mut picker: Option<transfuse.Picker>) -> bool needs { std.
         .Backup => ("Save a backup", transfuse.backup_name("Transfuse backup", s.now))
         .Reply(_) => ("Save the reply", transfuse.reply_name(sent, transfuse.Reply { head: s.reply_head.text.clone() }.header("content-type")))
         .Import => ("Import a collection or an OpenAPI file", "")
+        .Share => ("Save the file to share", "${if s.sharing is .Some(x) { x.title() } else { "Requests" }}.postman_collection.json")
         _ => ("Choose a file", "")
     }
     if transfuse.MAC {
@@ -1774,7 +1839,7 @@ fn choose(mut s: App, mut picker: Option<transfuse.Picker>) -> bool needs { std.
 
 /// Uses the path from the file dialog.
 priv fn App.chose(mut s: App, path: str) needs { std.sys.Fs } {
-    if s.wants == .Some(.Import) { s.import_file(path) } else if s.wants is .Some(.Reply(n)) { s.save_reply(n, path) } else if s.wants == .Some(.Backup) { s.save_backup(path) } else if s.wants == .Some(.Restore) { s.look_back(path) } else if s.wants == .Some(.Folder) { s.move_to(transfuse.folder_picked(path)) } else { s.picked(path) }
+    if s.wants == .Some(.Import) { s.import_file(path) } else if s.wants is .Some(.Reply(n)) { s.save_reply(n, path) } else if s.wants == .Some(.Backup) { s.save_backup(path) } else if s.wants == .Some(.Share) { s.save_share(path) } else if s.wants == .Some(.Restore) { s.look_back(path) } else if s.wants == .Some(.Folder) { s.move_to(transfuse.folder_picked(path)) } else { s.picked(path) }
 }
 
 /// Gets the next request of a run ready to go. One that can't be sent only counts as failed.

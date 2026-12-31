@@ -334,7 +334,7 @@ fn hide_address(url: str) -> str {
     let out = url[0..start].clone()
     let at: u64 = 0
     while (try host.find_from("@", at)) is .Ok(i) { at = i + 1 }
-    if at > 0 { out.push("$HIDDEN@") }
+    if at > 0 { out.push("${veil(host[0..at - 1])}@") }
     out.push(host[at..host.len()])
     out.push(url[start + host.len()..std.num.max(query, start + host.len())])
     if query >= url.len() { return out }
@@ -343,7 +343,7 @@ fn hide_address(url: str) -> str {
         out.push(if first { "?" } else { "&" })
         first = false
         let eq = part.find("=") ?? part.len()
-        out.push(if eq < part.len() && is_secret(part[0..eq]) { "${part[0..eq]}=$HIDDEN" } else { part.clone() })
+        out.push(if eq < part.len() && is_secret(part[0..eq]) { "${part[0..eq]}=${veil(part[eq + 1..part.len()])}" } else { part.clone() })
     }
     out
 }

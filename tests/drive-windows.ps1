@@ -188,7 +188,7 @@ Click 178 106; Shot run-ask; Click 972 232; Start-Sleep 1   # A mock server with
 if (!"$(curl.exe -s -m 5 localhost:4010/teapot)".Contains('"mock": true')) { Shot mock; Fail 'answering as a mock server' }
 Start-Sleep -Milliseconds 500; Shot mock; Click 975 232; Start-Sleep 1
 if (curl.exe -s -m 5 localhost:4010/teapot) { Fail 'stopping the mock server' }
-Click 916 159   # Runs the Shop folder
+Click 856 159   # Runs the Shop folder
 Sent 'GET /teapot", "POST /users", "GET /users'
 Shot run
 Click 800 268; Click 600 66; Keys '{ENTER}'; Start-Sleep -Milliseconds 500
@@ -199,6 +199,13 @@ if (!(Get-Content -Raw "$box\Ward\Ping.http").Contains('GET {{host}}/ping') -or 
 Click 100 222; Click 600 66; Keys '{ENTER}'; Sent 'GET /ping'   # Ping, in the Ward folder
 Shot bruno-sent
 if (!(Expect '/ping' 'Bearer abc')) { Fail 'filling in the environment' }
+Click 749 26; Start-Sleep -Milliseconds 400; Shot share; Click 330 178; Click 330 240; Shot share-ticked   # Shares it, with its token and one thing more
+Click 956 55; Pick "$HOME\ping.json" share
+if (!(WaitFor { (Test-Path "$HOME\ping.json") -and (Get-Content -Raw "$HOME\ping.json").Contains('"abc"') })) { Fail 'saving a file to share' }
+Front; Click 190 28; Pick "$HOME\ping.json" shared
+if (!(WaitFor { (Test-Path "$box\Ping\variables.env") -and (Get-Content -Raw "$box\Ping\variables.env").Contains('token=abc') })) { Fail 'importing a shared file' }
+Start-Sleep -Milliseconds 500; Click 330 130; Shot shared-ticked; Click 966 55
+if (!(WaitFor { (Get-Content -Raw "$box\.history").Contains('Ping/Ping') })) { Fail 'adding the history from a shared file' }
 Click 930 26; Shot envs; Click 930 121   # The Prod environment
 if (!(WaitFor { (Get-Content "$box\.environment") -eq 'Prod' })) { Fail 'switching the environment' }
 Click 486 116; Shot variables

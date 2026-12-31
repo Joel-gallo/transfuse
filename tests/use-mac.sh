@@ -27,7 +27,7 @@ click 1124 66
 wait .4
 mark $home/sent
 click 178 134
-click 1094 159
+click 1034 159
 wait .5
 mark $home/run
 click 79 56

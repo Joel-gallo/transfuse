@@ -1,0 +1,422 @@
+/// One request or a folder as a file for someone else. It is a Postman collection, so other apps can read it too.
+/// Secrets only go along if the user ticks a box for them. What Postman has no place for is under `transfuse`.
+namespace transfuse
+
+/// What can go along, in the order of the boxes: what it is, and what to know about it.
+pub const EXTRAS: [(str, str); 7] = [
+    ("Passwords and tokens in requests", "Typed into sign-ins, headers, addresses and bodies.")
+    ("Secret variables", "Values with a name such as token or api_key.")
+    ("Saved sign-ins", "OAuth 2.0 tokens of these requests.")
+    ("Cookies", "Only for the addresses in these requests.")
+    ("History", "What was sent from these requests before.")
+    ("Proxy", "Its address and password.")
+    ("Certificates", "Only for these addresses, with their keys and passphrases.")
+]
+priv const SCHEMA: str = "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+/// Where the last five of them are under `transfuse`. Each is a list.
+priv const KEYS: [str; 5] = ["tokens", "cookies", "history", "proxy", "certificates"]
+/// Certificates that came in such a file.
+priv const GIVEN: str = ".certs"
+
+/// `found` counts what there is for each box, also for the ones that are off.
+pub struct Shared { text: str, found: Vec<u64>, notes: Vec<str> }
+
+/// The file for `list`, whose names start with the folder `dir`.
+pub fn share(folder: str, env: str, dir: str, name: str, list: Vec<Saved>, with: Vec<bool>) -> Shared needs { std.sys.Fs } {
+    let found: Vec<u64> = [0, 0, 0, 0, 0, 0, 0]
+    let notes: Vec<str> = []
+    let items: Vec<(str, str)> = []
+    let vars: Vec<Pair> = []
+    let hosts: Vec<str> = []
+    let names: Vec<str> = []
+    let tokens: Vec<str> = []
+    for s in list {
+        let own = own_name(dir, s.name)
+        if is_socket(s.request.url) || is_rpc(s.request.url) { notes.push("$own stays out. Only HTTP requests can be shared."); continue }
+        names.push(s.name.clone())
+        let (bare, n) = bare(s.request)
+        found[0] += n
+        let r = if with[0] { s.request.clone() } else { bare }
+        items.push((own.clone(), item_text(split_name(own).1, r)))
+        let known = values_for(folder, s.name, env)
+        values_of("${r.url}\n${r.headers}\n${r.body}", known, mut vars, mut notes)
+        let full = filled(folder, s.name, env, s.request).0
+        add_host(mut hosts, full)
+        let (kind, pairs) = sign_in_of(full.headers)
+        if kind != .OAuth { continue }
+        let key = token_key(pairs)
+        for t in tokens_in(folder) { if t.key == key { tokens.push(list_text([own.clone(), "${t.until}", t.access.clone(), t.refresh.clone()])) } }
+    }
+    let values: Vec<str> = []
+    for v in vars {
+        let value = v.value.clone()
+        let secret = is_secret(v.name) && !only_names(value)
+        if !secret { let n: u64 = 0; let hidden = without(hide_address(value), mut n); secret = value.contains("://") && n > 0; if secret && !with[1] { value = hidden } }
+        else if !with[1] { value = "" }
+        if secret { found[1] += 1 }
+        values.push("{\"key\": ${json_text(v.name)}, \"value\": ${json_text(value)}}")
+    }
+    let jar = texts(jar_for(read_text(std.path.join(folder, COOKIES)) ?? "", hosts))
+    let past: Vec<str> = []
+    for p in past_in(folder) ?? [] {
+        if !names.contains(p.name) { continue }
+        let r = if with[0] { p.request() } else { bare(p.request()).0 }
+        past.push(std.json.encode(Sent { name: own_name(dir, p.name), url: r.url.clone(), headers: r.headers.clone(), body: r.body.clone(), ..p.clone() }))
+    }
+    let way: Vec<str> = []
+    if !proxy_in(folder).is_empty() { way.push(json_text(proxy_in(folder))) }
+    let certs: Vec<str> = []
+    for c in certs_in(folder) {
+        let ours = false
+        for h in hosts { if is_for(c.host, "https://$h") || is_for(c.host.split(":")[0], "https://$h") { ours = true } }
+        if !ours || c.file.is_empty() { continue }
+        found[6] += 1
+        if !with[6] { continue }
+        let data = file_text(c.file)
+        let key: Option<str> = if is_p12(c.file) || c.key.is_empty() { .Some("") } else { file_text(c.key) }
+        if data is .Some(data) && key is .Some(key) { certs.push(list_text([c.host.clone(), if is_p12(c.file) { "p12" } else { "pem" }, data, key, c.pass.clone()])) }
+        else { notes.push("The certificate for ${c.host} can't be read, so it stays out.") }
+    }
+    let extra: Vec<str> = []
+    let i: u64 = 2
+    for list in [tokens, jar, past, way, certs] {
+        if i < 6 { found[i] = list.len() }
+        if with[i] && !list.is_empty() { extra.push("\"${KEYS[i - 2]}\": ${array(list)}") }
+        i += 1
+    }
+    let text = "{\n\"info\": {\"name\": ${json_text(name)}, \"schema\": ${json_text(SCHEMA)}},\n\"item\": ${items_text(items, "")}"
+    if !values.is_empty() { text.push(",\n\"variable\": ${array(values)}") }
+    if !extra.is_empty() { text.push(",\n\"transfuse\": {${std.text.join(extra, ",\n")}}") }
+    text.push("\n}\n")
+    Shared { text, found, notes }
+}
+
+/// Nothing is ticked at first.
+pub fn no_ticks() -> Vec<bool> { [false, false, false, false, false, false, false] }
+
+priv fn add_host(mut hosts: Vec<str>, r: Request) {
+    if place_of(r.address()) is .Some((host, _)) && !hosts.contains(host) { hosts.push(host) }
+}
+
+/// The name of a request inside the folder that is shared.
+priv fn own_name(dir: str, name: str) -> str { if dir.is_empty() { name.clone() } else { name[dir.len() + 1..name.len()].clone() } }
+
+priv fn array(list: Vec<str>) -> str { "[${std.text.join(list, ",\n")}]" }
+
+priv fn texts(list: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for one in list { out.push(json_text(one)) }
+    out
+}
+
+priv fn list_text(list: Vec<str>) -> str { array(texts(list)) }
+
+priv fn file_text(path: str) -> Option<str> needs { std.sys.Fs } {
+    let read: Option<Vec<u8>> = try std.sys.Fs.read(path)
+    .Some(std.enc.base64_str(read?, .Standard))
+}
+
+/// Adds the values that a text needs, and the ones that those need.
+priv fn values_of(text: str, known: Map<str, str>, mut vars: Vec<Pair>, mut notes: Vec<str>) {
+    for name in left_in(text) {
+        let .Some(value) = known.lookup(name) else { continue }
+        let had = false
+        for v in vars {
+            if v.name != name { continue }
+            had = true
+            let note = "{{$name}} has different values in these folders. Only the first one goes along."
+            if v.value != value && !notes.contains(note) { notes.push(note) }
+        }
+        if had { continue }
+        vars.push(Pair { name: name.clone(), value: value.clone() })
+        values_of(value, known, mut vars, mut notes)
+    }
+}
+
+/// Whether a text has nothing but `{{names}}` in it.
+priv fn only_names(text: str) -> bool {
+    let rest = text.clone()
+    for name in left_in(text) { rest = rest.replace("{{$name}}", "") }
+    rest.trim().is_empty()
+}
+
+/// A text without what was hidden in it.
+priv fn without(hidden: str, mut n: u64) -> str {
+    n += hidden.split(HIDDEN).len() - 1
+    hidden.replace("$HIDDEN@", "").replace(HIDDEN, "")
+}
+
+/// The request without what looks like a password or a token, and how many of those there were. `{{names}}` stay.
+fn bare(r: Request) -> (Request, u64) {
+    let n: u64 = 0
+    let out = r.clone()
+    out.url = without(hide_address(r.url), mut n)
+    let lines: Vec<str> = []
+    for line in r.headers.lines() {
+        if line.starts_with(OFF_QUERY) || line.starts_with(OFF_FORM) {
+            let at = if line.starts_with(OFF_QUERY) { OFF_QUERY.len() } else { OFF_FORM.len() }
+            lines.push("${line[0..at]}${without(hide_address("?${line[at..line.len()]}"), mut n)[1..]}")
+            continue
+        }
+        if sign_line(line) is .Some((kind, pairs)) && kind != .Other {
+            for i in 0..pairs.len() {
+                let p = pairs[i]
+                if (is_password(p.name) || p.name == "key") && !only_names(p.value) { pairs[i].value = ""; n += 1 }
+            }
+            lines.push("Authorization: ${sign_text(kind, pairs)}")
+            continue
+        }
+        let colon = line.find(":") ?? 0
+        if colon == 0 || line.starts_with("# @") { lines.push(line.clone()); continue }
+        lines.push("${line[0..colon]}: ${without(hide_value(line[0..colon].clone().replace("#", "").trim(), line[colon + 1..line.len()].trim()), mut n)}")
+    }
+    out.headers = std.text.join(lines, "\n")
+    let shape = r.shape()
+    if shape is .Parts {
+        let (on, off) = r.rows(.Parts)
+        for (rows, live) in [(on, true), (off, false)] {
+            for i in 0..rows.len() {
+                if !is_password(rows[i].name) || rows[i].file || only_names(rows[i].value) { continue }
+                n += 1
+                out = out.with_row(.Parts, live, i, .Some(Row { name: rows[i].name.clone() }))
+            }
+        }
+    } else if shape is .Form { out.body = without(hide_form(r.body), mut n) } else { out.body = bare_json(r.body, mut n) }
+    if r.example is .Some(e) { out.example = .Some(Example { body: bare_json(e.body, mut n), ..e.clone() }) }
+    (out, n)
+}
+
+/// A number becomes `null`, so that it stays JSON.
+priv fn bare_json(body: str, mut n: u64) -> str {
+    let start = body.trim()
+    if !start.starts_with("{") && !start.starts_with("[") { return body.clone() }
+    without(hide_json(body).replace(": $HIDDEN", ": ${HIDDEN}null").replace(":$HIDDEN", ":${HIDDEN}null"), mut n)
+}
+
+/// The requests in `dir` and the folders in it, as Postman nests them. The list is sorted by name.
+priv fn items_text(items: Vec<(str, str)>, dir: str) -> str {
+    let out: Vec<str> = []
+    let last = ""
+    for (name, text) in items {
+        if !dir.is_empty() && !name.starts_with("$dir/") { continue }
+        let rest = own_name(dir, name)
+        let slash: Option<u64> = try rest.find("/")
+        let .Some(cut) = slash else { out.push(text.clone()); continue }
+        let sub = rest[0..cut].clone()
+        if sub == last { continue }
+        out.push("{\"name\": ${json_text(sub)}, \"item\": ${items_text(items, join_name(dir, sub))}}")
+        last = sub
+    }
+    array(out)
+}
+
+priv fn entry(name: str, value: str, off: bool) -> str { "{\"key\": ${json_text(name)}, \"value\": ${json_text(value)}${if off { ", \"disabled\": true" } else { "" }}}" }
+
+/// One request as Postman writes it.
+priv fn item_text(name: str, r: Request) -> str {
+    let shape = r.shape()
+    let heads: Vec<str> = []
+    let ours: Vec<str> = []
+    let auth = ""
+    for raw in r.headers.lines() {
+        let off = raw.starts_with("#")
+        if is_ours(raw) { ours.push(raw.clone()); continue }
+        if raw.starts_with("# @") || raw.starts_with(OFF_FORM) { continue }
+        let line = if off { raw[1..raw.len()].trim().clone() } else { raw.clone() }
+        let colon = line.find(":") ?? 0
+        if colon == 0 { continue }
+        // The other app sets these by itself.
+        if !off && is_type_line(line) && (shape is .Form || shape is .Parts) { continue }
+        if !off && auth.is_empty() && sign_line(line) is .Some((kind, pairs)) && kind != .Other { auth = auth_text(kind, pairs); continue }
+        heads.push(entry(line[0..colon].trim(), line[colon + 1..line.len()].trim(), off))
+    }
+    let out = "{\"name\": ${json_text(name)}, \"request\": {\"method\": ${json_text(r.method)}, \"header\": ${array(heads)}, \"url\": ${json_text(r.url)}"
+    if !auth.is_empty() { out.push(", \"auth\": $auth") }
+    if !r.body.is_empty() { out.push(", \"body\": ${body_text(r, shape)}") }
+    out.push("}")
+    if r.example is .Some(e) { out.push(", \"response\": [{\"name\": \"Example\", \"code\": ${e.status}, \"header\": [${if e.kind.is_empty() { "" } else { entry("Content-Type", e.kind, false) }}], \"body\": ${json_text(e.body)}}]") }
+    if !ours.is_empty() { out.push(", \"transfuse\": ${list_text(ours)}") }
+    out.push("}")
+    out
+}
+
+/// Whether a line among the headers is only for this app, and does no harm in a file from someone else.
+fn is_ours(line: str) -> bool { !line.contains("\n") && !line.contains("\r") && (line.starts_with("$CHECK ") || line.starts_with(OFF_QUERY) || line.starts_with(QUERY_ORDER)) }
+
+priv fn body_text(r: Request, shape: Shape) -> str {
+    match shape {
+        .Form | .Parts => {
+            let rows: Vec<str> = []
+            let (on, off) = r.rows(if shape is .Form { .Form } else { .Parts })
+            for (list, no) in [(on, false), (off, true)] {
+                for one in list { rows.push(if one.file { "{\"key\": ${json_text(one.name)}, \"type\": \"file\", \"src\": []${if no { ", \"disabled\": true" } else { "" }}}" } else { entry(one.name, one.value, no) }) }
+            }
+            let mode = if shape is .Form { "urlencoded" } else { "formdata" }
+            "{\"mode\": \"$mode\", \"$mode\": ${array(rows)}}"
+        }
+        .File => "{\"mode\": \"file\", \"file\": {}}"
+        .Graph => {
+            let g = graph_in(r.body) ?? Graph {}
+            "{\"mode\": \"graphql\", \"graphql\": {\"query\": ${json_text(g.query)}, \"operationName\": ${json_text(g.op)}, \"variables\": ${json_text(g.vars)}}}"
+        }
+        .Text => {
+            let kind = low(type_in(r.headers))
+            let start = r.body.trim()
+            let lang = if kind.contains("json") || (kind.is_empty() && (start.starts_with("{") || start.starts_with("["))) { "json" } else if kind.contains("xml") { "xml" } else if kind.contains("html") { "html" } else { "text" }
+            "{\"mode\": \"raw\", \"raw\": ${json_text(r.body)}, \"options\": {\"raw\": {\"language\": \"$lang\"}}}"
+        }
+    }
+}
+
+/// The names that Postman has for the settings of a sign-in. src/import.blood reads them.
+priv const OAUTH_NAMES: [(str, str); 9] = [("token_url", "accessTokenUrl"), ("auth_url", "authUrl"), ("client_id", "clientId"), ("client_secret", "clientSecret"), ("scope", "scope"), ("username", "username"), ("password", "password"), ("callback", "redirect_uri"), ("prefix", "headerPrefix")]
+priv const AWS_NAMES: [(str, str); 5] = [("key", "accessKey"), ("secret", "secretKey"), ("region", "region"), ("service", "service"), ("token", "sessionToken")]
+
+priv fn auth_text(kind: Kind, pairs: Vec<Pair>) -> str {
+    let out: Vec<str> = []
+    let more: Vec<str> = []
+    let name = match kind { .Bearer => "bearer", .Basic => "basic", .Digest => "digest", .Ntlm => "ntlm", .Aws => "awsv4", _ => "oauth2" }
+    for p in pairs {
+        let (key, value) = (p.name.clone(), p.value.clone())
+        if kind is .Aws { for (ours, theirs) in AWS_NAMES { if key == ours { key = theirs.clone(); break } } }
+        if kind is .OAuth {
+            let known = false
+            for (ours, theirs) in OAUTH_NAMES { if key == ours { key = theirs.clone(); known = true; break } }
+            match key {
+                "grant" => { key = "grant_type"; if value == "password" { value = "password_credentials" } }
+                "client_auth" => key = "client_authentication"
+                "add_to" => { key = "addTokenTo"; value = "queryParams" }
+                _ => if !known { more.push("{\"key\": ${json_text(key)}, \"value\": ${json_text(value)}, \"enabled\": true, \"send_as\": \"request_body\"}"); continue }
+            }
+        }
+        out.push(entry(key, value, false))
+    }
+    if !more.is_empty() { out.push("{\"key\": \"tokenRequestParams\", \"value\": ${array(more)}}") }
+    "{\"type\": \"$name\", \"$name\": ${array(out)}}"
+}
+
+/// The lines of curl's cookie file that are for one of these hosts.
+fn jar_for(jar: str, hosts: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for line in jar.lines() {
+        let parts = line.split("\t")
+        if parts.len() != 7 { continue }
+        let domain = low(parts[0].replace("#HttpOnly_", ""))
+        if domain.starts_with("#") { continue }
+        if domain.starts_with(".") { domain = domain[1..domain.len()].clone() }
+        for h in hosts { if !domain.is_empty() && (h == domain || h.ends_with(".$domain")) { out.push(line.clone()); break } }
+    }
+    out
+}
+
+/// What came with a file from someone else, until the user says what to take. The requests are in `dir` by then.
+pub struct Offer { dir: str, root: std.json.Value, found: Vec<u64> }
+
+pub fn offer_in(b: Backup, dir: str) -> Option<Offer> {
+    if b.collections.len() != 1 { return .None }
+    let root = member(b.collections[0], "transfuse")
+    let found: Vec<u64> = [0, 0]
+    for key in KEYS { found.push(list_of(root, key).len()) }
+    for n in found { if n > 0 { return .Some(Offer { dir: dir.clone(), root, found }) } }
+    .None
+}
+
+/// Adds what the user ticked. Only what is for the addresses of the new requests counts. Says what didn't work.
+pub fn accept(folder: str, env: str, o: Offer, with: Vec<bool>, saved: Vec<Saved>) -> Vec<str> needs { std.sys.Fs } {
+    let notes: Vec<str> = []
+    let hosts: Vec<str> = []
+    for s in saved {
+        if !s.name.starts_with("${o.dir}/") { continue }
+        let full = filled(folder, s.name, env, s.request).0
+        add_host(mut hosts, full)
+        if !with[2] { continue }
+        let (kind, pairs) = sign_in_of(full.headers)
+        for t in list_of(o.root, "tokens") {
+            let w = words_of(t)
+            if kind != .OAuth || w.len() != 4 || join_name(o.dir, w[0]) != s.name || w[2].is_empty() || has_space(w[2]) || has_space(w[3]) { continue }
+            let until: Option<i64> = try std.num.parse_i64(w[1])
+            let key = token_key(pairs)
+            keep_token(folder, key, .Some(Token { key: key.clone(), until: until ?? 0, access: w[2].clone(), refresh: w[3].clone() }))
+        }
+    }
+    if with[3] {
+        let path = std.path.join(folder, COOKIES)
+        if cookies_in(folder) is .None { notes.push("Cookies are turned off in Settings, so none were added.") } else {
+            let new = jar_for(std.text.join(words_of(member(o.root, "cookies")), "\n"), hosts)
+            let ids: Vec<str> = []
+            for line in new { ids.push(cookie_id(line)) }
+            let out = ""
+            for line in (read_text(path) ?? "").lines() { if !ids.contains(cookie_id(line)) { out.push("$line\n") } }
+            for line in new { out.push("$line\n") }
+            if !keep_private(path, out) { notes.push("The cookies couldn't be saved.") }
+        }
+    }
+    if with[4] {
+        if past_in(folder) is .Some(have) {
+            let all = have.clone()
+            for v in list_of(o.root, "history") {
+                let one: Option<Sent> = try std.json.decode<Sent>(v.encode())
+                if one is .Some(p) {
+                    // Like an import, it can't name files or rules.
+                    let r = p.request()
+                    let _ = disarm(mut r)
+                    all.push(Sent { name: join_name(o.dir, p.name), url: r.url.clone(), headers: r.headers.clone(), body: r.body.clone(), ..p.clone() })
+                }
+            }
+            all.sort_by({ a, b => a.at.cmp(b.at) })
+            trim_past(mut all)
+            write_past(folder, all)
+        } else { notes.push("The history is turned off in Settings, so nothing was added.") }
+    }
+    if with[5] {
+        let way = std.text.join(words_of(member(o.root, "proxy")), "")
+        if proxy_trouble(way) is .Some(why) { notes.push("The proxy can't be used. $why") } else if !keep_proxy(folder, way) { notes.push("The proxy couldn't be saved.") }
+    }
+    if with[6] {
+        let all = certs_in(folder)
+        for v in list_of(o.root, "certificates") {
+            let w = words_of(v)
+            if w.len() != 5 { continue }
+            let ours = false
+            for h in hosts { if !w[0].contains("/") && is_for(w[0].split(":")[0], "https://$h") { ours = true } }
+            if !ours { notes.push("The certificate for ${w[0]} isn't for one of these requests, so it wasn't added."); continue }
+            let made = Cert { host: w[0].clone(), pass: w[4].clone() }
+            let well = true
+            // The names are made here, so the file can't choose where they go.
+            for (i, end) in [(2u64, if w[1] == "p12" { "p12" } else { "pem" }), (3, "key")] {
+                if w[i].is_empty() { continue }
+                let data: Option<Vec<u8>> = try std.enc.base64_decode_vec(std.bytes.of_str(w[i]), .Standard)
+                let n: u64 = 1
+                let path = ""
+                while true {
+                    path = std.path.join(folder, "$GIVEN/${file_name(w[0])} $n.$end")
+                    if !(std.sys.Fs.exists(path) catch { _ => false }) { break }
+                    n += 1
+                }
+                if data is .Some(d) && keep_bytes(path, d) { if i == 2 { made.file = path } else { made.key = path } } else { well = false }
+            }
+            if well && !made.file.is_empty() { let _ = try all.insert(0, made) } else { notes.push("The certificate for ${w[0]} couldn't be saved.") }
+        }
+        if !keep_certs(folder, all) { notes.push("The certificates couldn't be saved.") }
+    }
+    notes
+}
+
+/// The texts in a list.
+priv fn words_of(v: std.json.Value) -> Vec<str> {
+    let out: Vec<str> = []
+    let i: u64 = 0
+    while v.at_view(i) is .Some(x) { out.push(x.as_str() ?? ""); i += 1 }
+    out
+}
+
+priv fn has_space(text: str) -> bool {
+    for i in 0..text.len() { if text.byte(i) <= 32 { return true } }
+    false
+}
+
+/// What makes two lines the same cookie: the domain, the path and the name.
+priv fn cookie_id(line: str) -> str {
+    let w = line.replace("#HttpOnly_", "").split("\t")
+    if w.len() == 7 { "${w[0]}\t${w[2]}\t${w[5]}" } else { line.clone() }
+}

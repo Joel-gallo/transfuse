@@ -50,6 +50,7 @@ Transfuse is free and open source, for personal and commercial use.
 19. Shows a [client certificate](#client-certificates) to servers that ask for one.
 20. Is [light or dark](#light-and-dark), or follows your system, with a [colour and a font](#colour-and-font) of your choice.
 21. Lets AI tools send your saved requests, [through MCP](#use-it-from-ai-tools).
+22. [Shares](#share-requests) a request or a folder as one file, which Postman can open too.
 
 On Windows and Linux, press Ctrl instead of Command.
 
@@ -134,8 +135,8 @@ To make a `.p12` file from PEM files, run `openssl pkcs12 -export -in cert.pem -
 - The certificate is used only for the host you typed, also when that host gives out OAuth 2.0 tokens. Subdomains need their own.
 - Redirects from that host aren't followed, because `curl` would show the certificate to the next server too. You see the redirect as the reply.
 - WebSockets and gRPC don't use it, and Copy as curl leaves it out.
-- An AI tool uses it when it sends a saved request to that host, but not for a request that isn't saved. It can't add a certificate, and neither can an import.
-- The files stay where they are. Their paths and the passphrases are in `~/Transfuse/.certificates`, in plain text. Only your user account can read it on Mac and Linux.
+- An AI tool uses it when it sends a saved request to that host, but not for a request that isn't saved. It can't add a certificate. An import only adds one from a [shared file](#share-requests), and only if you tick it.
+- The files stay where they are. Those from a shared file are in `~/Transfuse/.certs`. Their paths and the passphrases are in `~/Transfuse/.certificates`, in plain text. Only your user account can read it on Mac and Linux.
 - On Windows, the first request puts a copy in the certificate store of your user account, under the name Transfuse, because `curl` can only use it from there. Windows protects its key. Removing the certificate in Settings removes the copy.
 
 ## Light and dark
@@ -190,12 +191,43 @@ The app shows the requests in that folder from then on. AI tools and `transfuse 
 
 - **Your requests don't move.** They stay in the old folder. To take them along, copy the files yourself.
 - **Your settings go along**, unless the folder has settings of its own.
-- **Don't share everything.** The history, cookies, tokens, proxy and certificates are in this folder too, in files that start with a dot. With git, add these lines to `.gitignore`: `/.history`, `/.cookies*`, `/.tokens`, `/.proxy`, `/.certificates`, `/.headers`.
+- **Don't share everything.** The history, cookies, tokens, proxy and certificates are in this folder too, in files that start with a dot. With git, add these lines to `.gitignore`: `/.history`, `/.cookies*`, `/.tokens`, `/.proxy`, `/.certificates`, `/.certs`, `/.headers`.
 - **Going back:** click Use ~/Transfuse.
 
 The folder has to be one for requests, so the app refuses your whole home folder.
 
 If the folder is gone when the app starts, for example because a disk isn't connected, the app says so and shows `~/Transfuse`.
+
+## Share requests
+
+1. Open a request and click Share at the top. For a whole folder, click the run button beside it and then Share, or choose Whole folder on the Share page.
+2. Tick what else goes into the file. Everything is off at first.
+3. Click Save file, and send the file to someone.
+
+They click Import and pick it. The file is a Postman collection (v2.1), so Postman and other apps that read those can import it too.
+
+The page only lists what there is to share, with how many:
+
+| | What goes along when it is ticked |
+|---|---|
+| **Passwords and tokens in requests** | The ones typed into sign-ins, headers, addresses and bodies. Without a tick, these places are empty. |
+| **Secret variables** | The values of variables with a name such as `token` or `api_key`. Without a tick, only the names go along. |
+| **Saved sign-ins** | The OAuth 2.0 tokens of these requests |
+| **Cookies** | The ones for the hosts of these requests |
+| **History** | What you sent from these requests. Without the first tick, its passwords are left out too. |
+| **Proxy** | Its address, with its name and password |
+| **Certificates** | The ones for the hosts of these requests, with their keys and passphrases |
+
+- **Look before you share.** Transfuse knows a secret by its name or place. It can't tell that a word in the middle of a body is one.
+- Anyone who has a file with ticked things can use them, for example to sign in as you.
+- Variables that the requests use always go along. `{{names}}` stay names.
+- WebSocket and gRPC requests stay out. The page names them.
+- A form goes along without its files. The other person chooses their own.
+- Postman ignores the last five. It also doesn't show query rows that are off, and checks. They come back in Transfuse.
+
+When you import a file that has any of the last five, Transfuse adds the requests first and then asks about each of the others. Only add them if you know who made the file. Cookies and certificates are only taken for the hosts of the requests in it.
+
+To work on the same requests as a team, [use a folder that you share with git](#use-another-folder).
 
 ## Back up and restore
 
@@ -383,7 +415,7 @@ FAIL  404  GET  Shop/2 List  41 ms
 - **Proxy and client certificates:** it uses the ones from Settings. They are read from the folder with the requests, so `--dir` uses that folder's.
 - **gRPC:** it makes your saved [gRPC](#grpc) calls too, and shows their gRPC status, such as `ok    0 OK  gRPC  Shop/Get`. If a call gets many messages, it stops after 30 seconds or about 100 KB, and what came by then is the reply.
 - **Cookies:** it doesn't use or keep any. If an API signs in with a cookie, run the folder in the window.
-- **In Git:** if the folder with the requests is in a repository, add `.tokens`, `.cookies`, `.proxy`, `.certificates`, `.history` and any `.env` file with secrets to `.gitignore`.
+- **In Git:** if the folder with the requests is in a repository, add `.tokens`, `.cookies`, `.proxy`, `.certificates`, `.certs`, `.history` and any `.env` file with secrets to `.gitignore`.
 - **Mock server:** `transfuse mock Shop` answers on port 4010, or on the next free one, until you press Ctrl-C. `--port 5000` chooses another. It prints a line for each request, and reads your files again when they change.
 - It never looks for updates and doesn't add to the history.
 
@@ -689,7 +721,7 @@ The code of both sides is in [src/update.blood](src/update.blood) and [updates/w
 - Copy as curl leaves out the cookies and the proxy.
 - A reply can be up to 256 MB. Text can be in UTF-8 or in the encoding that the server names, such as `windows-1256`. Replies that aren't text are only shown as [bytes](#look-at-a-reply-in-another-way). To open one in another app, click Save beside Copy and choose where to keep it. Save writes exactly what the server sent, also for JSON that the window lays out.
 - A request body that you type can be up to 9 MB. Files can be larger.
-- It has no sharing, sync or test scripts.
+- It has no sync and no test scripts. To give requests to someone else, [share them as a file](#share-requests).
 
 ## How it is made
 

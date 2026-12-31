@@ -21,8 +21,12 @@ if [ -n "$link" ]; then
   if [ "$(uname)" = Darwin ]; then
     # Leaves out a list of functions that only debuggers read, and looks for repeated code more often.
     # It also copies less code into its callers, and merges functions that differ only in a few constants.
+    # Functions also share the code that saves and restores registers at their start and end, which saves 40 KB.
+    # The last ones keep it from copying code to save a step, and let equal ends of blocks become one.
     set -- "$@" -lcompression -Wl,-no_function_starts -Wl,-mllvm,-machine-outliner-reruns=3 \
-      -Wl,-mllvm,-inline-threshold=-20 -Wl,-mllvm,-enable-global-merge-func -Wl,-mllvm,-enable-merge-functions
+      -Wl,-mllvm,-inline-threshold=-20 -Wl,-mllvm,-enable-global-merge-func -Wl,-mllvm,-enable-merge-functions \
+      -Wl,-mllvm,-homogeneous-prolog-epilog -Wl,-mllvm,-enable-pre=false -Wl,-mllvm,-enable-load-pre=false \
+      -Wl,-mllvm,-disable-licm-promotion -Wl,-mllvm,-tail-merge-threshold=1000 -Wl,-mllvm,-tail-merge-size=2
   fi
 else
   # The C code waits for the linker too, which then sees it together with the rest. On Linux, that would lose

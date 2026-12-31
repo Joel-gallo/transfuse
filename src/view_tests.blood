@@ -373,7 +373,7 @@ test "a folder is run with two clicks, and a click opens a request" {
         let r = rig()
         r.click(178.0, SIDE_TOP + 94.0)
         assert r.s.run.dir == "A" && r.s.run.steps.len() == 2 && !r.s.run.on && !r.s.sending
-        r.click(1088.0, 159.0)
+        r.click(1028.0, 159.0)
         assert r.s.run.on
         r.s.step()
         assert r.s.run.at == 1 && r.s.run.steps[0].name == "A/B/two" && r.s.run.steps[0].error == "{{x}} has no value"
@@ -639,7 +639,7 @@ test "a folder runs once for each row of a file" {
         assert r.s.run.trouble == "" && r.s.run.rows.len() == 3 && !r.s.run.on
         r.w.invalidate()
         r.frame()
-        r.click(1088.0, 159.0)
+        r.click(1028.0, 159.0)
         assert r.s.run.on
         let urls: Vec<str> = []
         for i in 0..6u64 {
@@ -665,7 +665,7 @@ test "a folder runs once for each row of a file" {
         assert r.s.carry.vals.is_empty()
         r.w.invalidate()
         r.frame()
-        r.click(1066.0, 159.0)
+        r.click(1006.0, 159.0)
         assert r.s.run.on && r.s.run.row == 0 && r.s.run.sent == 0 && r.s.run.log.text == ""
         tell(mut r.s, .Cancel)
         tell(mut r.s, .DropData)
@@ -1182,5 +1182,64 @@ test "a reply is shown laid out, as it came and as bytes" {
         // A gRPC reply is JSON that the app wrote.
         r.s.arrived(transfuse.Reply { status: 200, rpc: "0 OK", body: std.bytes.of_str("{}") })
         assert !r.s.has_looks()
+    }
+}
+
+priv fn page() -> ui.Id { ui.key("root").child("sharing") }
+priv fn box_at(i: u64) -> ui.Id { page().index(i).child("text").child("tick") }
+
+/// Draws again, and says whether something is on the page.
+priv fn Rig.has(mut r: Rig, id: ui.Id) -> bool {
+    r.w.invalidate()
+    r.frame()
+    r.w.rect_of(id) is .Some(_)
+}
+
+priv fn Rig.tick(mut r: Rig, i: u64) needs { std.sys.Fs } {
+    if r.w.rect_of(box_at(i)) is .Some(b) { r.click(b.x + 8.0, b.y + b.h / 2.0) }
+}
+
+test "the open request or its folder is shared, with what is ticked" {
+    provide { std.sys.MemFs } {
+        transfuse.save("/box", "Shop/A", transfuse.Request { url: "https://a.test/a", headers: "Authorization: Bearer s3c" })?
+        transfuse.save("/box", "Shop/B", transfuse.Request { url: "https://a.test/b" })?
+        let r = rig()
+        tell(mut r.s, .Open(0))
+        assert r.has(ui.key("root").child("main").child("top").child("title").child("share"))
+        r.does(.Activate { id: ui.key("root").child("main").child("top").child("title").child("share") })
+        assert r.has(page()) && r.has(box_at(0)) && !r.has(box_at(1)) && !r.has(box_at(3)) && !r.has(page().child("warn"))
+        r.does(.Activate { id: page().child("head").child("save") })
+        assert r.s.choosing == .Some(.Share)
+        r.s.save_share("/a.json")
+        let one = std.sys.Fs.read_text("/a.json")?
+        assert !one.contains("s3c") && !one.contains("a.test/b") && r.has(page().child("said"))
+        tell(mut r.s, .ShareFolder("Shop"))
+        assert r.has(box_at(0))
+        r.tick(0)
+        assert r.has(page().child("warn")) && !r.has(page().child("said"))
+        r.s.save_share("/shop.json")
+        let all = std.sys.Fs.read_text("/shop.json")?
+        assert all.contains("s3c") && all.contains("a.test/b")
+        // Opening something closes the page.
+        tell(mut r.s, .Open(1))
+        assert !r.has(page())
+    }
+}
+
+test "an imported file asks before it adds something private" {
+    provide { std.sys.MemFs } {
+        assert transfuse.keep_proxy("/box", "http://mine.test:1")
+        transfuse.replace_file("/x.json", r#"{"info": {"name": "X"}, "item": [{"name": "a", "request": "https://a.test"}], "transfuse": {"proxy": ["http://theirs.test:2"]}}"#)?
+        let r = rig()
+        r.s.import_file("/x.json")
+        assert r.s.saved.len() == 1 && r.has(box_at(5)) && !r.has(box_at(3)) && !r.has(page().child("head").child("add"))
+        r.does(.Activate { id: page().child("head").child("close") })
+        assert !r.has(page()) && transfuse.proxy_in("/box") == "http://mine.test:1"
+        r.s.import_file("/x.json")
+        assert r.has(box_at(5))
+        r.tick(5)
+        assert r.has(page().child("head").child("add"))
+        r.does(.Activate { id: page().child("head").child("add") })
+        assert transfuse.proxy_in("/box") == "http://theirs.test:2" && r.s.proxy == "http://theirs.test:2" && !r.has(page())
     }
 }

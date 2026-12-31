@@ -115,7 +115,7 @@ printf "curl 'localhost:8765/pasted' \\\\\n  -H 'X-A: it'\\\\''s' \\\\\n  -d '{\
 key ctrl+v; sleep .3; key ctrl+Return; sent 'POST /pasted'
 shot curl
 expect "it's" '{\"a\":\n 1}' || fail 'pasting a curl command'
-click 885 26; wait_for eval 'timeout 5 xclip -o -selection clipboard | grep -q "^curl"' || fail 'copying a curl command'
+click 823 26; wait_for eval 'timeout 5 xclip -o -selection clipboard | grep -q "^curl"' || fail 'copying a curl command'
 got=$(bash -c "$(timeout 5 xclip -o -selection clipboard) -s")
 echo "$got" | grep -q "it's" && echo "$got" | grep -qF '{\"a\":\n 1}' || fail 'copying a curl command'
 
@@ -148,7 +148,7 @@ click 178 106; shot run-ask; click 1144 232; sleep .5   # A mock server with the
 curl -s -m 5 localhost:4010/teapot | grep -qF '{"mock": true}' || fail 'answering as a mock server'
 sleep .3; shot mock; click 1147 232; sleep .3
 ! curl -s -m 2 localhost:4010/teapot || fail 'stopping the mock server'
-click 1088 159   # Runs the Shop folder
+click 1028 159   # Runs the Shop folder
 wait_for ends 'GET /teapot", "POST /users", "GET /users' || fail 'running a folder'
 sleep .4; shot run
 click 900 294; shot run-open; click 700 66; key Return; sleep .5   # Opens one from the list and sends it
@@ -158,6 +158,14 @@ wait_for grep -q 'token=abc' "$box/Local.env" && grep -q 'GET {{host}}/ping' "$b
 click 100 222; click 700 66; key Return; sent 'GET /ping'   # Ping, in the Ward folder
 shot bruno-sent
 expect '/ping' 'Bearer abc' || fail 'filling in the environment'
+click 905 26; sleep .4; shot share; click 330 178; click 330 240; shot share-ticked   # Shares it, with its token and one thing more
+click 1116 55; dialog "$HOME/ping.json" share 'Save the file to share'
+wait_for grep -q '"abc"' "$HOME/ping.json" || fail 'saving a file to share'
+[ "$(stat -c %a "$HOME/ping.json")" = 600 ] || fail 'keeping a shared file private'
+pick "$HOME/ping.json" shared Ping/Ping.http
+wait_for grep -q 'token=abc' "$box/Ping/variables.env" || fail 'importing a shared file'
+click 330 130; shot shared-ticked; click 1126 55; sleep .4; shot shared-added
+wait_for grep -q 'Ping/Ping' "$box/.history" || fail 'adding the history from a shared file'
 click 1090 26; shot envs; click 1090 121   # The Prod environment
 wait_for grep -qx Prod "$box/.environment" || fail 'switching the environment'
 click 516 116; shot variables

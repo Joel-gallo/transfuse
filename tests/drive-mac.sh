@@ -110,6 +110,14 @@ got=$(reply)
 echo "$got" | grep -q '/ping' && echo "$got" | grep -q 'Bearer abc' || fail 'filling in the environment'
 mkdir "$home/saved"; click $((width - 81)) 116; accept "$home/saved" save
 grep -rq '/ping' "$home/saved" || fail 'saving a reply'
+mkdir "$home/shared"; click $((width - 271)) 26; shot share; click 330 178; click 330 240; shot share-ticked   # Shares it, with its token and one thing more
+click $((width - 64)) 55; accept "$home/shared" share
+ping="$home/shared/Ping.postman_collection.json"
+grep -q '"abc"' "$ping" || fail 'saving a file to share'
+pick "$ping" shared
+grep -q 'token=abc' "$box/Ping/variables.env" || fail 'importing a shared file'
+click 330 130; shot shared-ticked; click $((width - 54)) 55; sleep 1; shot shared-added
+grep -q 'Ping/Ping' "$box/.history" || fail 'adding the history from a shared file'
 click $((width - 90)) 26; shot envs; click $((width - 90)) 121; sleep .5   # The Prod environment
 [ "$(cat "$box/.environment")" = Prod ] || fail 'switching the environment'
 click $((width < 1100 ? 475 : 516)) 116; shot variables

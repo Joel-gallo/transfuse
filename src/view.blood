@@ -189,6 +189,7 @@ fn draw(s: App, mut v: ui.View<Msg>) {
         side(s, mut v, side_w - 1.0)
         grip(s, mut v, "side_edge", .Side, p.panel)
         if s.settings { settings(s, mut v, main_w); return }
+        if s.sharing is .Some(x) { sharing(s, x, mut v, main_w); return }
         v.col("main", ui.Box { w: .Fixed(main_w), h: .Fill }) { mut v =>
             top(s, mut v)
             v.row("panes", ui.Box { h: .Fill }) { mut v =>
@@ -328,16 +329,16 @@ priv fn side(s: App, mut v: ui.View<Msg>, w: f32) {
 /// also the title bar, so a short name leaves some of it free to double-click.
 priv fn name_w(s: App, w: f32) -> Option<f32> {
     let want = std.num.max(40.0 + s.name.len().to_f32() * 9.5, 200.0)
-    if transfuse.MAC && s.trouble.is_empty() && want < w - s.layout.side_in(w) - 470.0 { .Some(want) } else { .None }
+    if transfuse.MAC && s.trouble.is_empty() && want < w - s.layout.side_in(w) - 530.0 { .Some(want) } else { .None }
 }
 
 /// Whether nothing is at a point in the title bar of a Mac window that is `w` wide.
 fn on_bar(s: App, x: f32, y: f32, w: f32) -> bool {
     if y >= SIDE_TOP { return false }
     let side_w = s.layout.side_in(w)
-    if x < side_w || s.settings { return true }
+    if x < side_w || s.settings || s.sharing is .Some(_) { return true }
     // The buttons and the environment are on the right.
-    name_w(s, w) is .Some(name) && x > side_w + 14.0 + name && x < w - 470.0 + 40.0
+    name_w(s, w) is .Some(name) && x > side_w + 14.0 + name && x < w - 530.0 + 40.0
 }
 
 /// The requests that were sent, the newest first, under the day they were sent on.
@@ -502,6 +503,51 @@ priv fn settings(s: App, mut v: ui.View<Msg>, w: f32) {
     }
 }
 
+/// What goes into a file for someone else, or what to take from one, in the place of the open request.
+priv fn sharing(s: App, x: Sharing, mut v: ui.View<Msg>, w: f32) {
+    let p = s.paint()
+    let ink = v.style(ui.Style { color: .Some(rgb(p.ink)), font: ui.Font.sized(13.0, ui.FACE_MEDIUM) })
+    let quiet = v.style(ui.Style { color: .Some(rgb(p.quiet)), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
+    let red = v.style(ui.Style { color: .Some(rgb(p.red)), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
+    let small = ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }
+    let given = x.offer is .Some(_)
+    let ticked = x.with.contains(true)
+    v.scroll("sharing", ui.Box { w: .Fixed(w), h: .Fill, gap: 16.0, style: v.style(ui.Style { pad: ui.Insets { left: 32.0, top: 40.0, right: 32.0, bottom: 24.0 } }) }) { mut v =>
+        v.row("head", ui.Box { h: .Fixed(30.0), gap: 8.0, align: .Center }) { mut v =>
+            v.text_box("title", if given { "Add these private things too?" } else { "Share ${x.title()}" }, .Fill, .Fixed(26.0), v.style(ui.Style { color: .Some(rgb(p.ink)), font: ui.Font.sized(18.0, ui.FACE_SEMIBOLD) }))
+            ui.kit.button(mut v, "close", if given { "Add none" } else { "Close" }, small, p.kit, .CloseShare)
+            let look = ui.kit.ButtonStyle { kind: .Primary, size: .Sm }
+            if !given { primary(p, mut v, "save", "Save file", look, .PickFile(.Share)) } else if ticked { primary(p, mut v, "add", "Add", look, .TakeOffer) }
+        }
+        // The page can also be about another folder than the one of the open request.
+        let open = if s.open is .Some(i) { s.saved[i].name.clone() } else { "" }
+        if !x.dir.is_empty() && !given && transfuse.split_name(open).0 == x.dir && !s.on_socket() && !s.on_rpc() {
+            v.row("what", ui.Box { h: .Hug }) { mut v =>
+                let dir = x.dir.clone()
+                segments(p, mut v, ["This request", "Whole folder"], if x.name.is_empty() { 1 } else { 0 }, 222.0, { i => if i == 1 { Msg.ShareFolder(dir.clone()) } else { Msg.ShareOpen } })
+            }
+        }
+        v.text("about", if given { "The requests are imported already. This file also has the things below. Only add them if you know who made it." } else { "Saves one file with the requests and their variables, for Transfuse or Postman. Tick what else goes into it." }, quiet)
+        for i in 0..x.found.len() {
+            let n = x.found[i]
+            if n == 0 { continue }
+            let (name, about) = transfuse.EXTRAS[i]
+            v.row_ix(i, ui.Box { h: .Hug, gap: 16.0, max_w: 720.0, align: .Center }) { mut v =>
+                v.col("text", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
+                    ui.kit.checkbox(mut v, "tick", "$name ($n)", if x.with[i] { .Checked } else { .Unchecked }, .Tick(i), p.kit)
+                    v.text("about", if given && i == 5 { "Whoever runs this proxy can see where your requests go, and can read the ones without https. It takes the place of yours." } else { about.clone() }, v.style(ui.Style { color: .Some(rgb(p.quiet)), font: ui.Font.sized(12.0, ui.FACE_REGULAR), pad: ui.Insets { left: 24.0, top: 0.0, right: 0.0, bottom: 0.0 } }))
+                }
+            }
+        }
+        if !given {
+            if ticked { v.text("warn", "Anyone with this file can use what you ticked, for example to sign in as you.", red) }
+            v.text("look", "Transfuse knows a secret by its name, such as password or token. Look at the bodies for others before you share.", quiet)
+        }
+        for i in 0..x.notes.len() { v.text("note$i", x.notes[i], quiet) }
+        if !x.said.is_empty() { v.text("said", x.said, ink) }
+    }
+}
+
 /// A choice of a few words. It is white on white without a border.
 priv fn segments(p: Paint, mut v: ui.View<Msg>, words: [str], at: u64, w: f32, pick: |u64| -> Msg) {
     v.row("frame", ui.Box { w: .Hug, h: .Hug, style: v.style(ui.Style { border: .Some(rgb(p.edge)), border_w: 1.0, radius: 10.0, pad: ui.Insets.all(1.0) }) }) { mut v =>
@@ -659,6 +705,7 @@ priv fn top(s: App, mut v: ui.View<Msg>) {
             }
             let look = ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }
             if !s.url.trim().is_empty() && !s.on_socket() && !s.on_rpc() { ui.kit.button(mut v, "curl", "Copy as curl", look, p.kit, .CopyCurl) }
+            if s.open is .Some(_) && !s.on_socket() && !s.on_rpc() { ui.kit.button(mut v, "share", "Share", look, p.kit, .ShareOpen) }
             if s.open is .Some(_) {
                 ui.kit.button(mut v, "delete", if s.sure { "Click again to delete" } else { "Delete" }, look, p.kit, .Delete)
             }
@@ -898,6 +945,7 @@ priv fn run(s: App, r: Run, mut v: ui.View<Msg>, w: f32, h: f32) {
             v.text_box("line", line, .Fill, .Fixed(18.0), v.style(ui.Style { color: .Some(rgb(p.ink)), font: ui.Font.sized(13.0, ui.FACE_MEDIUM) }))
             if r.on { ui.kit.button(mut v, "stop", "Stop", ui.kit.ButtonStyle { size: .Sm }, p.kit, .Cancel) } else {
                 if r.trouble.is_empty() { primary(p, mut v, "start", if r.sent == 0 { "Run" } else { "Run again" }, ui.kit.ButtonStyle { kind: .Primary, size: .Sm }, .StartRun) }
+                ui.kit.button(mut v, "share", "Share", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .ShareFolder(r.dir.clone()))
                 ui.kit.button(mut v, "close", "Close", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .CloseRun)
             }
         }

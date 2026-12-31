@@ -1,0 +1,161 @@
+namespace transfuse
+
+priv const NONE: [bool; 7] = [false, false, false, false, false, false, false]
+priv const ALL: [bool; 7] = [true, true, true, true, true, true, true]
+
+priv fn ticks(list: [bool]) -> Vec<bool> {
+    let out: Vec<bool> = []
+    for one in list { out.push(one) }
+    out
+}
+
+/// A folder with a secret of every kind. Each of them has `s3c` in it.
+priv fn shop() -> Vec<Saved> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let list: Vec<Saved> = [
+        Saved { name: "Shop/A", request: Request { method: "POST", url: "https://me:s3c1@{{host}}/a?api_key=s3c2&q=1&token={{token}}", headers: "X-Id: 7\n# Off: 1\nX-Api-Key: s3c3\n# X-Token: s3c4\nCookie: sid=s3c5; b={{b}}\n# query: key=s3c6\n# query: z=1\n# query order: +++--\n# @check status is 200\n# @set id = data.id\nAuthorization: Bearer s3c7", body: "{\"user\": \"ann\", \"password\": \"s3c8\", \"pin_token\": 123456, \"access_token\": \"{{token}}\"}", example: .Some(Example { status: 201, kind: "application/json", body: "{\"refresh_token\": \"s3c9\"}" }) } }
+        Saved { name: "Shop/In/Form", request: Request { method: "POST", url: "https://api.shop.test/f", headers: "Content-Type: application/x-www-form-urlencoded\n# form: password=s3c10\nAuthorization: Basic ann:s3c11", body: "a%20b=%C3%A9%26&client_secret=s3c12" } }
+        Saved { name: "Shop/In/Parts", request: Request { method: "POST", url: "https://api.shop.test/p", headers: "Content-Type: multipart/form-data", body: "t=\"@x\"\npassword=s3c13\nf=@/home/me/a.png\n# o=1" } }
+        Saved { name: "Shop/Sign", request: Request { url: "https://api.shop.test/s", headers: "Authorization: OAuth2 grant=client_credentials token_url=https://id.test/token client_id=me client_secret=s3c14 scope=\"a b\" audience=x" } }
+        Saved { name: "Shop/Ws", request: Request { url: "wss://api.shop.test" } }
+        Saved { name: "Shopping/No", request: Request { url: "https://s3c.test" } }
+    ]
+    for s in list { save("/box", s.name, s.request)? }
+    replace_file("/box/variables.env", "host=api.shop.test\nunused=s3c15\nb=s3c-b\n")?
+    replace_file("/box/Shop/variables.env", "token=s3c16{{more}}\nmore=x\n")?
+    list
+}
+
+priv fn within(list: Vec<Saved>, dir: str) -> Vec<Saved> {
+    let out: Vec<Saved> = []
+    for s in list { if s.name.starts_with("$dir/") { out.push(s.clone()) } }
+    out
+}
+
+priv fn given(text: str) -> Backup { read_backup(std.bytes.of_str(text)) ?? Backup { collections: [], envs: [], globals: [], broken: [] } }
+
+test "a shared folder has no secret in it unless the user ticks one" {
+    provide { std.sys.MemFs } {
+        let list = within(shop()?, "Shop")
+        let got = share("/box", "", "Shop", "Shop", list, ticks(NONE))
+        // `b` is a name that says nothing, so its value goes along.
+        assert !got.text.replace("s3c-b", "").contains("s3c")
+        assert !got.text.contains("123456") && !got.text.contains("/home/me") && !got.text.contains("unused")
+        assert got.found[0] == 15 && got.found[1] == 1 && got.found[2] == 0
+        assert got.notes == ["Ws stays out. Only HTTP requests can be shared."]
+        let all = share("/box", "", "Shop", "Shop", list, ticks(ALL))
+        for n in 1..15u64 { assert all.text.contains("s3c$n") }
+        assert all.text.contains("s3c16") && !all.text.contains("s3c15")
+    }
+}
+
+test "a shared folder comes back as it was" {
+    provide { std.sys.MemFs } {
+        let list = within(shop()?, "Shop")
+        let text = share("/box", "", "Shop", "Shop", list, ticks(ALL)).text
+        let back = import_backup(given(text), ["Shop"])
+        assert back.list.len() == 4 && back.roots == ["Shop", "Shop 2"]
+        for s in back.list {
+            let old = Request {}
+            for o in list { if "Shop 2${o.name[4..o.name.len()]}" == s.name { old = o.request.clone() } }
+            assert s.request.url == old.url && s.request.method == old.method && s.request.example == old.example
+            assert s.request.body == old.body.replace("/home/me/a.png", "")
+            let (a, b) = (s.request.headers.split("\n"), old.headers.split("\n"))
+            a.sort()
+            b.sort()
+            // An import writes down the type that is sent for JSON anyway.
+            if !old.headers.contains("Content-Type") && !old.body.is_empty() { b.push("Content-Type: application/json"); b.sort() }
+            // Rules of someone else could change where requests go, so an import leaves them out.
+            let kept: Vec<str> = []
+            for line in b { if !line.starts_with(SET) { kept.push(line.clone()) } }
+            if kept.contains("Authorization: Basic ann:s3c11") { assert a.contains("Authorization: Basic ${basic("ann:s3c11")}") && a.len() == kept.len() } else { std.test.assert_eq_str(s.name, std.text.join(a, "\n"), std.text.join(kept, "\n")) }
+        }
+        assert back.vars[0].0 == "Shop 2" && pairs_text(back.vars[0].1) == "host=api.shop.test\ntoken=s3c16{{more}}\nmore=x\nb=s3c-b\n"
+    }
+}
+
+test "one request can be shared, and its names keep their brackets" {
+    provide { std.sys.MemFs } {
+        let list = shop()?
+        let got = share("/box", "", "Shop", "A", [list[0].clone()], ticks(NONE))
+        let back = import_backup(given(got.text), [])
+        assert back.list.len() == 1 && back.list[0].name == "A/A"
+        let r = back.list[0].request
+        assert r.url == "https://{{host}}/a?api_key=&q=1&token={{token}}"
+        assert r.body == "{\"user\": \"ann\", \"password\": \"\", \"pin_token\": null, \"access_token\": \"{{token}}\"}"
+        assert r.headers.contains("Cookie: sid=; b={{b}}") && r.headers.contains("# X-Token: ") && r.headers.contains("# @check status is 200")
+    }
+}
+
+test "GraphQL and files keep their kind" {
+    let g = Request { method: "POST", url: "a.test", headers: "# @graphql\nContent-Type: application/json", body: Graph { query: "{ a }", vars: "{\"x\": {{n}}}" }.text() }
+    let back = import_backup(given("{\"item\": [${item_text("G", g)}, ${item_text("F", Request { method: "PUT", url: "a.test", body: "< /etc/passwd" })}]}"), [])
+    assert back.list[0].request.shape() is .Graph && back.list[0].request.body == g.body
+    assert back.list[1].request.body == "< "
+}
+
+test "private things only come in when they are ticked, and only for these addresses" {
+    provide { std.sys.MemFs } {
+        let list = within(shop()?, "Shop")
+        let sign = list[3].request
+        keep_token("/box", token_key(sign_in_of(sign.headers).1), .Some(Token { key: "", until: 5000, access: "s3c-access", refresh: "s3c-refresh" }))
+        let _ = keep_private("/box/.cookies", "# Netscape\n.shop.test\tTRUE\t/\tTRUE\t0\tsid\ts3c-jar\n#HttpOnly_api.shop.test\tFALSE\t/\tTRUE\t0\th\ts3c-http\nother.test\tFALSE\t/\tTRUE\t0\tx\ts3c-other\n")
+        let _ = keep_proxy("/box", "http://me:s3c-proxy@p.test:8080")
+        std.sys.Fs.write("/me.p12", std.bytes.of_str("s3c-cert"))?
+        let _ = keep_certs("/box", [Cert { host: "api.shop.test", file: "/me.p12", pass: "s3c-pass" }, Cert { host: "other.test", file: "/gone.p12" }])
+        clear_past("/box", true)
+        let past: Vec<Sent> = []
+        add_past("/box", mut past, Sent { at: 9, ..Sent.of("Shop/A", list[0].request) })
+        add_past("/box", mut past, Sent.of("Shopping/No", list[0].request))
+        let bare = share("/box", "", "Shop", "Shop", list, ticks(NONE))
+        assert bare.found == [15, 1, 1, 2, 1, 1, 1] && !bare.text.replace("s3c-b", "").contains("s3c") && !bare.text.contains("\"transfuse\": {")
+        // The history hides what the requests hide.
+        let some = share("/box", "", "Shop", "Shop", list, [false, false, false, false, true, false, false])
+        assert some.text.contains("\"history\"") && !some.text.replace("s3c-b", "").contains("s3c")
+
+        let all = share("/box", "", "Shop", "Shop", list, ticks(ALL)).text
+        assert !all.contains("s3c-other") && !all.contains("/me.p12")
+        let b = given(all)
+        let got = import_backup(b, [])
+        let saved: Vec<Saved> = []
+        let _ = keep_import("/new", got, mut saved)
+        let .Some(o) = offer_in(b, "Shop") else { assert false; return }
+        assert o.found == [0, 0, 1, 2, 1, 1, 1]
+        assert accept("/new", "", o, ticks(NONE), saved).is_empty()
+        assert tokens_in("/new").is_empty() && cookies_in("/new") == .Some(0) && proxy_in("/new") == "" && certs_in("/new").is_empty() && (past_in("/new") ?? []).is_empty()
+        let _ = keep_private("/new/.cookies", ".shop.test\tTRUE\t/\tTRUE\t0\tsid\told\nmine.test\tFALSE\t/\tTRUE\t0\tm\t1\n")
+        assert accept("/new", "", o, ticks(ALL), saved).is_empty()
+        let tokens = tokens_in("/new")
+        assert tokens.len() == 1 && tokens[0].access == "s3c-access" && tokens[0].until == 5000
+        let (ready, wanted) = signed("/new", saved[3].request, 1)
+        assert wanted is .None
+        std.test.assert_eq_str("signed", "${saved[3].name} ${ready.headers}", "Shop/Sign Authorization: Bearer s3c-access")
+        let jar = std.sys.Fs.read_text("/new/.cookies")?
+        assert jar.contains("s3c-jar") && jar.contains("s3c-http") && jar.contains("mine.test") && !jar.contains("old")
+        assert proxy_in("/new") == "http://me:s3c-proxy@p.test:8080"
+        let certs = certs_in("/new")
+        assert certs.len() == 1 && certs[0].pass == "s3c-pass" && certs[0].file == "/new/.certs/api.shop.test 1.p12" && std.sys.Fs.read_text(certs[0].file)? == "s3c-cert"
+        assert (past_in("/new") ?? []).len() == 1 && (past_in("/new") ?? [])[0].name == "Shop/A"
+    }
+}
+
+test "a file from someone else can't reach further than its requests" {
+    provide { std.sys.MemFs } {
+        let bad = r##"{"info": {"name": "X"}, "item": [{"name": "a", "request": "https://a.test", "transfuse": ["# @set host = data.x", "# @proto /etc/passwd", "Evil: 1", "# @check status is 200\nEvil: 2"]}],
+            "transfuse": {"tokens": [["a", "9", "x y", ""], 3], "cookies": ["bank.test\tFALSE\t/\tTRUE\t0\tsid\tx", "a.test\tFALSE\t/\tTRUE\t0\tsid\tx\nbank.test\tFALSE\t/\tTRUE\t0\tsid\tx", 4],
+            "history": [{"at": 1, "name": "a", "method": "POST", "url": "https://a.test", "headers": "", "body": "< /etc/passwd", "cut": false, "status": 200, "micros": 1}, {}], "proxy": ["nonsense"],
+            "certificates": [["bank.test", "p12", "eA==", "", ""], ["a.test/../..", "../../x", "eA==", "", ""], ["a.test", "../../x", "eA==", "", ""], ["a.test", "pem", "%%", "", ""]]}}"##
+        let b = given(bad)
+        let saved: Vec<Saved> = []
+        let _ = keep_import("/new", import_backup(b, []), mut saved)
+        assert saved[0].request.headers == ""
+        let .Some(o) = offer_in(b, "X") else { assert false; return }
+        let notes = accept("/new", "", o, ticks(ALL), saved)
+        assert tokens_in("/new").is_empty() && proxy_in("/new") == ""
+        let jar = read_text("/new/.cookies") ?? ""
+        assert !jar.contains("bank.test\tFALSE\t/\tTRUE\t0\tsid\tx\nbank") && jar_for(jar, ["bank.test"]).is_empty() == !jar.contains("bank.test")
+        assert !jar.contains("bank.test")
+        assert (past_in("/new") ?? [])[0].body == "< "
+        for c in certs_in("/new") { assert c.host.starts_with("a.test") && c.file.starts_with("/new/.certs/a.test") && c.file.ends_with(".pem") && !c.file.contains("..") }
+        assert notes.len() >= 3
+    }
+}

@@ -1,6 +1,7 @@
 /// The certificates that say who the user is, each for one host. The list is in a file beside the saved requests,
 /// as plain text with the passphrases. The certificates and keys stay where they are, and only curl reads them.
-/// Nothing but the Settings page writes this file, so an import or an AI tool can't point it at one.
+/// Only the Settings page writes this file, and an import of a shared file whose certificates the user chose to add.
+/// An AI tool can't point it at one.
 namespace transfuse
 
 @derive(std.Json, Eq)
