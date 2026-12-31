@@ -1,15 +1,27 @@
 # Changelog
 
+## 2026-12-31
+
+Transfuse 0.19.0 adds more settings and gRPC in `transfuse run`, and fixes text with emoji and in other encodings.
+
+### Added
+
+- **0.19.0:** Settings for how text is shown. Wrap long lines, turn line numbers off, choose 2 spaces, 4 spaces or a tab as the indentation, and see JSON as the server sent it. Before, a long line needed scrolling sideways, and JSON was always laid out with 2 spaces.
+- **0.19.0:** Another folder for the requests. Click Use another beside Saved requests in Settings, for example to use a folder that you sync or share with git. AI tools and `transfuse run` use it too. Before, the app always used `~/Transfuse`.
+- **0.19.0:** More settings. Type a colour of your own, turn on a compact layout, choose the headers that new requests start with, set a time limit for requests, open the last request at the start, and reset the settings. Before, there were only six colours, and a server that never answered kept a request waiting until you stopped it.
+- **0.19.0:** `transfuse run` makes gRPC calls. It sends the saved gRPC calls in a folder along with the other requests, and shows their gRPC status. A status other than `0 OK` counts as failed. Checks and saved values work with them. Before, it left them out, so a CI job couldn't test a gRPC server.
+
+### Fixed
+
+- **0.19.0:** Text with emoji is shown in full. Before, a single emoji in a value could turn into `…`, and the rest of that value disappeared. The caret also lands in the right place after emoji and in Persian text.
+- **0.19.0:** Replies in other encodings than UTF-8 can be read, such as `windows-1256`, `ISO-8859-1`, `Shift_JIS`, `GBK` and UTF-16. The app goes by the `charset` that the server names. Before, letters outside English showed as `�`, and UTF-16 wasn't shown at all. Save still writes the exact bytes that came.
+
 ## 2026-12-30
 
 Transfuse 0.9.2 fixes problems on Windows, 0.10.0 looks for updates, 0.11.0 adds WebSockets, 0.12.0 adds a history and settings, 0.13.0 adds GraphQL, event streams, checks, cookies and a command line, 0.14.0 adds a first screen and client certificates on Windows, 0.15.0 adds backups, zoom and installers, 0.16.0 adds gRPC, colours, fonts and shortcuts of your choice, and is much smaller on Linux, 0.17.0 reads `.proto` files, and 0.18.0 adds mock servers and gRPC for AI tools.
 
 ### Added
 
-- **Next version:** Settings for how text is shown. Wrap long lines, turn line numbers off, choose 2 spaces, 4 spaces or a tab as the indentation, and see JSON as the server sent it. Before, a long line needed scrolling sideways, and JSON was always laid out with 2 spaces.
-- **Next version:** Another folder for the requests. Click Use another beside Saved requests in Settings, for example to use a folder that you sync or share with git. AI tools and `transfuse run` use it too. Before, the app always used `~/Transfuse`.
-- **Next version:** More settings. Type a colour of your own, turn on a compact layout, choose the headers that new requests start with, set a time limit for requests, open the last request at the start, and reset the settings. Before, there were only six colours, and a server that never answered kept a request waiting until you stopped it.
-- **Next version:** `transfuse run` makes gRPC calls. It sends the saved gRPC calls in a folder along with the other requests, and shows their gRPC status. A status other than `0 OK` counts as failed. Checks and saved values work with them. Before, it left them out, so a CI job couldn't test a gRPC server.
 - **0.18.0:** Mock servers. Give a request an example reply in the new Example tab, by hand or from a real reply. Then click the play button of a folder and Start, and `http://localhost:4010` answers with the examples. `transfuse mock Shop` does the same in a terminal. Examples in Postman and OpenAPI files are imported. Before, an app could only be tried against a real API.
 - **0.18.0:** AI tools can use gRPC. They can send saved gRPC calls, also in a run of a folder, make new ones, and ask a server which methods and messages it has. Calls with many messages work in both directions. Before, only the window could make these calls.
 - **0.17.0:** `.proto` files for gRPC. In the Message tab, click Use a .proto file and choose the one with the service. The app finds the files that it imports by itself. Before, only servers that list their own methods (server reflection) could be called.
@@ -55,8 +67,6 @@ Transfuse 0.9.2 fixes problems on Windows, 0.10.0 looks for updates, 0.11.0 adds
 
 ### Fixed
 
-- **Next version:** Text with emoji is shown in full. Before, a single emoji in a value could turn into `…`, and the rest of that value disappeared. The caret also lands in the right place after emoji and in Persian text.
-- **Next version:** Replies in other encodings than UTF-8 can be read, such as `windows-1256`, `ISO-8859-1`, `Shift_JIS`, `GBK` and UTF-16. The app goes by the `charset` that the server names. Before, letters outside English showed as `�`, and UTF-16 wasn't shown at all. Save still writes the exact bytes that came.
 - **0.18.0:** On Windows, a `.proto` file can't import from another drive or from a shared folder on the network. Before, opening a `.proto` file from someone else could make Windows contact a computer that they chose. A file whose name has two dots in it, such as `a..b.proto`, can be imported now. Thanks to h4sec.
 - **0.18.0:** A broken hexadecimal number in a `.proto` file is reported with its line. Before, `0x.` made the app crash, and others were read as a wrong number. Thanks to h4sec.
 - **0.15.0:** A query row that you switch off and on again goes back to its place. Before, it went to the end, so in an address such as `?tag=one&tag=two` the order changed, and an API that reads only the first `tag` got another value. While a row is off, the request's file has a line that starts with `# query order:`, which isn't sent. Thanks to vjymisal0.
