@@ -127,13 +127,15 @@ priv fn tone_ink(p: Paint, t: syntax.Tone) -> u32 {
     }
 }
 
+/// How wide the request is. With another zoom, the letters are a little wider or narrower.
+fn App.ask_w(s: App, w: f32) -> f32 { std.num.max(s.layout.ask_in(w), if s.choices.zoom == 100 { 346.0 } else { 354.0 }) }
+
 fn draw(s: App, mut v: ui.View<Msg>) {
     let p = s.paint()
     let size = v.vp()
     let side_w = s.layout.side_in(size.w)
     let main_w = size.w - side_w
-    // With another zoom, the letters are a little wider or narrower.
-    let half = std.num.max(s.layout.ask_in(size.w), if s.choices.zoom == 100 { 346.0 } else { 354.0 })
+    let half = s.ask_w(size.w)
     // The six tabs have less space around them where there is little.
     let room = if half < 385.0 || transfuse.LINUX { 7.0 } else { 10.0 }
     let tall = size.h - TOP_H - BAR_H
@@ -358,6 +360,21 @@ priv fn settings(s: App, mut v: ui.View<Msg>, w: f32) {
                 if keys != transfuse.CHORDS { ui.kit.button(mut v, "back", "Put all back", small, p.kit, .KeysBack) }
             }
             for i in 0..transfuse.DEEDS.len() { chord_row(s, mut v, i) }
+        }
+        let c = s.choices
+        setting(mut v, "wrap", "Wrap long lines", "Shows a long line on as many rows as it needs, so you don't have to scroll sideways.", ink, quiet) { mut v =>
+            ui.kit.button(mut v, "switch", if c.wrap { "Turn off" } else { "Turn on" }, small, p.kit, .Wrap(!c.wrap))
+        }
+        setting(mut v, "numbers", "Line numbers", "Beside requests and replies.", ink, quiet) { mut v =>
+            ui.kit.button(mut v, "switch", if c.numbers { "Turn off" } else { "Turn on" }, small, p.kit, .Numbers(!c.numbers))
+        }
+        setting(mut v, "indent", "Indentation", "What the Tab key types, and how JSON in replies is laid out.", ink, quiet) { mut v =>
+            v.row("frame", ui.Box { w: .Hug, h: .Hug, style: v.style(ui.Style { border: .Some(rgb(p.edge)), border_w: 1.0, radius: 10.0, pad: ui.Insets.all(1.0) }) }) { mut v =>
+                ui.kit.segments(mut v, "pick", ["2 spaces", "4 spaces", "Tab"], if c.indent == 2 { 0 } else if c.indent == 4 { 1 } else { 2 }, 240.0, p.kit, { i => Msg.Indent(transfuse.INDENTS[i]) })
+            }
+        }
+        setting(mut v, "laid", "Lay out JSON", "Puts each value of a JSON reply on its own line. When it's off, a reply shows as the server sent it.", ink, quiet) { mut v =>
+            ui.kit.button(mut v, "switch", if c.laid { "Turn off" } else { "Turn on" }, small, p.kit, .LayOut(!c.laid))
         }
         let on = s.looked != "off"
         setting(mut v, "updates", "Look for updates", "Once a day, Transfuse asks transfuseapp.com if there is a new version. It says which version and system you have, and how many requests were sent. It says nothing about you or what the requests were.", ink, quiet) { mut v =>
@@ -1059,39 +1076,40 @@ priv fn pane(p: Paint, mut v: ui.View<Msg>, key: str, c: transfuse.Code, which: 
     let cw = v.measure_text("00000000000000000000", mono) / 20.0
     if cw <= 0.0 { cw = 7.5 }
     let size = transfuse.Pane { w, h, cw, lh }
-    let count = c.starts.len()
+    let count = c.count()
     let scroll = c.top_in(size)
     let top = scroll - transfuse.PAD
     let first = std.num.min(std.num.max(top / lh, 0.0).to_u64(), count - 1)
     let end = std.num.min(first + (h / lh).to_u64() + 2, count)
     let skip = (c.left / cw).to_u64()
-    let fit = ((w - transfuse.GUTTER) / cw).to_u64() + 1
+    let fit = ((w - c.gutter) / cw).to_u64() + 1
     let look = v.style(ui.Style { bg: .Some(rgb(p.back)), clip_children: true })
     v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(h), style: look }) { mut v =>
         let at = ui.ListAt {
             first, end, anchor: first, top: first.to_f32() * lh - top, sticky: .None, count
         }
         v.list("rows", ui.Box.fill(), at) { mut v =>
+            let had = transfuse.Coloured {}
             let spans: Vec<syntax.Span> = []
-            for i in first..end { row(p, mut v, c, i, skip, fit, cw, lh, mono, mut spans) }
+            for i in first..end { row(p, mut v, c, i, skip, fit, cw, lh, mono, mut had, mut spans) }
         }
     }
-    v.on_input({ move e => input(move e, which, size, scroll, skip, c.pressed) })
+    v.on_input({ move e => input(move e, which, size, c.gutter, scroll, skip, c.pressed) })
 }
 
 /// Where a column starts in a pane that is scrolled by `skip` columns.
-priv fn x_of(col: u64, skip: u64, cw: f32) -> f32 {
-    transfuse.GUTTER + (std.num.max(col, skip) - skip).to_f32() * cw
+priv fn x_of(c: transfuse.Code, col: u64, skip: u64, cw: f32) -> f32 {
+    c.gutter + (std.num.max(col, skip) - skip).to_f32() * cw
 }
 
-priv fn row(p: Paint, mut v: ui.View<Msg>, c: transfuse.Code, i: u64, skip: u64, fit: u64, cw: f32, lh: f32, mono: ui.Font, mut spans: Vec<syntax.Span>) {
+priv fn row(p: Paint, mut v: ui.View<Msg>, c: transfuse.Code, i: u64, skip: u64, fit: u64, cw: f32, lh: f32, mono: ui.Font, mut had: transfuse.Coloured, mut spans: Vec<syntax.Span>) {
     let (a, b) = c.line(i)
     let (from_, to) = c.selection()
     v.stack_ix(i, ui.Box { h: .Fixed(lh) }) { mut v =>
         if from_ < to && from_ <= b && to > a {
-            let l = x_of(c.col_of(std.num.max(from_, a)), skip, cw)
+            let l = x_of(c, c.col_in(i, std.num.max(from_, a)), skip, cw)
             // A selected line break shows as one more column.
-            let r = if to > b { x_of(c.col_of(b) + 1, skip, cw) } else { x_of(c.col_of(to), skip, cw) }
+            let r = if to > b { x_of(c, c.col_in(i, b) + (if c.goes_on(i) { 0 } else { 1 }), skip, cw) } else { x_of(c, c.col_in(i, to), skip, cw) }
             let st = v.style(ui.Style { bg: .Some(rgb(if c.focused { p.marked } else { p.marked_off })) })
             v.row("marked", ui.Box { h: .Fill }) { mut v =>
                 v.spacer("s", .Fixed(l), .Fill)
@@ -1099,10 +1117,13 @@ priv fn row(p: Paint, mut v: ui.View<Msg>, c: transfuse.Code, i: u64, skip: u64,
             }
         }
         v.row("text", ui.Box { h: .Fill }) { mut v =>
-            let num = v.style(ui.Style { color: .Some(rgb(p.faint)), font: ui.Font { align: .Right, ..mono }, skip_text_measure: true })
-            v.text_box("n", "${i + 1}", .Fixed(transfuse.GUTTER - 14.0), .Fixed(lh), num)
-            v.spacer("s", .Fixed(14.0), .Fill)
-            c.color(i, mut spans)
+            let n = c.number(i)
+            if c.gutter == transfuse.GUTTER && n is .Some(n) {
+                let num = v.style(ui.Style { color: .Some(rgb(p.faint)), font: ui.Font { align: .Right, ..mono }, skip_text_measure: true })
+                v.text_box("n", "${n + 1}", .Fixed(transfuse.GUTTER - 14.0), .Fixed(lh), num)
+                v.spacer("s", .Fixed(14.0), .Fill)
+            } else { v.spacer("s", .Fixed(c.gutter), .Fill) }
+            c.color(i, mut had, mut spans)
             let col: u64 = 0
             for k in 0..spans.len() {
                 let sp = spans[k]
@@ -1120,12 +1141,12 @@ priv fn row(p: Paint, mut v: ui.View<Msg>, c: transfuse.Code, i: u64, skip: u64,
                 }
             }
         }
-        if c.focused && c.caret >= a && c.caret <= b {
-            let col = c.col_of(c.caret)
+        if c.focused && c.caret >= a && c.caret <= b && !(c.caret == b && c.goes_on(i)) {
+            let col = c.col_in(i, c.caret)
             if col >= skip {
                 let st = v.style(ui.Style { bg: .Some(rgb(p.caret)) })
                 v.row("caret", ui.Box { h: .Fill }) { mut v =>
-                    v.spacer("s", .Fixed(x_of(col, skip, cw)), .Fill)
+                    v.spacer("s", .Fixed(x_of(c, col, skip, cw)), .Fill)
                     v.rect("r", ui.Box { w: .Fixed(2.0), h: .Fill, style: st })
                 }
             }
@@ -1133,9 +1154,9 @@ priv fn row(p: Paint, mut v: ui.View<Msg>, c: transfuse.Code, i: u64, skip: u64,
     }
 }
 
-priv fn input(move e: ui.InputEvent, which: Which, p: transfuse.Pane, top: f32, skip: u64, pressed: bool) -> ui.Reply<Msg> {
+priv fn input(move e: ui.InputEvent, which: Which, p: transfuse.Pane, gutter: f32, top: f32, skip: u64, pressed: bool) -> ui.Reply<Msg> {
     let line = (e.y + top - transfuse.PAD) / p.lh
-    let col = std.num.max((e.x - transfuse.GUTTER) / p.cw, 0.0) + skip.to_f32()
+    let col = std.num.max((e.x - gutter) / p.cw, 0.0) + skip.to_f32()
     let act: transfuse.Act = match e.kind {
         .Down { button: .Left, clicks } => .Press { row: line, col, clicks, extend: e.mods.shift }
         .Move => {

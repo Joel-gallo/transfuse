@@ -549,7 +549,7 @@ test "the settings scroll in the smallest window" {
         r.w.invalidate()
         r.frame()
         // The row is below what the smallest window shows at first.
-        r.scroll(600.0)
+        r.scroll(850.0)
         r.does(.Activate { id: ui.key("root").child("settings").child("cookies").child("control").child("switch") })
         assert r.s.cookies is .None && transfuse.cookies_in("/box") is .None
     }
@@ -561,7 +561,7 @@ test "a client certificate is set up in the settings" {
         tell(mut r.s, .Settings)
         r.w.invalidate()
         r.frame()
-        r.scroll(500.0)
+        r.scroll(750.0)
         let certs = ui.key("root").child("settings").child("certs")
         r.does(.Activate { id: certs.child("about").child("control").child("add") })
         assert r.s.certs.len() == 1
@@ -862,6 +862,42 @@ test "a colour and a font are chosen in the settings" {
         r.does(.Focus { id: all.child("font").child("control").child("box").child("name") })
         r.type_text("Fira Code")
         assert App.start("/box").choices.font == "Fira Code"
+    }
+}
+
+test "how text is shown is chosen in the settings" {
+    provide { std.sys.MemFs } {
+        let r = rig()
+        let body = "{\"a\":[1,\"  two words\"]}"
+        r.s.arrived(transfuse.Reply { status: 200, head: "HTTP/1.1 200 OK\nContent-Type: application/json\n", body: std.bytes.of_str(body) })
+        r.s.keep_raw(std.bytes.of_str(body))
+        assert r.s.reply.text == "{\n  \"a\": [\n    1,\n    \"  two words\"\n  ]\n}"
+        tell(mut r.s, .Settings)
+        r.w.invalidate()
+        r.frame()
+        let all = ui.key("root").child("settings")
+        r.scroll(300.0)
+        r.does(.Activate { id: all.child("wrap").child("control").child("switch") })
+        r.does(.Activate { id: all.child("numbers").child("control").child("switch") })
+        assert r.s.choices.wrap && !r.s.choices.numbers
+        tell(mut r.s, .Indent(0))
+        assert r.s.reply.text == "{\n\t\"a\": [\n\t\t1,\n\t\t\"  two words\"\n\t]\n}"
+        r.does(.Activate { id: all.child("laid").child("control").child("switch") })
+        assert r.s.reply.text == body && App.start("/box").choices == r.s.choices
+        tell(mut r.s, .LayOut(true))
+        tell(mut r.s, .Indent(4))
+        assert r.s.reply.text.starts_with("{\n    \"a\"")
+        // The window is 1180 wide, and the reply has about half of it.
+        r.s.room_w = 1180.0
+        r.s.letter_w = 7.5
+        assert r.s.fit() && !r.s.fit()
+        assert r.s.reply.wrap > 40 && r.s.reply.wrap < 80 && r.s.reply.gutter == 14.0 && r.s.body.tab == 4
+        // The next reply is laid out for the same room, and a click finds its row.
+        tell(mut r.s, .Settings)
+        r.s.arrived(transfuse.Reply { status: 200, head: "HTTP/1.1 200 OK\n", body: std.bytes.of_str(std.text.repeat("many words ", 40)) })
+        assert r.s.fit() && r.s.reply.count() > 4 && r.s.reply.number(1) is .None
+        r.w.invalidate()
+        r.frame()
     }
 }
 

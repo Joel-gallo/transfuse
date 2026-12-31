@@ -57,6 +57,15 @@ test "sizes go up and down in steps, and are kept" {
     }
 }
 
+test "how text is shown is kept" {
+    provide { std.sys.MemFs } {
+        let c = Choices { wrap: true, numbers: false, laid: false, indent: 0 }
+        assert keep_choices("/box", c) && choices_in("/box") == c
+        replace_file("/box/.view", "wrap maybe\nindent 3\n")?
+        assert choices_in("/box") == Choices {}
+    }
+}
+
 test "the colour, the font and the keys are kept" {
     provide { std.sys.MemFs } {
         let c = Choices { colour: 3, font: "Fira Code " }

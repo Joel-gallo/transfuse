@@ -1,5 +1,5 @@
 /// A text editor in a fixed-width font. It holds the headers, the body and the reply.
-/// Offsets are bytes. A row is a line, and a column is one character's width.
+/// Offsets are bytes. A row is a line, or a part of one if long lines are wrapped. A column is one character's width.
 namespace transfuse
 
 pub const LINE_H: f32 = 18.0
@@ -20,6 +20,12 @@ pub struct Code {
     editable: bool = true
     /// Where each line starts.
     starts: Vec<u64> = [0]
+    /// Where each row starts, if long lines are wrapped after `wrap` columns.
+    rows: Vec<u64> = []
+    wrap: u64 = 0
+    /// The room beside the text, with or without the numbers of the lines, and what Tab types: spaces, or 0 for a tab.
+    gutter: f32 = GUTTER
+    tab: u64 = 2
     /// The width of the widest line.
     cols: u64 = 0
     ascii: bool = true
@@ -137,6 +143,74 @@ priv fn Code.index(mut c: Code) {
         let (a, b) = c.line(row)
         c.cols = std.num.max(c.cols, if c.ascii { b - a } else { text_cols(c.text[a..b]) })
     }
+    c.rows.clear()
+    c.fold(0)
+}
+
+/// Wraps the lines from `first` on.
+priv fn Code.fold(mut c: Code, first: u64) {
+    if c.wrap == 0 { return }
+    for line in first..c.starts.len() {
+        let (a, b) = c.whole_line(line)
+        c.rows.push(a)
+        let from_ = a
+        while true {
+            let to = c.fold_at(from_, b)
+            if to >= b { break }
+            c.rows.push(to)
+            from_ = to
+        }
+    }
+}
+
+/// Where the row that starts at `a` ends, in a line that ends at `b`: after its last space, if there is something before that.
+priv fn Code.fold_at(c: Code, a: u64, b: u64) -> u64 {
+    if c.ascii && b - a <= c.wrap { return b }
+    let to = a
+    if c.ascii { to = a + c.wrap } else {
+        let wide: u64 = 0
+        while to < b {
+            let next = c.text.next_grapheme(to)
+            wide += text_cols(c.text[to..next])
+            if wide > c.wrap && to > a { break }
+            to = next
+        }
+        if to >= b { return b }
+    }
+    let cut = to
+    while cut > a && c.text.byte(cut - 1) != 32 { cut -= 1 }
+    if c.text[a..cut].trim().is_empty() { to } else { cut }
+}
+
+/// How the text is laid out. Keeps the row at the top in view. Says whether something changed.
+pub fn Code.lay(mut c: Code, wrap: u64, gutter: f32, tab: u64) -> bool {
+    if c.wrap == wrap && c.gutter == gutter && c.tab == tab { return false }
+    c.gutter = gutter
+    c.tab = tab
+    if c.wrap != wrap {
+        let above = (c.top / c.lh).to_u64()
+        let at = c.start(std.num.min(above, c.count() - 1))
+        c.wrap = wrap
+        c.rows.clear()
+        c.fold(0)
+        if above > 0 { c.top = c.row_of(at).to_f32() * c.lh }
+        if wrap > 0 { c.left = 0.0 }
+    }
+    true
+}
+
+/// How many rows there are, and where one starts.
+pub fn Code.count(c: Code) -> u64 { if c.wrap == 0 { c.starts.len() } else { c.rows.len() } }
+priv fn Code.start(c: Code, row: u64) -> u64 { if c.wrap == 0 { c.starts[row] } else { c.rows[row] } }
+
+/// Whether a row goes on in the next one.
+fn Code.goes_on(c: Code, row: u64) -> bool { c.wrap > 0 && row + 1 < c.rows.len() && c.text.byte(c.rows[row + 1] - 1) != 10 }
+
+/// The number of the line that starts with this row, from 0.
+pub fn Code.number(c: Code, row: u64) -> Option<u64> {
+    if c.wrap == 0 { return .Some(row) }
+    let line = place_in(c.starts, c.rows[row])
+    if c.starts[line] == c.rows[row] { .Some(line) } else { .None }
 }
 
 /// Adds a line at the end. Over `most` bytes, the older half goes.
@@ -153,6 +227,7 @@ pub fn Code.add_line(mut c: Code, line: str, most: u64) {
     let from_ = c.text.len()
     if from_ > 0 { c.text.push("\n"); c.starts.push(from_ + 1) }
     let first = c.starts.len() - 1
+    if from_ == 0 { c.rows.clear() }
     let at = c.text.len()
     c.text.push(line)
     for i in 0..line.len() {
@@ -161,42 +236,60 @@ pub fn Code.add_line(mut c: Code, line: str, most: u64) {
         if b >= 128 || b == 9 { c.ascii = false }
     }
     c.revision += 1
-    for row in first..c.starts.len() { let (a, b) = c.line(row); c.cols = std.num.max(c.cols, text_cols(c.text[a..b])) }
+    c.fold(first)
+    for row in first..c.starts.len() { let (a, b) = c.whole_line(row); c.cols = std.num.max(c.cols, text_cols(c.text[a..b])) }
 }
 
 /// How far a pane is scrolled down.
 pub fn Code.top_in(c: Code, p: Pane) -> f32 { if c.follow { c.end_in(p) } else { c.top } }
 
-priv fn Code.end_in(c: Code, p: Pane) -> f32 { std.num.max(c.starts.len().to_f32() * p.lh + PAD * 2.0 - p.h, 0.0) }
+priv fn Code.end_in(c: Code, p: Pane) -> f32 { std.num.max(c.count().to_f32() * p.lh + PAD * 2.0 - p.h, 0.0) }
 
-/// The start and end of a line, without its line break.
+/// The start and end of a row, without its line break.
 pub fn Code.line(c: Code, row: u64) -> (u64, u64) {
+    let b = if row + 1 >= c.count() { c.text.len() } else if c.goes_on(row) { c.rows[row + 1] } else { c.start(row + 1) - 1 }
+    (c.start(row), b)
+}
+
+/// The same for a line.
+priv fn Code.whole_line(c: Code, row: u64) -> (u64, u64) {
     let a = c.starts[row]
     let b = if row + 1 < c.starts.len() { c.starts[row + 1] - 1 } else { c.text.len() }
     (a, b)
 }
 
-pub fn Code.row_of(c: Code, at: u64) -> u64 {
+pub fn Code.row_of(c: Code, at: u64) -> u64 { if c.wrap == 0 { place_in(c.starts, at) } else { place_in(c.rows, at) } }
+
+priv fn Code.line_of(c: Code, at: u64) -> (u64, u64) { c.whole_line(place_in(c.starts, at)) }
+
+/// The last of `starts` that isn't after `at`.
+priv fn place_in(starts: Vec<u64>, at: u64) -> u64 {
     let lo: u64 = 0
-    let hi = c.starts.len()
+    let hi = starts.len()
     while hi - lo > 1 {
         let mid = lo + (hi - lo) / 2
-        if c.starts[mid] <= at { lo = mid } else { hi = mid }
+        if starts[mid] <= at { lo = mid } else { hi = mid }
     }
     lo
 }
 
-pub fn Code.col_of(c: Code, at: u64) -> u64 {
-    let a = c.starts[c.row_of(at)]
+pub fn Code.col_of(c: Code, at: u64) -> u64 { c.col_in(c.row_of(at), at) }
+
+/// The column in a row, also for its end, which can be the start of the next one.
+pub fn Code.col_in(c: Code, row: u64, at: u64) -> u64 {
+    let a = c.start(row)
     if c.ascii { at - a } else { text_cols(c.text[a..at]) }
 }
 
+/// The last place in a row where the caret can be. The end of a row that goes on is in the next one.
+priv fn Code.end_of(c: Code, row: u64) -> u64 { let b = c.line(row).1; if c.goes_on(row) { c.before(b) } else { b } }
+
 /// The offset nearest to a row and column.
 pub fn Code.at(c: Code, row: f32, col: f32) -> u64 {
-    let last = c.starts.len() - 1
+    let last = c.count() - 1
     if row < 0.0 { return 0 }
     if row.to_u64() > last { return c.text.len() }
-    let (a, b) = c.line(row.to_u64())
+    let (a, b) = (c.start(row.to_u64()), c.end_of(row.to_u64()))
     let want = std.num.max(col + 0.5, 0.0).to_u64()
     if c.ascii { return std.num.min(a + want, b) }
     let at = a
@@ -270,7 +363,7 @@ pub fn Code.cut(mut c: Code) {
 }
 
 priv fn Code.newline(mut c: Code) {
-    let (a, b) = c.line(c.row_of(c.selection().0))
+    let (a, b) = c.line_of(c.selection().0)
     let end = a
     while end < b && end < c.selection().0 && (c.text.byte(end) == 32 || c.text.byte(end) == 9) { end += 1 }
     c.insert("\n${c.text[a..end]}", .None)
@@ -305,14 +398,14 @@ priv fn Code.go(mut c: Code, at: u64, extend: bool) {
 
 /// The whole rows that fit.
 priv fn Pane.rows(p: Pane) -> u64 { std.num.max((p.h - PAD * 2.0) / p.lh, 1.0).to_u64() }
-priv fn Pane.text_w(p: Pane) -> f32 { std.num.max(p.w - GUTTER - PAD, p.cw) }
+priv fn Code.text_w(c: Code, p: Pane) -> f32 { std.num.max(p.w - c.gutter - PAD, p.cw) }
 
 priv fn Code.clamp(mut c: Code, p: Pane) {
     c.lh = p.lh
-    let tall = c.starts.len().to_f32() * p.lh + PAD * 2.0
-    let wide = (c.cols + 2).to_f32() * p.cw
+    let tall = c.count().to_f32() * p.lh + PAD * 2.0
+    let wide = if c.wrap > 0 { 0.0 } else { (c.cols + 2).to_f32() * p.cw }
     c.top = std.num.clamp(c.top, 0.0, std.num.max(tall - p.h, 0.0))
-    c.left = std.num.clamp(c.left, 0.0, std.num.max(wide - p.text_w(), 0.0))
+    c.left = std.num.clamp(c.left, 0.0, std.num.max(wide - c.text_w(p), 0.0))
 }
 
 /// Scrolls until the caret is in view.
@@ -322,7 +415,7 @@ priv fn Code.reveal(mut c: Code, p: Pane) {
     if y + p.lh + PAD * 2.0 > c.top + p.h { c.top = y + p.lh + PAD * 2.0 - p.h }
     let x = c.col_of(c.caret).to_f32() * p.cw
     if x < c.left { c.left = x }
-    if x + p.cw * 2.0 > c.left + p.text_w() { c.left = x + p.cw * 2.0 - p.text_w() }
+    if x + p.cw * 2.0 > c.left + c.text_w(p) { c.left = x + p.cw * 2.0 - c.text_w(p) }
     c.clamp(p)
 }
 
@@ -359,7 +452,7 @@ priv fn Code.do_act(mut c: Code, a: Act, p: Pane) {
                 if at < c.text.len() && word_byte(c.text.byte(at)) { c.caret = c.word_right(at) }
                 if at > 0 && word_byte(c.text.byte(at - 1)) { c.anchor = c.word_left(at) }
             } else if clicks >= 3 {
-                let (from_, to) = c.line(c.row_of(at))
+                let (from_, to) = c.line_of(at)
                 c.anchor = from_
                 c.caret = to
             }
@@ -388,17 +481,17 @@ priv fn Code.press(mut c: Code, key: ui.KeyIn, mods: ui.Mods, p: Pane) {
             c.go(to, mods.shift)
         }
         .Right => {
-            let to = if ends { c.line(row).1 } else if words { c.word_right(c.caret) }
+            let to = if ends { c.end_of(row) } else if words { c.word_right(c.caret) }
                 else if a != b && !mods.shift { b } else { c.after(c.caret) }
             c.go(to, mods.shift)
         }
         .Up | .PageUp => c.go(if ends || row < step { 0 } else { c.at((row - step).to_f32(), col) }, mods.shift)
         .Down | .PageDown => c.go(if ends { c.text.len() } else { c.at((row + step).to_f32(), col) }, mods.shift)
         .Home => c.go(if mods.cmd { 0 } else { c.line(row).0 }, mods.shift)
-        .End => c.go(if mods.cmd { c.text.len() } else { c.line(row).1 }, mods.shift)
+        .End => c.go(if mods.cmd { c.text.len() } else { c.end_of(row) }, mods.shift)
         .Enter => c.newline()
         .Space => c.insert(" ", .Typed)
-        .Tab => c.insert("  ", .Typed)
+        .Tab => c.insert(if c.tab == 0 { "\t" } else { std.text.repeat(" ", c.tab) }, .Typed)
         .Backspace => {
             let to = if ends { c.line(row).0 } else if words { c.word_left(a) } else { c.before(a) }
             if a != b { c.cut() } else { c.splice(to, a, "", .Erased) }
@@ -425,10 +518,28 @@ priv fn Code.press(mut c: Code, key: ui.KeyIn, mods: ui.Mods, p: Pane) {
     }
 }
 
-/// Splits a line into coloured parts, from the line's start.
-pub fn Code.color(c: Code, row: u64, mut out: Vec<syntax.Span>) {
-    out.clear()
+/// The colours of the line that was coloured last. Its other rows don't have to read it again.
+pub struct Coloured { line: Option<u64> = .None, spans: Vec<syntax.Span> = [] }
+
+/// Splits a row into coloured parts, from the row's start.
+pub fn Code.color(c: Code, row: u64, mut had: Coloured, mut out: Vec<syntax.Span>) {
     let (a, b) = c.line(row)
+    let (from_, to) = c.line_of(a)
+    if from_ == a && to == b { c.color_line(from_, to, mut out); return }
+    if had.line != .Some(from_) {
+        c.color_line(from_, to, mut had.spans)
+        had.line = .Some(from_)
+    }
+    out.clear()
+    for x in had.spans {
+        let l = std.num.max(from_ + x.start, a)
+        let r = std.num.min(from_ + x.end, b)
+        if l < r { out.push(syntax.Span { start: l - a, end: r - a, tone: x.tone }) }
+    }
+}
+
+priv fn Code.color_line(c: Code, a: u64, b: u64, mut out: Vec<syntax.Span>) {
+    out.clear()
     if a == b { return }
     let n = b - a
     if n > COLOR_MAX || c.lang.is_empty() {

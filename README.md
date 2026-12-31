@@ -157,6 +157,15 @@ Both are in Settings too, and the app remembers them.
 
 If there is no font with that name, or its letters aren't equally wide, the app says so and uses the built-in one.
 
+## How text is shown
+
+These are in Settings, for the text of requests and replies:
+
+- **Wrap long lines** shows a long line on as many rows as it needs, so you don't have to scroll sideways. It is off at first.
+- **Line numbers** can be turned off.
+- **Indentation** is 2 spaces, 4 spaces or a tab. It is what the Tab key types, and how JSON in replies is laid out.
+- **Lay out JSON** puts each value of a JSON reply on its own line. Turn it off to see a reply as the server sent it. Save always keeps the exact bytes.
+
 ## Back up and restore
 
 1. Open Settings.

@@ -85,6 +85,11 @@ pub enum Msg {
     /// Another colour, by its place in `COLOURS`, or the name of a font.
     Colour(u64)
     Font(str)
+    /// How text is shown.
+    Wrap(bool)
+    Numbers(bool)
+    Indent(u64)
+    LayOut(bool)
     /// Waits for new keys for one of the `DEEDS`, or stops waiting. Then come the keys that were pressed.
     Change(Option<u64>)
     Press { key: ui.KeyIn, mods: ui.Mods }
@@ -270,6 +275,9 @@ pub struct App {
     live: Option<transfuse.Events> = .None
     cut: bool = false
     reply: transfuse.Code = transfuse.Code { editable: false }
+    /// The width of the window and of a letter in requests and replies, once they are known.
+    room_w: f32 = 0.0
+    letter_w: f32 = 0.0
     reply_head: transfuse.Code = transfuse.Code { lang: "headers", editable: false }
     answer: Which = .Reply
     /// Something was typed since the last save, and a save is on its way.
@@ -755,6 +763,10 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
         }
         .Colour(i) => { s.choices.colour = i; s.keep_choices() }
         .Font(name) => { s.choices.font = move name; s.keep_choices() }
+        .Wrap(on) => { s.choices.wrap = on; s.keep_choices() }
+        .Numbers(on) => { s.choices.numbers = on; s.keep_choices() }
+        .Indent(n) => { s.choices.indent = n; s.keep_choices(); s.show_again() }
+        .LayOut(on) => { s.choices.laid = on; s.keep_choices(); s.show_again() }
         .Change(i) => {
             s.catching = i
             if i is .Some(i) { cmds.focus(change_id(i)) }
@@ -1150,7 +1162,7 @@ fn App.arrived(mut s: App, r: transfuse.Reply) {
     s.reply_head = transfuse.Code.of(r.head.replace("\r\n", "\n").trim(), "headers", false)
     // Its events are on show already.
     if std.mem.replace(mut s.live, .None) is .Some(_) { return }
-    let shown = r.readable()
+    let shown = r.readable_as(s.choices.laid, s.choices.indent)
     s.reply = if shown is .Some((text, lang)) { transfuse.Code.of(text, lang, false) }
         else { transfuse.Code.of("This reply isn't text. Click Save to keep it as a file.", "", false) }
 }
@@ -1397,6 +1409,45 @@ fn phone(mut s: App, mut rpc: Option<transfuse.Rpc>, exe: str) -> bool needs { s
 
 /// How long to wait before looking for more from a WebSocket. A quiet one can stay open all day.
 fn talk_wait(s: App) -> u64 needs { std.sys.Clock } { if transfuse.now_ms() < s.talk.last_ms + 1000 { LOOK_MS } else { 30 } }
+
+/// Shows the reply with the settings of now.
+priv fn App.show_again(mut s: App) {
+    let .Some(got) = s.result else { return }
+    // Messages, a list of what was imported and errors stay as they are.
+    if got.status == 0 || !got.rpc.is_empty() || s.imported || s.live is .Some(_) || !(s.reply.lang == "json" || s.reply.lang.is_empty()) { return }
+    let body = if s.raw is .Some(raw) { raw.clone() } else { std.bytes.of_str(s.reply.text) }
+    let r = transfuse.Reply { status: got.status, head: s.reply_head.text.clone(), body }
+    // The next reply in another encoding will be right.
+    if !r.encoding().is_empty() { return }
+    if r.readable_as(s.choices.laid, s.choices.indent) is .Some((text, lang)) {
+        s.reply = transfuse.Code.of(text, lang, false)
+        s.raw = .None
+        s.keep_raw(move r.body)
+    }
+}
+
+/// Lays every text out for the room it has. Says whether something changed.
+fn App.fit(mut s: App) -> bool {
+    let (w, cw) = (s.room_w, s.letter_w)
+    let c = s.choices
+    let gutter = if c.numbers { transfuse.GUTTER } else { 14.0 }
+    let ask = s.ask_w(w)
+    let answer = w - s.layout.side_in(w) - ask - 1.0
+    // One column stays free for the caret.
+    let ask = if c.wrap && cw > 0.0 { std.num.max((ask - gutter - transfuse.PAD) / cw, 11.0).to_u64() - 1 } else { 0 }
+    let list = if c.wrap && cw > 0.0 { std.num.max((answer - 24.0 - gutter - transfuse.PAD) / cw, 11.0).to_u64() - 1 } else { 0 }
+    let answer = if c.wrap && cw > 0.0 { std.num.max((answer - gutter - transfuse.PAD) / cw, 11.0).to_u64() - 1 } else { 0 }
+    let new = s.headers.lay(ask, gutter, c.indent)
+    new = s.body.lay(ask, gutter, c.indent) || new
+    new = s.vars.lay(ask, gutter, c.indent) || new
+    new = s.query.lay(ask, gutter, c.indent) || new
+    new = s.query_vars.lay(ask, gutter, c.indent) || new
+    new = s.example.lay(answer, gutter, c.indent) || new
+    new = s.reply.lay(answer, gutter, c.indent) || new
+    new = s.reply_head.lay(answer, gutter, c.indent) || new
+    new = s.run.log.lay(list, gutter, c.indent) || new
+    s.mock.log.lay(list, gutter, c.indent) || new
+}
 
 /// Keeps the bytes of the reply on show for Save. They can be 256 MB, so not if the text on show is the same.
 fn App.keep_raw(mut s: App, move body: Vec<u8>) {
@@ -1888,6 +1939,7 @@ pub fn main() -> u8 {
                 { mut s, move msg, mut cmds =>
                     s.now = transfuse.local_s()
                     s.update(move msg, mut cmds)
+                    let _ = s.fit()
                     if s.copied is .Some(text) {
                         let _ = ui.engine.host_clipboard_write(host, text)
                         s.copied = .None
@@ -1926,6 +1978,10 @@ pub fn main() -> u8 {
             if phone(mut s, mut rpc, exe) { r.invalidate(ui.app.MAIN) }
             if serve_mock(mut s, mut mock) { r.invalidate(ui.app.MAIN) }
             if look(mut s, mut asked) { r.invalidate(ui.app.MAIN) }
+            let mono = s.mono()
+            let _ = r.with_window(ui.app.MAIN, { mut w => s.letter_w = w.measure_text("00000000000000000000", mono.size_pt, mono.face, "") / 20.0 })
+            s.room_w = info.w
+            if s.fit() { r.invalidate(ui.app.MAIN) }
         }
     }
     0

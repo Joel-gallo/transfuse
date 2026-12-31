@@ -74,3 +74,67 @@ test "pictures and marks take the columns that they show in" {
     assert cells("\"a 🎉b") == [("\"a ", 3u64), ("🎉", 2), ("b", 1)]
     assert cells("سلام") == [("سلام", 4u64)] && cells("").is_empty() && cells("👋🏽🎉") == [("👋🏽", 2u64), ("🎉", 2)]
 }
+
+test "a long line goes on in the next row" {
+    let c = Code.of("one two three\n\nabcdefghijkl", "", true)
+    assert c.lay(8, 14.0, 4) && !c.lay(8, 14.0, 4)
+    let rows: Vec<str> = []
+    for i in 0..c.count() { let (a, b) = c.line(i); rows.push(c.text[a..b].clone()) }
+    assert rows == ["one two ", "three", "", "abcdefgh", "ijkl"]
+    assert c.number(0) == .Some(0) && c.number(1) is .None && c.number(2) == .Some(1) && c.number(3) == .Some(2) && c.number(4) is .None
+    assert c.row_of(7) == 0 && c.row_of(8) == 1 && c.row_of(13) == 1 && c.row_of(14) == 2
+    // The end of a row that goes on is before its last character, so the caret stays in the row.
+    c.act(.Press { row: 0.0, col: 99.0, clicks: 1, extend: false }, Pane {})
+    assert c.caret == 7
+    key(mut c, .Down)
+    assert c.caret == 13
+    key(mut c, .Home)
+    assert c.caret == 8
+    key(mut c, .Up)
+    assert c.caret == 0
+    key(mut c, .End)
+    assert c.caret == 7
+    // Three clicks take the whole line.
+    c.act(.Press { row: 1.0, col: 1.0, clicks: 3, extend: false }, Pane {})
+    assert c.selected() == "one two three"
+    // Typing lays the line and the ones after it out again.
+    c.act(.Key { key: .Home, mods: CMD }, Pane {})
+    typed(mut c, "a ")
+    assert c.count() == 6 && c.text[c.line(0).0..c.line(0).1] == "a one " && c.line(1) == (6, 10)
+    c.act(.Key { key: .End, mods: CMD }, Pane {})
+    key(mut c, .Tab)
+    assert c.text.ends_with("ijkl    ")
+    assert c.lay(0, 46.0, 0) && c.count() == 3 && c.number(2) == .Some(2)
+    key(mut c, .Tab)
+    assert c.text.ends_with("    \t")
+}
+
+test "wrapping never cuts a wide character, and keeps the colours and the place" {
+    let c = Code.of("日本日本日本", "", true)
+    let _ = c.lay(5, 14.0, 2)
+    assert c.count() == 3 && c.line(1) == (6, 12)
+    let j = Code.of("{\"name\": \"a long text here\"}", "json", false)
+    let _ = j.lay(12, 14.0, 2)
+    let out: Vec<syntax.Span> = []
+    let whole: Vec<syntax.Span> = []
+    let had = Coloured {}
+    let first = Coloured {}
+    Code.of(j.text, "json", false).color(0, mut first, mut whole)
+    for row in 0..j.count() {
+        j.color(row, mut had, mut out)
+        let (a, b) = j.line(row)
+        for x in out {
+            assert x.end <= b - a && x.start < x.end
+            let same = false
+            for y in whole { if y.start <= a + x.start && a + x.end <= y.end && y.tone == x.tone { same = true } }
+            assert same
+        }
+    }
+    let long = ""
+    for i in 0..100u64 { long.push("line $i has a few words\n") }
+    let l = Code.of(long, "", false)
+    l.top = 50.0 * LINE_H
+    let _ = l.lay(10, 46.0, 2)
+    let (a, _b) = l.line((l.top / LINE_H).to_u64())
+    assert l.text[a..l.text.len()].starts_with("line 50 ")
+}

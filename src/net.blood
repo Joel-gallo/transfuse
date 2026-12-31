@@ -229,15 +229,36 @@ pub fn Reply.decode(mut r: Reply) needs { Keys } {
     if Keys.utf8(std.bytes.of_str(name), r.body, mut out) == n { r.raw = std.mem.replace(mut r.body, move out) }
 }
 
+/// JSON with each value on its own line, `indent` spaces further in than what it belongs to, or a tab for 0.
+priv fn laid_out(text: str, indent: u64) -> Option<str> {
+    let out: Option<str> = try std.json.format_pretty_with(text, std.json.PrettyOptions { indent: std.num.max(indent, 1) })
+    let out = out?
+    if indent > 0 { return .Some(out) }
+    // No line starts inside a text, so the spaces in front are only the layout.
+    let tabbed = ""
+    for line in out.split("\n") {
+        let n: u64 = 0
+        while n < line.len() && line.byte(n) == 32 { n += 1 }
+        if !tabbed.is_empty() { tabbed.push("\n") }
+        tabbed.push(std.text.repeat("\t", n))
+        tabbed.push(line[n..line.len()])
+    }
+    .Some(tabbed)
+}
+
 /// The body as text to read, with JSON laid out, and the language to colour it as.
 /// `.None` if it isn't text.
-pub fn Reply.readable(r: Reply) -> Option<(str, str)> {
+pub fn Reply.readable(r: Reply) -> Option<(str, str)> { r.readable_as(true, 2) }
+
+/// The same with JSON as it came, or with another indentation.
+pub fn Reply.readable_as(r: Reply, laid: bool, indent: u64) -> Option<(str, str)> {
     for i in 0..std.num.min(r.body.len(), 4096) { if r.body[i] == 0 { return .None } }
     let text = std.text.from_utf8_lossy(r.body)
     let kind = r.header("content-type")
     let head = text.trim()
     if kind.contains("json") || head.starts_with("{") || head.starts_with("[") {
-        if (try std.json.format_pretty(text)) is .Ok(pretty) { return .Some((pretty, "json")) }
+        if !laid { return .Some((text, "json")) }
+        if laid_out(text, indent) is .Some(pretty) { return .Some((pretty, "json")) }
     }
     .Some((text, if kind.contains("javascript") { "js" } else if kind.contains("json") { "json" } else { "" }))
 }

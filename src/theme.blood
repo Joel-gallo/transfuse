@@ -39,7 +39,13 @@ pub const COLOURS: [str; 6] = ["Red", "Orange", "Green", "Blue", "Purple", "Grey
 /// What the user chose for the window, in the file `.view`. `colour` is a place in `COLOURS`, and `chords` are the keys for `DEEDS`.
 /// An empty `font` is the built-in one.
 @derive(Eq)
-pub struct Choices { zoom: u64 = 100, text: u64 = 125, colour: u64 = 0, font: str = "", chords: [Chord; 7] = CHORDS }
+pub struct Choices { zoom: u64 = 100, text: u64 = 125, colour: u64 = 0, font: str = "", chords: [Chord; 7] = CHORDS
+    /// Whether long lines are wrapped, lines have numbers and JSON in replies is laid out, and one of the `INDENTS`.
+    wrap: bool = false, numbers: bool = true, laid: bool = true, indent: u64 = 2
+}
+
+/// Spaces, or 0 for a tab.
+pub const INDENTS: [u64; 3] = [2, 4, 0]
 
 /// The next size up or down in a list, or the same one at its end.
 pub fn step(list: [u64], now: u64, up: bool) -> u64 {
@@ -58,6 +64,8 @@ pub fn choices_in(folder: str) -> Choices needs { std.sys.Fs } {
         for n in ZOOMS { if line == "zoom $n" { s.zoom = n } }
         for n in TEXTS { if line == "text $n" { s.text = n } }
         for i in 0..COLOURS.len() { if line == "colour ${COLOURS[i]}" { s.colour = i } }
+        match line { "wrap on" => s.wrap = true, "numbers off" => s.numbers = false, "json raw" => s.laid = false, _ => {} }
+        for n in INDENTS { if line == "indent $n" { s.indent = n } }
         if line.starts_with("font ") { s.font = line["font ".len()..line.len()].trim().clone() }
         for i in 0..DEEDS.len() {
             let start = "keys ${DEED_WORDS[i]} "
@@ -73,6 +81,10 @@ pub fn choices_in(folder: str) -> Choices needs { std.sys.Fs } {
 pub fn keep_choices(folder: str, s: Choices) -> bool needs { std.sys.Fs } {
     let out = "zoom ${s.zoom}\ntext ${s.text}\ncolour ${COLOURS[s.colour]}\n"
     if !s.font.trim().is_empty() { out.push("font ${s.font.trim()}\n") }
+    if s.wrap { out.push("wrap on\n") }
+    if !s.numbers { out.push("numbers off\n") }
+    if !s.laid { out.push("json raw\n") }
+    if s.indent != 2 { out.push("indent ${s.indent}\n") }
     for i in 0..DEEDS.len() { if s.chords[i] != CHORDS[i] { out.push("keys ${DEED_WORDS[i]} ${s.chords[i].line()}\n") } }
     let done: Option<()> = try replace_file(std.path.join(folder, VIEW), out)
     done is .Some(_)
