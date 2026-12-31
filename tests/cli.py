@@ -2,6 +2,7 @@
 import atexit
 import concurrent.futures
 import http.client
+import json
 import os
 import socket
 import subprocess
@@ -9,6 +10,7 @@ import sys
 import tempfile
 import threading
 import time
+import xml.etree.ElementTree
 
 home = tempfile.mkdtemp()
 box = os.path.join(home, "Transfuse")
@@ -69,6 +71,29 @@ code, out, err = run("run", "Checks")
 lines = out.splitlines()
 assert code == 1 and lines[0].startswith("FAIL  200  GET  Checks/Bad") and "Check failed: users[0].name is Bob. It is Ada Lovelace." in out and "s3cret" not in out, out
 assert lines[1].startswith("ok    418  GET  Checks/Good") and lines[1].endswith("  2 checks passed") and lines[2].startswith("ok    200") and lines[2].endswith("  1 check passed"), out
+
+# An order of your own, stopping at a failure, and reports.
+put(box + "/Smoke.run", "\ufeff# Sign in first\r\n\r\nshop/2 é cleanup\r\nShop/1 Sign in\r\nShop\r\nRows/Get\r\n")
+code, out, err = run("run", "Smoke.run", "--report", "r.xml")
+lines = out.splitlines()
+assert code == 1 and not err and [" ".join(l.split("  ")[-2:-1]) for l in lines[:2]] == ["Shop/1 Sign in", "Shop"], out + err
+assert "Rows/Get" in lines[2] and lines[3].startswith("ok    200  GET  Shop/2 é  ") and lines[4] == "4 requests, 2 failed. Environment: Local", out
+suite = xml.etree.ElementTree.parse(home + "/r.xml").getroot()[0]
+assert suite.attrib == {"name": "Smoke.run", "tests": "4", "failures": "2", "errors": "0", "skipped": "0"} and [c.get("name") for c in suite] == ["Shop/1 Sign in", "Shop", "Rows/Get", "Shop/2 é"]
+assert [len(c) for c in suite] == [0, 1, 1, 0] and "{{path}} has no value" in suite[2][0].get("message") and "s3cret" not in open(home + "/r.xml", encoding="utf-8").read()
+code, out, err = run("run", "Smoke.run", "--bail", "--report=r.json", "--data", "rows.json") if not put(home + "/rows.json", '[{"path": "users"}, {"path": "x"}]') else None
+lines = out.splitlines()
+assert code == 1 and len(lines) == 4 and "FAIL  row 1  418  GET  Shop  " in lines[1] and "row 1  200  GET  Shop/2 é  " in lines[2], out + err
+assert lines[3] == "3 requests for 2 rows, 1 failed, 5 not sent. Environment: Local", out
+got = json.load(open(home + "/r.json", encoding="utf-8"))
+assert (got["sent"], got["failed"], got["skipped"], got["environment"]) == (3, 1, 5, "Local") and [r["result"] for r in got["requests"]] == ["passed", "failed", "skipped", "passed"] + ["skipped"] * 4, got
+code, out, err = run("run", "Odd", "--bail")
+assert code == 1 and out.splitlines()[1] == "1 request, 1 failed, 3 not sent. Environment: Local", out
+put(box + "/Wrong.run", "Shop\n\nNope cleanup\n")
+put(box + "/Empty.run", "# nothing\n")
+for words, why in [(["Wrong.run"], "line 3: there is no request named Nope"), (["Empty.run"], "line 1"), (["Nope.run"], "There is no file Nope.run"), (["Shop", "--report", "r.txt"], ".xml or .json"), (["Shop/", "--report", "no/r.xml"], "Could not save")]:
+    code, out, err = run("run", *words)
+    assert code == 2 and why in err, (words, code, out, err)
 
 # gRPC, with the servers of tests/grpc. Go builds these first.
 end = time.time() + 90

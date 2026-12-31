@@ -388,6 +388,9 @@ transfuse run Shop                          # a folder
 transfuse run "Shop/List users"             # one request
 transfuse run Shop --env Production         # with an environment
 transfuse run Shop --data users.csv         # once for each row of a file
+transfuse run Smoke.run                     # requests in an order of your own
+transfuse run Shop --bail                   # stops after the first request that fails
+transfuse run Shop --report results.xml     # also saves the results, as JUnit or JSON
 transfuse run Shop --dir ./api              # requests from another folder than ~/Transfuse
 transfuse mock Shop                         # a mock server for a folder
 transfuse --help
@@ -418,6 +421,34 @@ FAIL  404  GET  Shop/2 List  41 ms
 - **In Git:** if the folder with the requests is in a repository, add `.tokens`, `.cookies`, `.proxy`, `.certificates`, `.certs`, `.history` and any `.env` file with secrets to `.gitignore`.
 - **Mock server:** `transfuse mock Shop` answers on port 4010, or on the next free one, until you press Ctrl-C. `--port 5000` chooses another. It prints a line for each request, and reads your files again when they change.
 - It never looks for updates and doesn't add to the history.
+
+### In an order of your own
+
+A folder is sent in the order of its names. For another order, or for requests from more than one folder, write a list:
+
+1. Make a text file in `~/Transfuse`, or in the folder you use with `--dir`. Its name ends in `.run`, such as `Smoke.run`.
+2. Write the name of one request on each line, as the app shows it. A line that starts with `#` is a comment.
+3. Add `cleanup` after a request that should be sent last, such as one that deletes what the others made.
+4. Run it with `transfuse run Smoke.run`.
+
+```
+# Buys something and removes it again
+Shop/Sign in
+Shop/Orders/Create
+Shop/Orders/Read
+Shop/Orders/Delete  cleanup
+```
+
+- **After a failure**, the run goes on, so you see everything that is wrong. Add `--bail` to stop at the first failure. That helps when the other requests need the one that failed, such as a sign-in. Requests with `cleanup` are still sent.
+- With `--data`, the whole list is sent for each row. `--bail` then also leaves out the rows that come after.
+- If a name in the list is wrong, nothing is sent, and the command says which line it is.
+- A backup includes these lists. The window doesn't show them.
+
+### Reports
+
+`--report results.xml` saves the results as JUnit, which most CI services can show. `--report results.json` saves them as JSON. The folder for the file has to be there already.
+
+A report has the name, status, time and result of each request, and what was wrong. It has the same [limits for secrets](#run-from-the-command-line) as the lines in the terminal, so there are no headers or bodies in it.
 
 ### In GitHub Actions
 

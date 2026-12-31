@@ -10,3 +10,23 @@ test "a printed line has no secrets and nothing for a terminal to act on" {
     assert without_secrets("a.test s3cret r9 b@a.test pw", vars, late) == "a.test $HIDDEN $HIDDEN b@a.test $HIDDEN"
     assert printable("a\n::b\u{1B}[2Jé\u{9B}") == "a ::b [2Jé "
 }
+
+test "a list says the order, and what cleans up last" {
+    let list: Vec<Saved> = []
+    for name in ["Shop/In", "Shop/Out", "Do cleanup"] { list.push(Saved { name: name.clone(), request: Request {} }) }
+    match run_list("Shop/Out  cleanup\n# the start\n\n shop/in\r\nDo cleanup\nShop/In\n", list) {
+        .Ok((names, main)) => assert names == ["Shop/In", "Do cleanup", "Shop/In", "Shop/Out"] && main == 3
+        .Err(why) => std.test.assert_eq_str("list", why, "")
+    }
+    for (text, want) in [("Shop/In\nNope\n", "line 2: there is no request named Nope."), ("Shop/Out cleanup\n", "line 1: write the name of a request, such as Shop/List.")] {
+        match run_list(text, list) { .Ok(_) => assert false, .Err(why) => std.test.assert_eq_str("list", why, want) }
+    }
+}
+
+test "a report can hold any name" {
+    let done: Vec<Ran> = [Ran { name: "A<b> & \"c\"", well: true, shown: "200", method: "GET", micros: 1_234_567 }, Ran { name: "D", shown: "---", method: "GET", more: "no\u{1b}reply" }, Ran { name: "E", more: "Not sent." }]
+    let text = junit("Shop", done, 1, 1, false)
+    assert text.contains("name=\"A&lt;b&gt; &amp; &quot;c&quot;\" time=\"1.234\"></testcase>") && text.contains("<failure message=\"---  no reply\"/>") && text.contains("<skipped message=\"Not sent.\"/>")
+    let read: Option<std.json.Value> = try std.json.decode_value_bytes(std.bytes.of_str(json_report("Shop", "Local", done, 1, 1)), 20)
+    assert read is .Some(_)
+}

@@ -18,7 +18,7 @@ priv fn belongs(name: str) -> bool {
         if part.is_empty() || part.starts_with(".") { return false }
         for c in part.chars() { if c < 32 || c == '\\' || c == ':' { return false } }
     }
-    name.ends_with(".http") || name.ends_with(".env")
+    name.ends_with(".http") || name.ends_with(".env") || name.ends_with(RUN_LIST)
 }
 
 /// Every file that belongs in a backup. It fails if one can't be read, so that a backup never lacks one unnoticed.

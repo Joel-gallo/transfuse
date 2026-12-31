@@ -9,11 +9,14 @@ pub const USAGE: str = """
       transfuse mock FOLDER [options] answers with the examples of a folder, for an app you build
       transfuse mcp                   lets AI tools use your requests
 
-    NAME is a folder such as Shop, or a request such as Shop/List.
+    NAME is a folder such as Shop, a request such as Shop/List, or a list such as
+    Smoke.run: a text file with one request on each line, in the order to send them.
 
     Options of run:
       --env NAME     the environment to use, instead of the one chosen in the window
       --data FILE    run once for each row of a CSV or JSON file
+      --bail         stop after the first request that fails
+      --report FILE  save the results, as .xml (JUnit) or .json
       --dir PATH     the folder with the requests, instead of ~/Transfuse
       --help         shows this
 
@@ -48,6 +51,8 @@ pub fn run_command(words: Vec<str>, home: str, mock: bool, exe: str) -> u8 needs
     let env: Option<str> = .None
     let data = ""
     let port = ""
+    let bail = false
+    let report = ""
     let i: u64 = 0
     while i < words.len() {
         let eq = if words[i].starts_with("--") { words[i].find("=") ?? words[i].len() } else { words[i].len() }
@@ -59,14 +64,16 @@ pub fn run_command(words: Vec<str>, home: str, mock: bool, exe: str) -> u8 needs
             i += 1
             continue
         }
-        if word != "--env" && word != "--dir" && word != (if mock { "--port" } else { "--data" }) { return wrong("There is no option $word.") }
+        if words[i] == "--bail" && !mock { bail = true; i += 1; continue }
+        if word != "--env" && word != "--dir" && word != (if mock { "--port" } else { "--data" }) && (mock || word != "--report") { return wrong("There is no option $word.") }
         let value = words[i][std.num.min(eq + 1, words[i].len())..words[i].len()].clone()
         if eq == words[i].len() && i + 1 < words.len() { i += 1; value = words[i].clone() }
         if value.is_empty() { return wrong("$word needs a value.") }
-        match word { "--env" => env = .Some(value), "--data" => data = value, "--port" => port = value, _ => folder = value }
+        match word { "--env" => env = .Some(value), "--data" => data = value, "--port" => port = value, "--report" => report = value, _ => folder = value }
         i += 1
     }
     if target.is_empty() { return wrong(if mock { "Say which folder to use." } else { "Say which folder or request to run." }) }
+    if !report.is_empty() && !report.ends_with(".xml") && !report.ends_with(".json") { return wrong("The name of a report ends in .xml or .json.") }
     let there: Option<bool> = try std.sys.Fs.exists(folder)
     let loaded: Option<Vec<Saved>> = try load(folder)
     let .Some(list) = loaded else { return wrong("Could not read $folder.") }
@@ -77,6 +84,12 @@ pub fn run_command(words: Vec<str>, home: str, mock: bool, exe: str) -> u8 needs
     for s in list { if !mock && same_name(s.name, target) { names = [s.name.clone()] } }
     while target.ends_with("/") { target = target[0..target.len() - 1].clone() }
     if names.is_empty() { names = in_folder(list, target, !mock) }
+    // The requests from here on clean up, so they are sent even after a failure.
+    let main = names.len()
+    if names.is_empty() && !mock && target.ends_with(RUN_LIST) {
+        let .Some(text) = read_text(std.path.join(folder, target)) else { return wrong("There is no file $target in $folder.") }
+        match run_list(text, list) { .Ok((all, n)) => { names = all.clone(); main = n }, .Err(why) => return wrong("$target, $why") }
+    }
     if names.is_empty() { return wrong("There is no folder ${if mock { "" } else { "or request " }}named $target in $folder.") }
     let used = chosen_env(folder)
     if env is .Some(want) {
@@ -89,22 +102,97 @@ pub fn run_command(words: Vec<str>, home: str, mock: bool, exe: str) -> u8 needs
     if !data.is_empty() { match read_data(data) { .Ok(got) => rows = move got, .Err(why) => return wrong(why) } }
 
     let first = Carry { env: used.clone(), exe: .Some(exe.clone()) }
+    let done: Vec<Ran> = []
     let sent: u64 = 0
     let bad: u64 = 0
+    let stop = false
     for i in 0..rows.len() {
         let carry = first.with_row(rows[i])
-        for name in names {
+        let over = stop
+        for k in 0..names.len() {
             for s in list {
-                if s.name != name { continue }
-                let (well, line) = run_line(folder, s, mut carry)
+                if s.name != names[k] { continue }
+                if over || (stop && k < main) { done.push(Ran { name: s.name.clone(), row: i + 1, more: "Not sent, because a request before it failed." }); continue }
+                let r = run_one(folder, s, mut carry)
+                r.row = i + 1
                 sent += 1
-                if !well { bad += 1 }
-                say(printable("${if well { "ok  " } else { "FAIL" }}  ${if data.is_empty() { "" } else { "row ${i + 1}  " }}$line"))
+                if !r.well { bad += 1; stop = stop || bail }
+                say(printable("${if r.well { "ok  " } else { "FAIL" }}  ${if data.is_empty() { "" } else { "row ${i + 1}  " }}${r.line()}"))
+                done.push(r)
             }
         }
     }
-    say(printable("${if sent == 1 { "1 request" } else { "$sent requests" }}${if data.is_empty() { "" } else { " for ${rows.len()} rows" }}, $bad failed. ${if used.is_empty() { "No environment was used." } else { "Environment: $used" }}"))
+    let left = done.len() - sent
+    say(printable("${if sent == 1 { "1 request" } else { "$sent requests" }}${if data.is_empty() { "" } else { " for ${rows.len()} rows" }}, $bad failed${if left == 0 { "" } else { ", $left not sent" }}. ${if used.is_empty() { "No environment was used." } else { "Environment: $used" }}"))
+    if !report.is_empty() {
+        let text = if report.ends_with(".xml") { junit(target, done, bad, left, !data.is_empty()) } else { json_report(target, used, done, bad, left) }
+        let saved: Option<()> = try std.sys.Fs.write(report, std.bytes.of_str(text))
+        if saved is .None { return wrong("Could not save $report.") }
+    }
     if bad == 0 { 0 } else { 1 }
+}
+
+/// A list of requests, in the order to send them. It is a text file among the requests.
+pub const RUN_LIST: str = ".run"
+
+/// The names in such a list, with the ones that clean up last, and how many come before those.
+pub fn run_list(text: str, list: Vec<Saved>) -> Result<(Vec<str>, u64), str> {
+    let names: Vec<str> = []
+    let last: Vec<str> = []
+    let n: u64 = 0
+    for line in text.lines() {
+        n += 1
+        let want = line.trim().clone()
+        if want.is_empty() || want.starts_with("#") { continue }
+        let cut = if want.ends_with(" cleanup") { want[0..want.len() - 8].trim().clone() } else { "" }
+        let found = false
+        for s in list {
+            // A request can have that word in its own name.
+            if same_name(s.name, want) { names.push(s.name.clone()); found = true } else if same_name(s.name, cut) { last.push(s.name.clone()); found = true }
+        }
+        if !found { return .Err("line $n: there is no request named ${if cut.is_empty() { want } else { cut }}.") }
+    }
+    let main = names.len()
+    if main == 0 { return .Err("line 1: write the name of a request, such as Shop/List.") }
+    for name in last { names.push(name.clone()) }
+    .Ok((names, main))
+}
+
+/// How one request went. Without `shown`, it wasn't sent.
+pub struct Ran { name: str = "", row: u64 = 1, well: bool = false, shown: str = "", method: str = "", micros: i64 = 0, more: str = "" }
+
+priv fn Ran.line(r: Ran) -> str { "${r.shown}  ${r.method}  ${r.name}${if r.shown == "---" { "" } else { "  ${time_text(r.micros)}" }}${if r.more.is_empty() { "" } else { "  ${r.more}" }}" }
+
+priv fn xml(text: str) -> str { printable(text).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;") }
+
+priv fn thousandths(micros: i64) -> str {
+    let ms = std.num.max(micros, 0).to_u64() / 1000
+    "${ms / 1000}.${ms % 1000 / 100}${ms % 100 / 10}${ms % 10}"
+}
+
+/// The results in the format that CI services read. Like the lines in the terminal, they have no bodies or headers.
+pub fn junit(title: str, done: Vec<Ran>, bad: u64, left: u64, rows: bool) -> str {
+    let out = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<testsuites>\n<testsuite name=\"${xml(title)}\" tests=\"${done.len()}\" failures=\"$bad\" errors=\"0\" skipped=\"$left\">\n"
+    for r in done {
+        out.push("<testcase classname=\"${xml(title)}\" name=\"${xml(r.name)}${if rows { ", row ${r.row}" } else { "" }}\" time=\"${thousandths(r.micros)}\">")
+        if r.shown.is_empty() { out.push("<skipped message=\"${xml(r.more)}\"/>") } else if !r.well { out.push("<failure message=\"${xml("${r.shown}  ${r.more}")}\"/>") }
+        out.push("</testcase>\n")
+    }
+    out.push("</testsuite>\n</testsuites>\n")
+    out
+}
+
+pub fn json_report(title: str, env: str, done: Vec<Ran>, bad: u64, left: u64) -> str {
+    let out = "{\"name\": ${json_text(title)}, \"environment\": ${json_text(env)}, \"sent\": ${done.len() - left}, \"failed\": $bad, \"skipped\": $left, \"requests\": ["
+    let next = "\n{"
+    for r in done {
+        out.push(next)
+        next = ",\n{"
+        for (key, value) in [("name", r.name.clone()), ("result", if r.shown.is_empty() { "skipped" } else if r.well { "passed" } else { "failed" }), ("status", r.shown.clone()), ("method", r.method.clone()), ("message", r.more.clone())] { out.push("\"$key\": ${json_text(value)}, ") }
+        out.push("\"row\": ${r.row}, \"seconds\": ${thousandths(r.micros)}}")
+    }
+    out.push("\n]}\n")
+    out
 }
 
 /// Answers with the examples of a folder until it is stopped.
@@ -131,18 +219,18 @@ priv fn answer_all(folder: str, dir: str, env: str, list: Vec<Saved>, port: str)
     0
 }
 
-/// Sends one request. Says whether it went well, and how in one line.
-priv fn run_line(folder: str, s: Saved, mut carry: Carry) -> (bool, str) needs { Keys, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Random } {
+/// Sends one request and says how it went.
+priv fn run_one(folder: str, s: Saved, mut carry: Carry) -> Ran needs { Keys, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Random } {
     let before = carry.vals.clone()
     let url = filled_with(folder, s.name, carry.env, carry.vals, s.request).0.url
     let rpc = is_rpc(url)
     let method = if rpc { "gRPC" } else { s.request.method.clone() }
     // Without a method, the server would only be asked what it offers, and that isn't a test of anything.
-    if rpc && split_rpc(url).1.split("/").len() < 3 { return (false, "---  $method  ${s.name}  The address has no method. Choose one in the Message tab.") }
+    if rpc && split_rpc(url).1.split("/").len() < 3 { return Ran { name: s.name.clone(), shown: "---", method, more: "The address has no method. Choose one in the Message tab." } }
     match send_own(folder, s.name, s.request, WAIT_MS, mut carry) {
         .Ok(r) => {
             let more = if carry.miss.is_empty() { carry.passed() } else { std.text.join(carry.miss, " ") }
-            (carry.well(r.status), "${status_of(r)}  $method  ${s.name}  ${time_text(r.micros)}${if more.is_empty() { "" } else { "  $more" }}")
+            Ran { name: s.name.clone(), well: carry.well(r.status), shown: status_of(r), method, micros: r.micros, more }
         }
         .Err(why) => {
             // The same words as for an AI tool, apart from who has to do something.
@@ -151,7 +239,7 @@ priv fn run_line(folder: str, s: Saved, mut carry: Carry) -> (bool, str) needs {
                 .replace("Only the user can open it, in Transfuse's window.", "Open it in the window.")
                 .replace("Send to ${if rpc { split_rpc(url).0 } else { "" }} to see its methods.", "Choose one in the Message tab.")
                 .replace("ask the user to save a request with the server's .proto file, which they choose in the Message tab", "choose the server's .proto file in the Message tab")
-            (false, "---  $method  ${s.name}  ${without_secrets(text, values_for(folder, s.name, carry.env), before)}")
+            Ran { name: s.name.clone(), shown: "---", method, more: without_secrets(text, values_for(folder, s.name, carry.env), before) }
         }
     }
 }
