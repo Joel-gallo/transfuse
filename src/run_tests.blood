@@ -238,3 +238,29 @@ test "a real stream shows while it comes in, and stops when asked" {
         clean(dir)
     }
 }
+
+test "a reply in another encoding can be shown in every way" {
+    provide { std.sys.Host, transfuse.Keys } {
+        let dir = box("transfuse-looks")
+        clean(dir)
+        let s = App.start(dir)
+        let body: Vec<u8> = [0x7bu8, 0x22, 0x61, 0x22, 0x3a, 0x22, 0xe9, 0x22, 0x7d]
+        let got = transfuse.Reply { status: 200, head: "Content-Type: application/json; charset=windows-1252\n", body: body.clone() }
+        got.decode()
+        s.arrived(got)
+        s.keep_raw(body.clone())
+        assert s.reply.text == "{\n  \"a\": \"é\"\n}"
+        let wire: Option<transfuse.Wire> = .None
+        defer if move wire is .Some(w) { transfuse.Wire.drop(move w) }
+        let sign: Option<transfuse.SignIn> = .None
+        defer if move sign is .Some(i) { transfuse.SignIn.drop(move i) }
+        tell(mut s, .Look(.Hex))
+        assert s.reply.text.contains("22 e9") || s.reply.text.contains("e9 22")
+        for (look, text) in [(transfuse.Look.Raw, "{\"a\":\"é\"}"), (transfuse.Look.Formatted, "{\n  \"a\": \"é\"\n}")] {
+            tell(mut s, .Look(look))
+            assert exchange(mut s, mut wire, mut sign) && s.reply.text == text && s.raw is .Some(raw) && raw == body
+        }
+        assert !exchange(mut s, mut wire, mut sign)
+        clean(dir)
+    }
+}

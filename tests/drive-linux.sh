@@ -67,6 +67,8 @@ click 700 66; key Return; sent 'GET /users'
 shot reply
 echo "RESULT memory with a reply: $(memory) KB"
 expect 'Ada Lovelace' || fail 'copying a reply'
+click 790 725; shot hex          # Hex, under the reply
+expect '000000  7b 22 75 73' || fail 'showing the bytes of a reply'
 
 click 90 28                      # New request
 click 700 66; say 'localhost:8765/x'

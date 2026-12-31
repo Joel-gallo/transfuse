@@ -31,7 +31,7 @@ Transfuse is free and open source, for personal and commercial use.
 2. Edits the query and forms as tables, and [uploads files](#queries-forms-and-files).
 3. Makes a request from a pasted [curl command](#curl-commands), and copies one as curl.
 4. [Runs a whole folder](#run-a-folder) of requests, also [from the command line](#run-from-the-command-line) and [once for each row of a file](#run-a-folder-with-a-data-file), and [uses a value from one reply](#use-a-value-from-a-reply) in the next request.
-5. Shows the reply with its status, time and size. JSON is laid out and coloured. Save keeps it as a file.
+5. Shows the reply with its status, time and size. JSON is laid out and coloured, and you can switch to [the raw text or the bytes](#look-at-a-reply-in-another-way). Save keeps it as a file.
 6. Keeps every request you send as a `.http` file in `~/Transfuse`. There is no account.
 7. Sorts requests into [folders](#folders), and searches them.
 8. Switches between [environments](#environments-and-variables), such as local and production.
@@ -166,7 +166,7 @@ These are in Settings, for the text of requests and replies:
 - **Line numbers** can be turned off.
 - **Indentation** is 2 spaces, 4 spaces or a tab. It is what the Tab key types, and how JSON in replies is laid out.
 - **Compact layout** makes rows and lines less high, so more of them fit.
-- **Lay out JSON** puts each value of a JSON reply on its own line. Turn it off to see a reply as the server sent it. Save always keeps the exact bytes.
+- **Lay out JSON** puts each value of a JSON reply on its own line. Turn it off to start with Raw, the text as the server sent it. Save always keeps the exact bytes.
 
 ## New requests, time limit and start
 
@@ -290,6 +290,16 @@ For example, sign in with one request and send its token with the others.
 A value from a reply is filled in as it is. If it has `{{names}}` or line breaks in it, it can't bring in your other values or add headers. It also can't choose which file is uploaded.
 
 The rule is kept with the request, as a line such as `# @set token = data.token` among its headers. You can also write it there yourself. Such lines aren't sent. An import, a pasted curl command and an AI tool can't bring rules with them. A name with a dot or a bracket in it can't be used in a path.
+
+## Look at a reply in another way
+
+Under a reply, choose how to show it. The request isn't sent again.
+
+- **Formatted** lays JSON out, with each value on its own line. Other text stays as it is.
+- **Raw** is the text as the server sent it.
+- **Hex** shows the bytes: where each row starts, the bytes, and the letters among them. It also works for a reply that isn't text, such as an image. It shows the first 256 KB.
+
+Copy takes what you see. Save always keeps the exact bytes that came. Your choice stays until you open another request. Replies from gRPC, WebSockets and event streams don't have this.
 
 ## See what was sent
 
@@ -545,7 +555,7 @@ If a service needs more settings, add them to the line in Headers, such as `audi
 
 ## Size and memory
 
-Postman 12.42.3 and Transfuse, on the same machine for each system. The sizes are from Transfuse 0.19.0 and the memory is from 0.1.0, from 29 to 31 December 2026.
+Postman 12.42.3 and Transfuse, on the same machine for each system. The sizes are from Transfuse 0.20.0 and the memory is from 0.1.0, from 29 to 31 December 2026.
 
 | | Transfuse | Postman |
 |---|---|---|
@@ -675,7 +685,7 @@ The code of both sides is in [src/update.blood](src/update.blood) and [updates/w
 - A body without a `Content-Type` header is sent as JSON if it starts with `{` or `[`, and as plain text otherwise.
 - Redirects are followed for GET, HEAD and POST. Other methods show the redirect, and so do hosts with a client certificate.
 - Copy as curl leaves out the cookies and the proxy.
-- A reply can be up to 256 MB. Text can be in UTF-8 or in the encoding that the server names, such as `windows-1256`. Replies that aren't text aren't shown. To open one in another app, click Save beside Copy and choose where to keep it. Save writes exactly what the server sent, also for JSON that the window lays out.
+- A reply can be up to 256 MB. Text can be in UTF-8 or in the encoding that the server names, such as `windows-1256`. Replies that aren't text are only shown as [bytes](#look-at-a-reply-in-another-way). To open one in another app, click Save beside Copy and choose where to keep it. Save writes exactly what the server sent, also for JSON that the window lays out.
 - A request body that you type can be up to 9 MB. Files can be larger.
 - It has no sharing, sync or test scripts.
 

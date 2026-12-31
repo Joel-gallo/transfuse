@@ -90,6 +90,8 @@ Click 600 66; Keys '{ENTER}'; Sent 'GET /users'
 Shot reply
 "RESULT memory with a reply: $(Memory) KB"
 if (!(Expect 'Ada Lovelace')) { Fail 'copying a reply' }
+Click 736 666; Shot hex          # Hex, under the reply
+if (!(Expect '000000  7b 22 75 73')) { Fail 'showing the bytes of a reply' }
 
 Click 80 28                      # New request
 Click 600 66; Keys 'localhost:8765/x'

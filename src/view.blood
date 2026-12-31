@@ -818,8 +818,23 @@ priv fn answer(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
         v.text("error", r.error, v.style(ui.Style { color: .Some(rgb(p.red)), ..quiet }))
         return
     }
-    pane(p, mut v, "code", s.code(s.shown()), s.shown(), w, h - notice, s.mono())
+    let foot: f32 = if s.shown() is .Reply && s.has_looks() { LOOKS_H } else { 0.0 }
+    pane(p, mut v, "code", s.code(s.shown()), s.shown(), w, h - notice - foot, s.mono())
+    if foot == 0.0 { return }
+    v.row("looks", ui.Box { h: .Fixed(foot), gap: 4.0, align: .Center, style: v.style(ui.Style { bg: .Some(rgb(p.panel)), pad: ui.Insets.xy(10.0, 0.0) }) }) { mut v =>
+        for (label, look) in [("Formatted", transfuse.Look.Formatted), ("Raw", transfuse.Look.Raw), ("Hex", transfuse.Look.Hex)] {
+            let on = s.looks() == look
+            let st = v.style(ui.Style {
+                color: .Some(rgb(if on { p.ink } else { p.quiet })), bg: .Some(rgb(if on { p.edge } else { p.panel }))
+                hover_bg: .Some(rgb(p.edge)), radius: 5.0, pad: ui.Insets.xy(8.0, 3.0), font: ui.Font.sized(11.5, ui.FACE_MEDIUM)
+            })
+            v.button_styled(label, label, st, .Look(look))
+        }
+    }
 }
+
+/// The height of the row under a reply, which says how it is shown.
+priv const LOOKS_H: f32 = 30.0
 
 /// The Example tab: what a mock server answers for this request.
 priv fn example(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {

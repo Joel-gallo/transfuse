@@ -150,6 +150,7 @@ pub enum Msg {
     HangUp
     CopyReply
     SaveReply
+    Look(transfuse.Look)
     Save
     Autosave
     Import
@@ -298,6 +299,9 @@ pub struct App {
     /// What was sent, and the body that goes with it once curl has reported the headers.
     sent: transfuse.Code = transfuse.Code { lang: "headers", editable: false }
     sent_body: str = ""
+    /// How to show replies of this request, if the user chose that. `redo` is for a reply that has to be decoded again.
+    look: Option<transfuse.Look> = .None
+    redo: bool = false
     answer: Which = .Reply
     /// Something was typed since the last save, and a save is on its way.
     dirty: bool = false
@@ -518,6 +522,7 @@ priv fn App.show(mut s: App, r: transfuse.Request) {
     s.show_example(r.example)
     s.ask = if r.body.is_empty() { .Headers } else { .Body }
     s.clear_reply()
+    s.look = .None
     s.backed = ""
     s.kept_type = ""
     if s.wants is .Some(.Row(_)) || s.wants is .Some(.Body) { s.wants = .None }
@@ -834,7 +839,8 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
         .Wrap(on) => { s.choices.wrap = on; s.keep_choices() }
         .Numbers(on) => { s.choices.numbers = on; s.keep_choices() }
         .Indent(n) => { s.choices.indent = n; s.keep_choices(); s.show_again() }
-        .LayOut(on) => { s.choices.laid = on; s.keep_choices(); s.show_again() }
+        .LayOut(on) => { s.choices.laid = on; s.look = .None; s.keep_choices(); s.show_again() }
+        .Look(look) => { s.look = .Some(look); s.show_again() }
         .Change(i) => {
             s.catching = i
             if i is .Some(i) { cmds.focus(change_id(i)) }
@@ -1231,9 +1237,7 @@ fn App.arrived(mut s: App, r: transfuse.Reply) {
     s.show_sent(r.sent)
     // Its events are on show already.
     if std.mem.replace(mut s.live, .None) is .Some(_) { return }
-    let shown = r.readable_as(s.choices.laid, s.choices.indent)
-    s.reply = if shown is .Some((text, lang)) { transfuse.Code.of(text, lang, false) }
-        else { transfuse.Code.of("This reply isn't text. Click Save to keep it as a file.", "", false) }
+    s.put_reply(r)
 }
 
 /// Shows the requests that had these headers.
@@ -1488,18 +1492,44 @@ fn talk_wait(s: App) -> u64 needs { std.sys.Clock } { if transfuse.now_ms() < s.
 
 /// Shows the reply with the settings of now.
 priv fn App.show_again(mut s: App) {
-    let .Some(got) = s.result else { return }
-    // Messages, a list of what was imported and errors stay as they are.
-    if got.status == 0 || !got.rpc.is_empty() || s.imported || s.live is .Some(_) || !(s.reply.lang == "json" || s.reply.lang.is_empty()) { return }
+    let .Some(r) = s.reply_again() else { return }
+    // Only the system can read another encoding.
+    if !(s.looks() is .Hex) && !r.encoding().is_empty() { s.redo = true; return }
+    s.put_again(r)
+}
+
+/// The reply on show as it came. Messages, a list of what was imported and errors are none.
+fn App.reply_again(s: App) -> Option<transfuse.Reply> {
+    if !s.has_looks() { return .None }
     let body = if s.raw is .Some(raw) { raw.clone() } else { std.bytes.of_str(s.reply.text) }
-    let r = transfuse.Reply { status: got.status, head: s.reply_head.text.clone(), body }
-    // The next reply in another encoding will be right.
-    if !r.encoding().is_empty() { return }
-    if r.readable_as(s.choices.laid, s.choices.indent) is .Some((text, lang)) {
-        s.reply = transfuse.Code.of(text, lang, false)
-        s.raw = .None
-        s.keep_raw(move r.body)
+    .Some(transfuse.Reply { status: 200, head: s.reply_head.text.clone(), body })
+}
+
+fn App.put_again(mut s: App, r: transfuse.Reply) {
+    s.put_reply(r)
+    s.raw = .None
+    s.keep_raw(if r.raw.is_empty() { r.body.clone() } else { r.raw.clone() })
+}
+
+/// Whether the reply can be shown in another way.
+pub fn App.has_looks(s: App) -> bool {
+    s.result is .Some(r) && r.status > 0 && r.bytes > 0 && r.rpc.is_empty() && !s.imported && !s.sending && s.live is .None && s.reply.lang != "events" && s.reply.lang != "log"
+}
+
+/// How the reply is shown. The setting counts until the user chooses something else.
+pub fn App.looks(s: App) -> transfuse.Look { s.look ?? if s.choices.laid { .Formatted } else { .Raw } }
+
+/// Shows the body of a reply.
+priv fn App.put_reply(mut s: App, r: transfuse.Reply) {
+    let look = s.looks()
+    if look is .Hex && r.rpc.is_empty() {
+        let w = s.room_w
+        let room = w - s.layout.side_in(w) - s.ask_w(w) - transfuse.GUTTER - transfuse.PAD
+        s.reply = transfuse.Code.of(transfuse.hex_rows(if r.raw.is_empty() { r.body } else { r.raw }, if s.letter_w > 0.0 && room > s.letter_w * 76.0 { 16 } else { 8 }), "hex", false)
+        return
     }
+    s.reply = if r.readable_as(!(look is .Raw), s.choices.indent) is .Some((text, lang)) { transfuse.Code.of(text, lang, false) }
+        else { transfuse.Code.of("This reply isn't text. Click Hex to see its bytes, or Save to keep it as a file.", "", false) }
 }
 
 /// Lays every text out for the room it has. Says whether something changed.
@@ -1783,6 +1813,7 @@ priv fn App.hear(mut s: App, w: transfuse.Wire, over: bool) -> bool needs { std.
 fn exchange(mut s: App, mut wire: Option<transfuse.Wire>, mut sign: Option<transfuse.SignIn>) -> bool needs { transfuse.Keys, std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Random, std.sys.Clock } {
     if wire is .None && s.forget { transfuse.Keys.clear(); s.forget = false }
     if wire is .None && s.wipe is .Some(on) { let _ = transfuse.clear_cookies(s.folder, on); s.wipe = .None }
+    if std.mem.replace(mut s.redo, false) && s.reply_again() is .Some(r) { r.decode(); s.put_again(r); return true }
     // Only what a run did since the last look is new.
     let before = s.run.sent
     s.step()

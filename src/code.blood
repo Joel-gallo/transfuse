@@ -548,6 +548,10 @@ priv fn Code.color_line(c: Code, a: u64, b: u64, mut out: Vec<syntax.Span>) {
         let colon = std.num.min(c.text[a..b].find(if c.lang == "vars" { "=" } else { ":" }) ?? n, n)
         out.push(syntax.Span { start: 0, end: colon, tone: .Property })
         if colon < n { out.push(syntax.Span { start: colon, end: n, tone: .StringLit }) }
+    } else if c.lang == "hex" {
+        let edge = std.num.min(n, 7)
+        out.push(syntax.Span { start: 0, end: edge, tone: .Comment })
+        if edge < n { out.push(syntax.Span { start: edge, end: n, tone: .Plain }) }
     } else if c.lang == "run" {
         // A row of a run, or a request that failed in it.
         let line = c.text[a..b]

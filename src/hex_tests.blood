@@ -1,0 +1,10 @@
+namespace transfuse
+
+test "bytes are shown in rows" {
+    assert hex_rows([], 8) == ""
+    assert hex_rows([72u8, 105, 0, 255, 10, 126, 127, 32], 8) == "000000  48 69 00 ff 0a 7e 7f 20  Hi...~. "
+    assert hex_rows(std.bytes.of_str("0123456789"), 8) == "000000  30 31 32 33 34 35 36 37  01234567\n000008  38 39                    89"
+    let big = std.bytes.Bytes.into_vec(std.bytes.Bytes.zeroed(300_000))
+    let text = hex_rows(big, 16)
+    assert text.contains("\n03fff0  00 00") && !text.contains("\n040000") && text.ends_with("The first 256 KB of 300.00 KB. Save keeps all of it.")
+}

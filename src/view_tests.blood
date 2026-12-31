@@ -231,7 +231,7 @@ test "a long reply draws only what is in view, and scrolls" {
         r.does(.Wheel { x: 900.0, y: 400.0, dy: 500.0, precise: true })
         assert r.s.reply.top == 500.0
         r.does(.Wheel { x: 900.0, y: 400.0, dy: 99999999.0, precise: true })
-        r.does(.Down { x: 900.0, y: 730.0 })
+        r.does(.Down { x: 900.0, y: 700.0 })
         assert r.s.reply.row_of(r.s.reply.caret) == 80002
     }
 }
@@ -1131,5 +1131,56 @@ test "the Sent tab shows what went out, also if there was no reply" {
         // A WebSocket has no such tab.
         tell(mut r.s, .Url("ws://a.test"))
         assert r.s.shown() is .Reply
+    }
+}
+
+test "a reply is shown laid out, as it came and as bytes" {
+    provide { std.sys.MemFs } {
+        transfuse.save("/box", "R", transfuse.Request { url: "a.test/x" })?
+        transfuse.save("/box", "S", transfuse.Request { url: "a.test/y" })?
+        let r = rig()
+        tell(mut r.s, .Open(0))
+        assert !r.s.has_looks()
+        let body = "{\"a\":  1}"
+        let come = transfuse.Reply { status: 200, head: "HTTP/1.1 200 OK\nContent-Type: application/json\n", body: std.bytes.of_str(body) }
+        tell(mut r.s, .Send)
+        r.s.arrived(come)
+        r.s.keep_raw(std.bytes.of_str(body))
+        r.w.invalidate()
+        r.frame()
+        assert r.s.reply.text == "{\n  \"a\": 1\n}"
+        let row = ui.key("root").child("main").child("panes").child("answer").child("looks")
+        r.does(.Activate { id: row.child("Raw") })
+        assert r.s.reply.text == body && r.s.raw is .None
+        r.does(.Activate { id: row.child("Hex") })
+        assert r.s.reply.text == "000000  7b 22 61 22 3a 20 20 31  {\"a\":  1\n000008  7d                       }"
+        // Copy takes what is on show, and Save the bytes.
+        tell(mut r.s, .CopyReply)
+        assert r.s.copied is .Some(text) && text == r.s.reply.text && r.s.raw is .Some(raw) && raw == std.bytes.of_str(body)
+        // The choice stays for the next reply, until another request is opened.
+        tell(mut r.s, .Send)
+        r.s.arrived(come)
+        r.s.keep_raw(std.bytes.of_str(body))
+        assert r.s.reply.text.starts_with("000000  7b")
+        r.does(.Activate { id: row.child("Formatted") })
+        assert r.s.reply.text == "{\n  \"a\": 1\n}"
+        tell(mut r.s, .Look(.Hex))
+        tell(mut r.s, .Open(1))
+        assert r.s.looks() is .Formatted && r.s.reply.text.is_empty()
+        // Something that isn't text has bytes to show too.
+        tell(mut r.s, .Send)
+        r.s.arrived(transfuse.Reply { status: 200, body: [0u8, 255] })
+        r.s.keep_raw([0u8, 255])
+        assert r.s.reply.text.starts_with("This reply isn't text.")
+        tell(mut r.s, .Look(.Hex))
+        assert r.s.reply.text.starts_with("000000  00 ff ")
+        tell(mut r.s, .Look(.Raw))
+        assert r.s.reply.text.starts_with("This reply isn't text.")
+        // The setting says what it starts with.
+        tell(mut r.s, .LayOut(false))
+        assert r.s.looks() is .Raw
+        // A gRPC reply is JSON that the app wrote.
+        r.s.arrived(transfuse.Reply { status: 200, rpc: "0 OK", body: std.bytes.of_str("{}") })
+        assert !r.s.has_looks()
     }
 }

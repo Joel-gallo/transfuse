@@ -1,0 +1,35 @@
+/// The bytes of a reply as numbers, for the Hex view.
+namespace transfuse
+
+/// How a reply is shown.
+@derive(Copy, Eq)
+pub enum Look { Formatted, Raw, Hex }
+
+/// More than this would only slow the window down.
+priv const HEX_MAX: u64 = 262_144
+priv const DIGITS: str = "0123456789abcdef"
+
+/// Rows of `each` bytes: where the row starts, the bytes, and the letters among them.
+pub fn hex_rows(body: Vec<u8>, each: u64) -> str {
+    let end = std.num.min(body.len(), HEX_MAX)
+    let out: Vec<u8> = []
+    let digits = std.bytes.of_str(DIGITS)
+    let at: u64 = 0
+    while at < end {
+        if at > 0 { out.push(10) }
+        let shift: u64 = 24
+        while shift > 0 { shift -= 4; out.push(digits[at >> shift & 15]) }
+        out.push(32)
+        for i in at..at + each {
+            out.push(32)
+            if i < end { out.push(digits[(body[i] >> 4).to_u64()]); out.push(digits[(body[i] & 15).to_u64()]) } else { out.push(32); out.push(32) }
+        }
+        out.push(32)
+        out.push(32)
+        for i in at..std.num.min(at + each, end) { out.push(if body[i] >= 32 && body[i] < 127 { body[i] } else { 46 }) }
+        at += each
+    }
+    let text = std.text.from_utf8_lossy(out)
+    if end < body.len() { text.push("\n\nThe first 256 KB of ${size_text(body.len())}. Save keeps all of it.") }
+    text
+}

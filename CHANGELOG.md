@@ -2,11 +2,12 @@
 
 ## 2026-12-31
 
-Transfuse 0.19.0 adds more settings and gRPC in `transfuse run`, and fixes text with emoji and in other encodings.
+Transfuse 0.19.0 adds more settings and gRPC in `transfuse run`, and fixes text with emoji and in other encodings. 0.20.0 shows the request that was sent, and replies as raw text and as bytes.
 
 ### Added
 
-- **Next version:** A Sent tab beside the reply. It shows the exact request that went to the server, with its address, all headers and the body, and also each step of a redirect. Passwords and tokens are hidden. Before, there was no way to see what a request looked like after its variables, sign-in and cookies were filled in.
+- **0.20.0:** A Sent tab beside the reply. It shows the exact request that went to the server, with its address, all headers and the body, and also each step of a redirect. Passwords and tokens are hidden. Before, there was no way to see what a request looked like after its variables, sign-in and cookies were filled in.
+- **0.20.0:** Formatted, Raw and Hex under a reply. Raw is the text as the server sent it, and Hex shows the bytes, also of a reply that isn't text, such as an image. You can switch without sending the request again. Before, a reply was only shown in the way chosen in Settings, and one that isn't text wasn't shown at all.
 - **0.19.0:** Settings for how text is shown. Wrap long lines, turn line numbers off, choose 2 spaces, 4 spaces or a tab as the indentation, and see JSON as the server sent it. Before, a long line needed scrolling sideways, and JSON was always laid out with 2 spaces.
 - **0.19.0:** Another folder for the requests. Click Use another beside Saved requests in Settings, for example to use a folder that you sync or share with git. AI tools and `transfuse run` use it too. Before, the app always used `~/Transfuse`.
 - **0.19.0:** More settings. Type a colour of your own, turn on a compact layout, choose the headers that new requests start with, set a time limit for requests, open the last request at the start, and reset the settings. Before, there were only six colours, and a server that never answered kept a request waiting until you stopped it.
@@ -14,7 +15,7 @@ Transfuse 0.19.0 adds more settings and gRPC in `transfuse run`, and fixes text 
 
 ### Fixed
 
-- **Next version:** On a Mac, the dialogs for importing, saving and choosing a file or folder open ready for the keyboard. Before, one could open without being the active window, and then had to be clicked before you could type in it.
+- **0.20.0:** On a Mac, the dialogs for importing, saving and choosing a file or folder open ready for the keyboard. Before, one could open without being the active window, and then had to be clicked before you could type in it.
 - **0.19.0:** Text with emoji is shown in full. Before, a single emoji in a value could turn into `…`, and the rest of that value disappeared. The caret also lands in the right place after emoji and in Persian text.
 - **0.19.0:** Replies in other encodings than UTF-8 can be read, such as `windows-1256`, `ISO-8859-1`, `Shift_JIS`, `GBK` and UTF-16. The app goes by the `charset` that the server names. Before, letters outside English showed as `�`, and UTF-16 wasn't shown at all. Save still writes the exact bytes that came.
 
