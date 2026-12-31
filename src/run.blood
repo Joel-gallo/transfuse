@@ -22,8 +22,8 @@ pub const USAGE: str = """
       --env NAME and --dir PATH work as they do for run
 
     The exit code is 0 if everything went well, 1 if a request failed and 2 if the command was wrong.
-    A request failed if it got no reply, a status of 400 or higher, a check that
-    failed, or a reply without a value to save.
+    A request failed if it got no reply, a status of 400 or higher, a gRPC status
+    other than 0, a check that failed, or a reply without a value to save.
     """
 
 pub fn say(text: str) needs { std.sys.Stdio } { let _ = try std.sys.Stdio.write_out(std.bytes.of_str("$text\n")) }
@@ -41,8 +41,8 @@ priv fn printable(text: str) -> str {
     out
 }
 
-/// Runs the words after `run`, or after `mock`, and gives the exit code.
-pub fn run_command(words: Vec<str>, home: str, mock: bool) -> u8 needs { Keys, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Random, std.sys.Stdio } {
+/// Runs the words after `run`, or after `mock`, and gives the exit code. `exe` is where this app is.
+pub fn run_command(words: Vec<str>, home: str, mock: bool, exe: str) -> u8 needs { Keys, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Random, std.sys.Stdio } {
     let folder = home.clone()
     let target = ""
     let env: Option<str> = .None
@@ -76,7 +76,7 @@ pub fn run_command(words: Vec<str>, home: str, mock: bool) -> u8 needs { Keys, s
     let names: Vec<str> = []
     for s in list { if !mock && same_name(s.name, target) { names = [s.name.clone()] } }
     while target.ends_with("/") { target = target[0..target.len() - 1].clone() }
-    if names.is_empty() { names = in_folder(list, target, false) }
+    if names.is_empty() { names = in_folder(list, target, !mock) }
     if names.is_empty() { return wrong("There is no folder ${if mock { "" } else { "or request " }}named $target in $folder.") }
     let used = chosen_env(folder)
     if env is .Some(want) {
@@ -88,7 +88,7 @@ pub fn run_command(words: Vec<str>, home: str, mock: bool) -> u8 needs { Keys, s
     let rows: Vec<Vec<Pair>> = [[]]
     if !data.is_empty() { match read_data(data) { .Ok(got) => rows = move got, .Err(why) => return wrong(why) } }
 
-    let first = Carry { env: used.clone() }
+    let first = Carry { env: used.clone(), exe: .Some(exe.clone()) }
     let sent: u64 = 0
     let bad: u64 = 0
     for i in 0..rows.len() {
@@ -134,17 +134,24 @@ priv fn answer_all(folder: str, dir: str, env: str, list: Vec<Saved>, port: str)
 /// Sends one request. Says whether it went well, and how in one line.
 priv fn run_line(folder: str, s: Saved, mut carry: Carry) -> (bool, str) needs { Keys, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Random } {
     let before = carry.vals.clone()
+    let url = filled_with(folder, s.name, carry.env, carry.vals, s.request).0.url
+    let rpc = is_rpc(url)
+    let method = if rpc { "gRPC" } else { s.request.method.clone() }
+    // Without a method, the server would only be asked what it offers, and that isn't a test of anything.
+    if rpc && split_rpc(url).1.split("/").len() < 3 { return (false, "---  $method  ${s.name}  The address has no method. Choose one in the Message tab.") }
     match send_own(folder, s.name, s.request, WAIT_MS, mut carry) {
         .Ok(r) => {
             let more = if carry.miss.is_empty() { carry.passed() } else { std.text.join(carry.miss, " ") }
-            (carry.well(r.status), "${r.status}  ${s.request.method}  ${s.name}  ${time_text(r.micros)}${if more.is_empty() { "" } else { "  $more" }}")
+            (carry.well(r.status), "${status_of(r)}  $method  ${s.name}  ${time_text(r.micros)}${if more.is_empty() { "" } else { "  $more" }}")
         }
         .Err(why) => {
             // The same words as for an AI tool, apart from who has to do something.
             let text = why.replace("The user has to add it in Transfuse, under Variables.", "Add it to a .env file, or choose another one with --env.")
                 .replace("The user has to sign in first. Ask them to send this request in the Transfuse window.", "It needs a sign-in in the browser, which this command doesn't open.")
                 .replace("Only the user can open it, in Transfuse's window.", "Open it in the window.")
-            (false, "---  ${s.request.method}  ${s.name}  ${without_secrets(text, values_for(folder, s.name, carry.env), before)}")
+                .replace("Send to ${if rpc { split_rpc(url).0 } else { "" }} to see its methods.", "Choose one in the Message tab.")
+                .replace("ask the user to save a request with the server's .proto file, which they choose in the Message tab", "choose the server's .proto file in the Message tab")
+            (false, "---  $method  ${s.name}  ${without_secrets(text, values_for(folder, s.name, carry.env), before)}")
         }
     }
 }

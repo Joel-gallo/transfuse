@@ -211,7 +211,7 @@ priv fn send_filled(folder: str, title: str, r: Request, most: u64, carry: Carry
 /// Sends a request and waits for the reply, but not longer than `most` milliseconds.
 priv fn deliver(folder: str, r: Request, way: Result<str, str>, most: u64, exe: Option<str>) -> Result<Reply, str> needs { Keys, std.sys.Fs, std.sys.Process, std.sys.Clock } {
     if is_socket(r.url) { return .Err("This is a WebSocket. Only the user can open it, in Transfuse's window.") }
-    if is_rpc(r.url) { return if exe is .Some(exe) { call_rpc(folder, r, most, exe) } else { .Err("This is a gRPC call. Only the window and AI tools can make it.") } }
+    if is_rpc(r.url) { return if exe is .Some(exe) { call_rpc(folder, r, most, exe) } else { .Err("This is a gRPC call, which can't be made here.") } }
     if r.body.len() > 9_000_000 { return .Err("The body is too large. It can be up to 9 MB.") }
     let way = match way { .Ok(text) => with_key(text)?, .Err(why) => return .Err(why.clone()) }
     let started: Option<Wire> = try Wire.start_with(r, way)
@@ -285,7 +285,7 @@ priv fn run_folder(list: Vec<Saved>, folder: str, args: std.json.Value, mut carr
 }
 
 /// Such as `404`, or `5 NOT_FOUND` for gRPC.
-priv fn status_of(r: Reply) -> str { if r.rpc.is_empty() { "${r.status}" } else { r.rpc.clone() } }
+fn status_of(r: Reply) -> str { if r.rpc.is_empty() { "${r.status}" } else { r.rpc.clone() } }
 
 /// A reply as text: the status line, the headers, an empty line and the body.
 priv fn told(r: Reply) -> str {

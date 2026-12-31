@@ -69,8 +69,8 @@ test "an AI tool can't choose a .proto file" {
         save("/box", "F/socket", Request { url: "ws://a.test" })?
         let list = load("/box")?
         assert in_folder(list, "F", false).is_empty() && in_folder(list, "F", true) == ["F/call"]
-        // `transfuse run` doesn't know where the app is.
-        assert said(tool("send_saved_request", "{\"name\":\"F/call\"}")) == "This is a gRPC call. Only the window and AI tools can make it."
+        // A call can only be made if it is known where the app is.
+        assert said(tool("send_saved_request", "{\"name\":\"F/call\"}")) == "This is a gRPC call, which can't be made here."
     }
 }
 

@@ -312,12 +312,13 @@ FAIL  404  GET  Shop/2 List  41 ms
 2 requests, 1 failed. Environment: Local
 ```
 
-- **Exit code:** 0 if everything went well, 1 if a request failed, and 2 if the command itself was wrong, such as a folder that isn't there. A request failed if it got no reply within a minute, a status of 400 or higher, a failed [check](#check-a-reply), or a reply without a value that it should [save](#use-a-value-from-a-reply).
+- **Exit code:** 0 if everything went well, 1 if a request failed, and 2 if the command itself was wrong, such as a folder that isn't there. A request failed if it got no reply within a minute, a status of 400 or higher, a gRPC status other than 0, a failed [check](#check-a-reply), or a reply without a value that it should [save](#use-a-value-from-a-reply).
 - **Environment:** without `--env`, it is the one you chose in the window.
 - **Folder or request:** if both have the same name, `Shop` is the request and `Shop/` is the folder.
 - **Secrets:** it never prints headers, bodies or addresses. A failed [check](#check-a-reply) prints the one value that it looked at, up to 80 characters. It leaves that out if it is the whole body, or if the name looks like a token or a password. In an error message, it hides values from replies and values whose name looks like a token or a password.
 - **OAuth 2.0:** it can get and renew tokens, but it never opens a browser. A request that needs one fails and says so. Tokens are kept in `.tokens` in the folder with the requests.
 - **Proxy and client certificates:** it uses the ones from Settings. They are read from the folder with the requests, so `--dir` uses that folder's.
+- **gRPC:** it makes your saved [gRPC](#grpc) calls too, and shows their gRPC status, such as `ok    0 OK  gRPC  Shop/Get`. If a call gets many messages, it stops after 30 seconds or about 100 KB, and what came by then is the reply.
 - **Cookies:** it doesn't use or keep any. If an API signs in with a cookie, run the folder in the window.
 - **In Git:** if the folder with the requests is in a repository, add `.tokens`, `.cookies`, `.proxy`, `.certificates`, `.history` and any `.env` file with secrets to `.gitignore`.
 - **Mock server:** `transfuse mock Shop` answers on port 4010, or on the next free one, until you press Ctrl-C. `--port 5000` chooses another. It prints a line for each request, and reads your files again when they change.
@@ -434,7 +435,7 @@ Headers are sent as metadata. Variables, checks, saved values and sign-ins with 
 - gRPC doesn't send a field that is `0`, `false` or empty, so the reply leaves it out.
 - Times and durations show as `seconds` and `nanos`.
 - A message that you send can be up to 4 MB, and one that comes up to 64 MB. Compressed messages aren't read.
-- A folder run in the window and `transfuse run` leave gRPC out. [AI tools](#use-it-from-ai-tools) can make these calls.
+- A folder run in the window leaves gRPC out. [`transfuse run`](#run-from-the-command-line) and [AI tools](#use-it-from-ai-tools) can make these calls.
 
 Your system does the encryption and checks the server's certificate: Perl on a Mac, Schannel on Windows and OpenSSL on Linux.
 
@@ -652,7 +653,7 @@ The live tests send real requests to a small server:
 ```sh
 python3 tests/server.py &
 TRANSFUSE_LIVE=1 blood test
-python3 tests/cli.py build/Transfuse.app/Contents/MacOS/transfuse   # the command line
+python3 tests/cli.py build/Transfuse.app/Contents/MacOS/transfuse   # the command line, also needs the gRPC servers below
 python3 tests/mcp.py build/Transfuse.app/Contents/MacOS/transfuse   # AI tools, also needs the gRPC servers below
 ```
 

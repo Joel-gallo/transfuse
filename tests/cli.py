@@ -1,4 +1,4 @@
-"""Uses the app from a terminal, beside tests/server.py. Usage: cli.py APP"""
+"""Uses the app from a terminal, beside tests/server.py and tests/grpc. Usage: cli.py APP"""
 import atexit
 import concurrent.futures
 import http.client
@@ -70,6 +70,37 @@ lines = out.splitlines()
 assert code == 1 and lines[0].startswith("FAIL  200  GET  Checks/Bad") and "Check failed: users[0].name is Bob. It is Ada Lovelace." in out and "s3cret" not in out, out
 assert lines[1].startswith("ok    418  GET  Checks/Good") and lines[1].endswith("  2 checks passed") and lines[2].startswith("ok    200") and lines[2].endswith("  1 check passed"), out
 
+# gRPC, with the servers of tests/grpc. Go builds these first.
+end = time.time() + 90
+for port in (8771, 8774):
+    while True:
+        try:
+            socket.create_connection(("127.0.0.1", port), 2).close()
+            break
+        except OSError:
+            assert time.time() < end, "tests/grpc isn't running"
+            time.sleep(0.2)
+orders = "grpc://127.0.0.1:8771/shop.Orders"
+proto = os.path.join(os.path.dirname(os.path.abspath(__file__)), "grpc", "shop.proto")
+put(box + "/Rpc/1 Add.http", "POST " + orders + "/Add\n# @set sum = n\n# @check n is 42\n\n[{\"n\": 40}, {\"n\": 2}]")
+put(box + "/Rpc/2 Count.http", "POST " + orders + "/Count\n\n{\"n\": 3}")
+put(box + "/Rpc/3 Web.http", "GET {{host}}/x?sum={{sum}}\n\n")
+put(box + "/Rpc/4 Proto.http", "POST grpc://127.0.0.1:8774/shop.Orders/Fail\n# @proto " + proto + "\n\n{}")
+code, out, err = run("run", "Rpc")
+lines = out.splitlines()
+assert code == 0 and not err and len(lines) == 5, out + err
+assert lines[0].startswith("ok    0 OK  gRPC  Rpc/1 Add  ") and lines[0].endswith("  1 check passed") and lines[1].startswith("ok    0 OK  gRPC  Rpc/2 Count  "), out
+assert lines[2].startswith("ok    200  GET  Rpc/3 Web  ") and lines[3].startswith("ok    0 OK  gRPC  Rpc/4 Proto  "), out
+put(box + "/Bad rpc/1 Fail.http", "POST " + orders + "/Fail\n\n{\"n\": 5}")
+put(box + "/Bad rpc/2 None.http", "POST grpc://127.0.0.1:8771\n\n")
+put(box + "/Bad rpc/3 Gone.http", "POST grpc://127.0.0.1:9/a.B/C\n\n")
+code, out, err = run("run", "Bad rpc")
+lines = out.splitlines()
+assert code == 1 and lines[0].startswith("FAIL  5 NOT_FOUND  gRPC  Bad rpc/1 Fail  ") and "no order" not in out, out
+assert lines[1].startswith("FAIL  ---  gRPC  ") and "The address has no method" in lines[1] and "refused the connection" in lines[2] and lines[3].startswith("3 requests, 3 failed"), out
+
+put(box + "/Bad rpc.http", "POST " + orders + "/Nope\n\n")
+assert "Choose one in the Message tab." in run("run", "Bad rpc")[1]
 put(home + "/d.csv", '\ufeffpath\r\nusers\r\nteapot\r\n"a,b"\r\n')
 code, out, err = run("run", "Rows", "--data", "d.csv")
 lines = out.splitlines()
