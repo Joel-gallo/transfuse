@@ -572,6 +572,25 @@ On Windows, NTLM is sent as Negotiate, because the curl of newer Windows has no 
 
 If a service needs more settings, add them to the line in Headers, such as `audience=https://api.example.com`.
 
+## Size and memory
+
+Postman 12.42.3 and Transfuse, on the same machine for each system. The sizes are from Transfuse 0.20.0 and the memory is from 0.1.0, from 29 to 31 December 2026.
+
+| | Transfuse | Postman |
+|---|---|---|
+| **Mac**, installed | 1.98 MB | 502 MB |
+| **Mac**, memory when idle | 59 MB | about 400 MB |
+| **Windows**, installed | 2.6 MB | 583 MB |
+| **Windows**, memory when idle | 82 MB | 361 MB |
+| **Linux**, installed | 5.3 MB | 580 MB |
+| **Linux**, memory when idle | 162 MB | 556 MB |
+
+- Postman was on its first screen, before any request. It also does far more than Transfuse, and that is part of the difference.
+- Most of Transfuse's memory is the window's own pixels, so a larger window uses more.
+- The Mac is a real one with a Retina screen. Windows and Linux ran on GitHub's machines, which have no graphics card and draw in software. Both apps use more memory that way.
+- On Linux, 2.9 MB of the app is `wgpu-native`, the graphics library that Blood's windows need there.
+- Memory is the "Footprint" on the Mac, the private working set on Windows and the proportional set size on Linux.
+
 ## Windows and Linux
 
 ![Transfuse on Windows](windows.png)

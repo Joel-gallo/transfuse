@@ -10,6 +10,23 @@ A 1.98 MB API client for Mac, Windows and Linux. It imports your Postman and Bru
 
 [Watch the 21-second film](docs/film.mp4)
 
+## Compared with other apps
+
+| | **Transfuse** | Postman | Bruno | Yaak |
+|---|:---:|:---:|:---:|:---:|
+| App size | **1.98 MB** | 502 MB | 566 MB | 207 MB |
+| Memory when idle | **59 MB** | about 400 MB | about 450 MB | about 250 MB |
+| Price | **Free forever** | Free for one person | Free, paid plans | Paid at work |
+| Open source | ✅ | ❌ | ✅ | ✅ |
+| Save collections without an account | ✅ | ❌ | ✅ | ✅ |
+| gRPC, GraphQL, WebSocket | ✅ | ✅ | ✅ | ✅ |
+| Checks on replies | ✅ | ✅ | ✅ | ❌ |
+| Mock servers | ✅ | ✅ | Beta | ❌ |
+| Runs from CSV or JSON | ✅ | ✅ | Paid | ❌ |
+| Scripts | ❌ | ✅ | ✅ | ❌ |
+
+Sizes and memory are from a Mac. See [the full table](https://transfuseapp.com/compare/#feature-by-feature), [how we measured](https://transfuseapp.com/compare/#sizes) and [the numbers for Windows and Linux](docs/guide.md#size-and-memory).
+
 ## Download
 
 Get it from [the website](https://transfuseapp.com/download/), which also says how to install and remove it, or from [Releases](https://github.com/s-kris/transfuse/releases).
@@ -43,25 +60,6 @@ The docs describe the newest release. [docs/guide.md](docs/guide.md) has the sam
 There is no account and no tracking. The app goes online only for requests that you or your AI tools send, for the sign-ins you set up, and for a daily [update check](https://transfuseapp.com/docs/updates/) that you can turn off. The check reports how many requests were sent, and nothing about them.
 
 Your requests are plain text files, and so are the tokens and passwords you type into them.
-
-## Size and memory
-
-Postman 12.42.3 and Transfuse, on the same machine for each system. The sizes are from Transfuse 0.20.0 and the memory is from 0.1.0, from 29 to 31 December 2026.
-
-| | Transfuse | Postman |
-|---|---|---|
-| **Mac**, installed | 1.98 MB | 502 MB |
-| **Mac**, memory when idle | 59 MB | about 400 MB |
-| **Windows**, installed | 2.6 MB | 583 MB |
-| **Windows**, memory when idle | 82 MB | 361 MB |
-| **Linux**, installed | 5.3 MB | 580 MB |
-| **Linux**, memory when idle | 162 MB | 556 MB |
-
-- Postman was on its first screen, before any request. It also does far more than Transfuse, and that is part of the difference.
-- Most of Transfuse's memory is the window's own pixels, so a larger window uses more.
-- The Mac is a real one with a Retina screen. Windows and Linux ran on GitHub's machines, which have no graphics card and draw in software. Both apps use more memory that way.
-- On Linux, 2.9 MB of the app is `wgpu-native`, the graphics library that Blood's windows need there.
-- Memory is the "Footprint" on the Mac, the private working set on Windows and the proportional set size on Linux.
 
 ## Build it yourself
 
