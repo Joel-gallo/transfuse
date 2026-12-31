@@ -93,6 +93,13 @@ pub enum Msg {
     CheckNow
     /// Opens or closes the settings.
     Settings
+    /// Opens them at a group.
+    SettingsAt(u64)
+    /// Shows a group of them, by its place in `GROUPS`, or the ones that a search finds.
+    Group(u64)
+    Seek(str)
+    /// Shows or hides what the look for a new version sends.
+    Detail
     /// Dark, light or like the system, by its place in `THEMES`.
     Theme(u64)
     /// Everything larger or smaller, or as it was at first.
@@ -357,6 +364,7 @@ pub struct App {
     /// again, and the new version.
     looked: str = ""
     explain: bool = false
+    detail: bool = false
     /// The number of requests that the check on its way reports.
     told: u64 = 0
     look_ms: u64 = 0
@@ -367,6 +375,8 @@ pub struct App {
     by_hand: bool = false
     update_url: str = transfuse.UPDATE_URL
     settings: bool = false
+    group: u64 = 0
+    sought: str = ""
     /// The colours that the user chose, and whether the system is light.
     theme: transfuse.Theme = .System
     light: bool = false
@@ -785,6 +795,18 @@ priv fn App.leave(mut s: App) -> bool needs { std.sys.Fs } {
     true
 }
 
+/// Opens or closes the settings.
+fn App.flip_settings(mut s: App) {
+    s.sharing = .None
+    s.settings = !s.settings
+    s.sought = ""
+    s.backed = ""
+    s.back = .None
+    s.resetting = false
+    s.place_trouble = ""
+    s.typed_colour = .None
+}
+
 pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys.Fs } {
     let listed = s.menu
     // Doing anything else closes the menu.
@@ -806,7 +828,11 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
         }
         .GetNew => s.get_new = true
         .CheckNow => s.check = .Asking
-        .Settings => { s.sharing = .None; s.settings = !s.settings; s.backed = ""; s.back = .None; s.resetting = false; s.place_trouble = ""; s.typed_colour = .None }
+        .Settings => s.flip_settings()
+        .SettingsAt(i) => { s.flip_settings(); s.group = i }
+        .Group(i) => { s.group = i; s.sought = "" }
+        .Seek(text) => s.sought = move text
+        .Detail => s.detail = !s.detail
         .Theme(i) => {
             s.theme = transfuse.theme_at(i)
             if !transfuse.keep_theme(s.folder, s.theme) { s.trouble = "Could not save to ${s.folder}" }
@@ -860,7 +886,7 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
         .Look(look) => { s.look = .Some(look); s.show_again() }
         .Change(i) => {
             s.catching = i
-            if i is .Some(i) { cmds.focus(change_id(i)) }
+            if i is .Some(i) { cmds.focus(s.change_id(i)) }
         }
         .Press { key, mods } => {
             let .Some(i) = catching else { return }
@@ -1069,7 +1095,7 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
         .Flip { live, i } => { if s.table() is .Some(t) { s.put(s.request().flipped(t, live, i)); s.edited(mut cmds) } }
         .Rule { i, rule } => { s.headers = transfuse.Code.of(transfuse.with_rule(s.headers.text, i, rule), "headers", true); s.noted(mut cmds) }
         .Check { i, text } => { s.headers = transfuse.Code.of(transfuse.with_check(s.headers.text, i, text), "headers", true); s.noted(mut cmds) }
-        .PickFile(want) => s.choosing = .Some(want)
+        .PickFile(want) => { if want is .Folder { s.place_trouble = "" }; s.choosing = .Some(want) }
         .Run(dir) => {
             let _ = s.store()
             s.stop()
@@ -1137,7 +1163,7 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
             s.outbox = .Some(move full)
         }
         // Escape is easy to press, so it leaves an open WebSocket alone.
-        .Cancel => if s.settings { s.settings = false } else if listed is .None && !(s.talk.line is .Open) {
+        .Cancel => if s.settings { s.settings = false } else if s.sharing is .Some(_) { s.sharing = .None } else if listed is .None && !(s.talk.line is .Open) {
             // What came of a stream stays.
             if s.sending && s.live is .Some(_) { s.cut = true } else { s.stop() }
         }
@@ -1614,11 +1640,13 @@ pub fn App.look_back(mut s: App, path: str) needs { std.sys.Fs } {
     }
 }
 
-/// Reads everything again, like when the app opens, with the settings on show.
+/// Reads everything again, like when the app opens. Settings that are open stay open.
 priv fn App.again(s: App, folder: str) -> App needs { std.sys.Fs } {
     let new = App.start(folder)
     new.home = s.home.clone()
-    new.settings = true
+    new.settings = s.settings
+    new.group = s.group
+    new.sought = s.sought.clone()
     new.light = s.light
     new.today = s.today
     new.now = s.now
@@ -2208,7 +2236,7 @@ pub fn main() -> u8 {
             let cursor: ui.PointerCursor = if s.near || s.sizing { .ResizeEW } else { .Default }
             let _ = r.with_window(ui.app.MAIN, { mut w => let _ = w.set_cursor(cursor) })
             first = false
-            if MacWindow.settings() { s.settings = !s.settings; s.menu = .None; r.invalidate(ui.app.MAIN) }
+            if MacWindow.settings() { s.flip_settings(); s.menu = .None; r.invalidate(ui.app.MAIN) }
             let (x, y, w): (f32, f32, f32) = (0.0, 0.0, 0.0)
             if MacWindow.doubled(mut x, mut y, mut w) && on_bar(s, x / s.zoom(), y / s.zoom(), w / s.zoom()) { MacWindow.zoom() }
             let info = r.window(ui.app.MAIN) ?? ui.WindowInfo {}

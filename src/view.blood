@@ -119,7 +119,7 @@ priv const MENU_MAX: u64 = 12
 /// Tells the rows that are off from the ones that are on.
 priv const OFF_IX: u64 = 1_000_000
 
-/// Everything but the pop-up with the settings.
+/// Everything but the pop-ups.
 fn root_id() -> ui.Id { ui.key("window").child("root") }
 
 /// Where the button that opens a menu is.
@@ -140,10 +140,14 @@ fn pick_id(pick: Pick) -> ui.Id {
 fn menu_id(pick: Pick) -> ui.Id { pick_id(pick).child("trigger").child("action") }
 
 /// The button that waits for new keys.
-fn change_id(i: u64) -> ui.Id { settings_id().child("keys").index(i).child("change") }
+fn App.change_id(s: App, i: u64) -> ui.Id { s.settings_id().child("keys").index(i).child("change") }
 
-/// The list in the pop-up with the settings.
-fn settings_id() -> ui.Id { ui.key("window").child("settings").child("center").child("panel").child("all") }
+/// A pop-up over the window.
+fn pop_id(key: str) -> ui.Id { ui.key("window").child(key).child("center").child("panel") }
+
+/// The settings on show. Each group scrolls by itself.
+fn App.settings_id(s: App) -> ui.Id { pop_id("settings").child("both").child(s.settings_key()) }
+priv fn App.settings_key(s: App) -> str { if s.sought.trim().is_empty() { "group${s.group}" } else { "found" } }
 
 fn url_id() -> ui.Id { root_id().child("main").child("top").child("ask").child("url") }
 
@@ -183,9 +187,9 @@ fn App.ask_w(s: App, w: f32) -> f32 { std.num.max(s.layout.ask_in(w), if s.choic
 fn draw(s: App, mut v: ui.View<Msg>) {
     v.stack("window", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         window(s, mut v)
-        if s.settings { settings(s, mut v) }
+        if s.settings { settings(s, mut v) } else if s.sharing is .Some(x) { sharing(s, x, mut v) }
     }
-    if !s.settings { deed_keys(s, mut v) }
+    if !s.settings && s.sharing is .None { deed_keys(s, mut v) }
     if s.menu is .Some(pick) {
         let last = s.options(pick).0.len() - 1
         v.key(.Up, ui.Mods {}, .Mark(if s.mark == 0 { 0 } else { s.mark - 1 }))
@@ -211,7 +215,6 @@ priv fn window(s: App, mut v: ui.View<Msg>) {
         if s.menu is .Some(_) { v.on_click(.Shut) }
         side(s, mut v, side_w - 1.0)
         grip(s, mut v, "side_edge", .Side, p.panel)
-        if s.sharing is .Some(x) { sharing(s, x, mut v, main_w); return }
         v.col("main", ui.Box { w: .Fixed(main_w), h: .Fill }) { mut v =>
             top(s, mut v)
             v.row("panes", ui.Box { h: .Fill }) { mut v =>
@@ -304,6 +307,15 @@ priv fn grip(s: App, mut v: ui.View<Msg>, key: str, which: Grip, line: u32) {
     }
 }
 
+/// The folder with the requests, with `~` for the user's home.
+fn App.short_folder(s: App) -> str {
+    if s.home.ends_with("/Transfuse") {
+        let top = s.home[0..s.home.len() - 10].clone()
+        if s.folder.starts_with("$top/") { return "~${s.folder[top.len()..s.folder.len()]}" }
+    }
+    s.folder.clone()
+}
+
 priv fn side(s: App, mut v: ui.View<Msg>, w: f32) {
     let p = s.paint()
     let st = v.style(ui.Style { bg: .Some(rgb(p.panel)), pad: ui.Insets { left: 12.0, top: SIDE_TOP, right: 12.0, bottom: 12.0 } })
@@ -327,7 +339,15 @@ priv fn side(s: App, mut v: ui.View<Msg>, w: f32) {
             v.scroll("list", ui.Box { h: .Fill, gap: 1.0 }) { mut v =>
                 for i in 0..all.len() { line_row(s, mut v, i, all[i]) }
             }
-            if s.saved.is_empty() { v.text("hint", "Requests you send are kept here, as files in ${if s.folder == s.home { "~/Transfuse" } else { s.folder }}.", hint) }
+            if s.saved.is_empty() {
+                v.text("hint", "Requests you send are kept here, as files in this folder:", hint)
+                v.row("place", ui.Box { h: .Fixed(26.0), gap: 4.0, align: .Center, style: v.style(ui.Style { hover_bg: .Some(rgb(p.edge)), radius: 5.0 }) }) { mut v =>
+                    v.on_click(.PickFile(.Folder))
+                    v.text_box("path", s.short_folder(), .Fill, .Fixed(17.0), v.style(ui.Style { color: .Some(rgb(p.name)), font: ui.Font.sized(12.0, ui.FACE_MEDIUM) }))
+                    link(p, mut v, "change", "Change", .PickFile(.Folder))
+                }
+                if !s.place_trouble.is_empty() { v.text("trouble", s.place_trouble, v.style(ui.Style { color: .Some(rgb(p.red)), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })) }
+            }
         }
         updates(s, mut v)
         if !s.mock.dir.is_empty() {
@@ -387,35 +407,111 @@ priv fn past(s: App, mut v: ui.View<Msg>) {
 }
 
 /// How wide the pop-up with the settings is, and how high, if the window has room for that.
-priv const POP_W: f32 = 776.0
-priv const POP_H: f32 = 680.0
+priv const POP_W: f32 = 860.0
+priv const POP_H: f32 = 640.0
+priv const SHARE_W: f32 = 640.0
+priv const POP_HEAD: f32 = 60.0
 
-/// The settings, in a pop-up over the rest of the window. Only a Mac can blur what is behind it.
-priv fn settings(s: App, mut v: ui.View<Msg>) {
+/// How high a pop-up can be. The space around it leaves a Mac window's own buttons free.
+priv fn pop_room(v: ui.View<Msg>) -> f32 { v.vp().h - 80.0 }
+
+/// A pop-up over the rest of the window, which a click outside closes if `shut` says how. Only a Mac can blur what is behind it.
+priv fn popup(s: App, mut v: ui.View<Msg>, key: str, w: f32, h: ui.Sizing, shut: Option<Msg>, body: |mut ui.View<Msg>|) {
     let p = s.paint()
-    let size = v.vp()
+    let room = pop_room(v)
+    let wide = std.num.min(w, v.vp().w - 80.0)
     let dim: f32 = if transfuse.MAC { 0.35 } else { 0.6 }
     let cover = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(if s.is_light() { 0x6b6764 } else { 0x000000 }, dim)), overlay: true, frost: 1.0 })
-    v.stack("settings", ui.Box { w: .Fill, h: .Fill, style: cover }) { mut v =>
+    v.stack(key, ui.Box { w: .Fill, h: .Fill, style: cover }) { mut v =>
         v.rect("behind", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.clear()) }) })
-        v.on_click(.Settings)
+        if shut is .Some(m) { v.on_click(m.clone()) }
         v.decorative()
         v.col("center", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
             let look = v.style(ui.Style {
                 bg: .Some(ui.Color.from_rgb(p.back, if transfuse.MAC { 0.94 } else { 1.0 })), border: .Some(rgb(p.lit)), border_w: 1.0, radius: 14.0
                 shadow_blur: 40.0, shadow_dy: 14.0, shadow_alpha: 0.35, overlay: true
             })
-            // The space around it leaves a Mac window's own buttons free.
-            v.col("panel", ui.Box { w: .Fixed(std.num.min(POP_W, size.w - 80.0)), h: .Fixed(std.num.min(POP_H, size.h - 80.0)), style: look }) { mut v =>
+            v.col("panel", ui.Box { w: .Fixed(wide), h, max_h: room, style: look }) { mut v =>
                 v.describe_dialog()
                 deed_keys(s, mut v)
-                v.row("head", ui.Box { h: .Fixed(60.0), align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(28.0, 0.0) }) }) { mut v =>
-                    v.text_box("title", "Settings", .Fill, .Fixed(26.0), v.style(ui.Style { color: .Some(rgb(p.ink)), font: ui.Font.sized(18.0, ui.FACE_SEMIBOLD) }))
-                    ui.kit.button(mut v, "done", "Done", ui.kit.ButtonStyle { size: .Sm }, p.kit, .Settings)
-                }
-                v.rect("line", ui.Box { w: .Fill, h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(rgb(p.edge)) }) })
-                all_settings(s, mut v)
+                body(mut v)
             }
+        }
+    }
+}
+
+/// The top of a pop-up: its name, and what `body` puts beside it.
+priv fn pop_head(p: Paint, mut v: ui.View<Msg>, title: str, body: |mut ui.View<Msg>|) {
+    v.row("head", ui.Box { h: .Fixed(POP_HEAD), gap: 10.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(24.0, 0.0) }) }) { mut v =>
+        v.text_box("title", title, .Fill, .Fixed(26.0), v.style(ui.Style { color: .Some(rgb(p.ink)), font: ui.Font.sized(18.0, ui.FACE_SEMIBOLD) }))
+        body(mut v)
+    }
+    v.rect("line", ui.Box { w: .Fill, h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(rgb(p.edge)) }) })
+}
+
+const GROUPS: [str; 6] = ["Look", "Text", "Shortcuts", "Requests", "Network", "App"]
+/// Each setting, its place in `GROUPS`, and the words that a search finds it by.
+const SETTINGS: [(str, u64, str); 24] = [
+    ("theme", 0, "appearance system light dark theme mode"), ("colour", 0, "colour color accent button caret red orange green blue purple grey")
+    ("zoom", 0, "zoom larger smaller size scale"), ("compact", 0, "compact layout dense rows")
+    ("text", 1, "text font size larger smaller"), ("font", 1, "font typeface monospace fixed-width"), ("wrap", 1, "wrap long lines"), ("numbers", 1, "line numbers")
+    ("indent", 1, "indentation indent tab spaces json"), ("laid", 1, "lay out json format pretty raw")
+    ("keys", 2, "shortcuts keys keyboard hotkeys send new request save settings zoom change")
+    ("folder", 3, "saved requests folder path location files directory change"), ("fresh", 3, "headers for new requests default"), ("limit", 3, "time limit timeout seconds")
+    ("history", 3, "keep a history past clear"), ("backup", 3, "backup restore export save"), ("ask", 3, "backup restore export save")
+    ("proxy", 4, "proxy http socks"), ("certs", 4, "client certificates tls ssl mtls pem p12 pfx key"), ("cookies", 4, "cookies jar clear")
+    ("start", 5, "at the start open last request launch"), ("updates", 5, "look for updates version check analytics privacy anonymous"), ("version", 5, "version update check about"), ("reset", 5, "reset defaults")
+]
+
+/// Whether a setting is on show. The parts of a larger one aren't in the list, and are.
+fn App.shows(s: App, key: str) -> bool {
+    let find = transfuse.low(s.sought.trim())
+    for i in 0..SETTINGS.len() {
+        let (name, group, words) = SETTINGS[i]
+        if name != key { continue }
+        if find.is_empty() { return group == s.group }
+        let all = "$words ${transfuse.low(GROUPS[group])}"
+        for w in find.split(" ") { if !all.contains(w) { return false } }
+        return true
+    }
+    true
+}
+
+/// The settings, in groups, with a search through all of them.
+priv fn settings(s: App, mut v: ui.View<Msg>) {
+    let p = s.paint()
+    let searching = !s.sought.trim().is_empty()
+    popup(s, mut v, "settings", POP_W, .Fixed(std.num.min(POP_H, pop_room(v))), .Some(.Settings)) { mut v =>
+        pop_head(p, mut v, "Settings") { mut v =>
+            v.col("search", ui.Box { w: .Fixed(220.0), h: .Hug }) { mut v => v.field("find", "Search settings", s.sought, small_field(p, mut v, s.sought.is_empty()), { move t => Msg.Seek(move t) }) }
+            ui.kit.icon_button(mut v, "close", "Close", "xmark", .Sm, .Ghost, p.kit, .Settings)
+        }
+        v.row("both", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.col("groups", ui.Box { w: .Fixed(148.0), h: .Fill, gap: 2.0, style: v.style(ui.Style { pad: ui.Insets { left: 14.0, top: 16.0, right: 10.0, bottom: 14.0 } }) }) { mut v =>
+                for i in 0..GROUPS.len() {
+                    let on = !searching && i == s.group
+                    let look = v.style(ui.Style {
+                        color: .Some(rgb(if on { p.ink } else { p.quiet })), bg: .Some(if on { rgb(p.edge) } else { ui.Color.clear() }), hover_bg: .Some(rgb(p.edge))
+                        radius: 6.0, pad: ui.Insets.xy(10.0, 6.0), font: ui.Font.sized(13.0, ui.FACE_MEDIUM)
+                    })
+                    v.button_box(GROUPS[i], GROUPS[i], .Fill, .Fixed(30.0), look, .Group(i))
+                    v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+                }
+            }
+            v.rect("edge", ui.Box { w: .Fixed(1.0), h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(p.edge)) }) })
+            all_settings(s, mut v)
+        }
+    }
+}
+
+/// The name of a group, above what a search finds in it.
+priv fn group_name(s: App, mut v: ui.View<Msg>, i: u64) {
+    if s.sought.trim().is_empty() { return }
+    for k in 0..SETTINGS.len() {
+        let (key, group, _) = SETTINGS[k]
+        if group == i && s.shows(key) {
+            v.text("name$i", GROUPS[i], v.style(ui.Style { color: .Some(rgb(s.paint().quiet)), font: ui.Font.sized(11.5, ui.FACE_SEMIBOLD) }))
+            return
         }
     }
 }
@@ -425,133 +521,142 @@ priv fn all_settings(s: App, mut v: ui.View<Msg>) {
     let ink = v.style(ui.Style { color: .Some(rgb(p.ink)), font: ui.Font.sized(13.0, ui.FACE_MEDIUM) })
     let quiet = v.style(ui.Style { color: .Some(rgb(p.quiet)), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
     let small = ui.kit.ButtonStyle { size: .Sm }
-    v.scroll("all", ui.Box { w: .Fill, h: .Fill, gap: 24.0, style: v.style(ui.Style { pad: ui.Insets { left: 28.0, top: 20.0, right: 28.0, bottom: 24.0 } }) }) { mut v =>
-        setting(mut v, "theme", "Appearance", "System follows the setting of your computer.", ink, quiet) { mut v =>
+    v.scroll(s.settings_key(), ui.Box { w: .Fill, h: .Fill, gap: 24.0, style: v.style(ui.Style { pad: ui.Insets { left: 24.0, top: 20.0, right: 28.0, bottom: 24.0 } }) }) { mut v =>
+        let keys = s.choices.chords
+        let c = s.choices
+        group_name(s, mut v, 0)
+        setting(s, mut v, "theme", "Appearance", "System follows the setting of your computer.", ink, quiet) { mut v =>
             segments(p, mut v, transfuse.THEMES, s.theme.at(), 222.0, { i => Msg.Theme(i) })
         }
         let own = s.choices.own
         let typed = if s.typed_colour is .Some(t) { t.clone() } else if own is .Some(c) { transfuse.colour_text(c) } else { "" }
         let wrong = !typed.trim().is_empty() && transfuse.colour_in(typed) is .None
-        setting(mut v, "colour", "Colour", if wrong { "Type a colour of your own as # and six digits or letters from a to f, such as #0e7490." } else { "For the button that sends, the caret and selected text. ${if s.choices.colour == transfuse.OWN { "Yours" } else { transfuse.COLOURS[s.choices.colour] }} is in use." }, ink, quiet) { mut v =>
+        setting(s, mut v, "colour", "Colour", if wrong { "Type a colour of your own as # and six digits or letters from a to f, such as #0e7490." } else { "For the button that sends, the caret and selected text. ${if s.choices.colour == transfuse.OWN { "Yours" } else { transfuse.COLOURS[s.choices.colour] }} is in use." }, ink, quiet) { mut v =>
             for i in 0..transfuse.COLOURS.len() { swatch(p, mut v, i, transfuse.COLOURS[i], i == s.choices.colour, paint_of(s.is_light(), i)) }
             if own is .Some(c) { swatch(p, mut v, transfuse.OWN, "Your own", s.choices.colour == transfuse.OWN, paint_own(s.is_light(), c)) }
             v.col("box", ui.Box { w: .Fixed(84.0), h: .Hug }) { mut v => v.field("own", "#0e7490", typed, small_field(p, mut v, typed.is_empty()), { move t => Msg.Own(move t) }) }
         }
-        let keys = s.choices.chords
-        setting(mut v, "zoom", "Zoom", "Makes everything in the window larger or smaller. ${keys[4].text()} and ${keys[5].text()} do the same, and ${keys[6].text()} goes back to 100%.", ink, quiet) { mut v =>
+        setting(s, mut v, "zoom", "Zoom", "Makes everything in the window larger or smaller. ${keys[4].text()} and ${keys[5].text()} do the same, and ${keys[6].text()} goes back to 100%.", ink, quiet) { mut v =>
             sizer(p, mut v, "${s.choices.zoom}%", .Zoom(.Some(false)), .Zoom(.Some(true)))
         }
-        setting(mut v, "text", "Text size", "Only for the text of requests and replies.", ink, quiet) { mut v =>
+        setting(s, mut v, "compact", "Compact layout", "Makes rows and lines less high, so more of them fit.", ink, quiet) { mut v =>
+            ui.kit.button(mut v, "switch", if c.compact { "Turn off" } else { "Turn on" }, small, p.kit, .Compact(!c.compact))
+        }
+        group_name(s, mut v, 1)
+        setting(s, mut v, "text", "Text size", "Only for the text of requests and replies.", ink, quiet) { mut v =>
             sizer(p, mut v, "${s.choices.text / 10}${if s.choices.text % 10 == 0 { "" } else { ".${s.choices.text % 10}" }}", .TextSize(false), .TextSize(true))
         }
         let sample = if transfuse.MAC { "Menlo" } else if transfuse.WINDOWS { "Consolas" } else { "DejaVu Sans Mono" }
         let about_font = if s.font_trouble.is_empty() { "For the text of requests and replies. Type the name of a fixed-width font on this computer, such as $sample. Empty means the built-in one." } else { s.font_trouble.clone() }
-        setting(mut v, "font", "Font", about_font, ink, quiet) { mut v =>
+        setting(s, mut v, "font", "Font", about_font, ink, quiet) { mut v =>
             v.col("box", ui.Box { w: .Fixed(260.0), h: .Hug }) { mut v => v.field("name", "Built-in", s.choices.font, small_field(p, mut v, s.choices.font.is_empty()), { move t => Msg.Font(move t) }) }
         }
-        v.col("keys", ui.Box { h: .Hug, max_w: 720.0, gap: 4.0 }) { mut v =>
-            setting(mut v, "about", "Shortcuts", "Click Change, then press the new keys together with ${transfuse.COMMAND}. ${if transfuse.MAC { "Return" } else { "Enter" }} in the address always sends.", ink, quiet) { mut v =>
+        setting(s, mut v, "wrap", "Wrap long lines", "Shows a long line on as many rows as it needs, so you don't have to scroll sideways.", ink, quiet) { mut v =>
+            ui.kit.button(mut v, "switch", if c.wrap { "Turn off" } else { "Turn on" }, small, p.kit, .Wrap(!c.wrap))
+        }
+        setting(s, mut v, "numbers", "Line numbers", "Beside requests and replies.", ink, quiet) { mut v =>
+            ui.kit.button(mut v, "switch", if c.numbers { "Turn off" } else { "Turn on" }, small, p.kit, .Numbers(!c.numbers))
+        }
+        setting(s, mut v, "indent", "Indentation", "What the Tab key types, and how JSON in replies is laid out.", ink, quiet) { mut v =>
+            segments(p, mut v, ["2 spaces", "4 spaces", "Tab"], if c.indent == 2 { 0 } else if c.indent == 4 { 1 } else { 2 }, 240.0, { i => Msg.Indent(transfuse.INDENTS[i]) })
+        }
+        setting(s, mut v, "laid", "Lay out JSON", "Puts each value of a JSON reply on its own line. When it's off, a reply shows as the server sent it.", ink, quiet) { mut v =>
+            ui.kit.button(mut v, "switch", if c.laid { "Turn off" } else { "Turn on" }, small, p.kit, .LayOut(!c.laid))
+        }
+        group_name(s, mut v, 2)
+        if s.shows("keys") { v.col("keys", ui.Box { h: .Hug, max_w: 720.0, gap: 4.0 }) { mut v =>
+            setting(s, mut v, "about", "Shortcuts", "Click Change, then press the new keys together with ${transfuse.COMMAND}. ${if transfuse.MAC { "Return" } else { "Enter" }} in the address always sends.", ink, quiet) { mut v =>
                 if keys != transfuse.CHORDS { ui.kit.button(mut v, "back", "Put all back", small, p.kit, .KeysBack) }
             }
             for i in 0..transfuse.DEEDS.len() { chord_row(s, mut v, i) }
-        }
-        let c = s.choices
-        setting(mut v, "compact", "Compact layout", "Makes rows and lines less high, so more of them fit.", ink, quiet) { mut v =>
-            ui.kit.button(mut v, "switch", if c.compact { "Turn off" } else { "Turn on" }, small, p.kit, .Compact(!c.compact))
-        }
-        setting(mut v, "wrap", "Wrap long lines", "Shows a long line on as many rows as it needs, so you don't have to scroll sideways.", ink, quiet) { mut v =>
-            ui.kit.button(mut v, "switch", if c.wrap { "Turn off" } else { "Turn on" }, small, p.kit, .Wrap(!c.wrap))
-        }
-        setting(mut v, "numbers", "Line numbers", "Beside requests and replies.", ink, quiet) { mut v =>
-            ui.kit.button(mut v, "switch", if c.numbers { "Turn off" } else { "Turn on" }, small, p.kit, .Numbers(!c.numbers))
-        }
-        setting(mut v, "indent", "Indentation", "What the Tab key types, and how JSON in replies is laid out.", ink, quiet) { mut v =>
-            segments(p, mut v, ["2 spaces", "4 spaces", "Tab"], if c.indent == 2 { 0 } else if c.indent == 4 { 1 } else { 2 }, 240.0, { i => Msg.Indent(transfuse.INDENTS[i]) })
-        }
-        setting(mut v, "laid", "Lay out JSON", "Puts each value of a JSON reply on its own line. When it's off, a reply shows as the server sent it.", ink, quiet) { mut v =>
-            ui.kit.button(mut v, "switch", if c.laid { "Turn off" } else { "Turn on" }, small, p.kit, .LayOut(!c.laid))
+        } }
+        group_name(s, mut v, 3)
+        setting(s, mut v, "folder", "Saved requests", if s.place_trouble.is_empty() { s.folder.clone() } else { s.place_trouble.clone() }, ink, quiet) { mut v =>
+            if s.folder != s.home { ui.kit.button(mut v, "home", "Use ~/Transfuse", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .HomeFolder) }
+            ui.kit.button(mut v, "other", "Use another", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .PickFile(.Folder))
+            ui.kit.button(mut v, "show", "Open folder", small, p.kit, .ShowFolder)
         }
         let about_new = if s.new_headers.is_empty() { "New requests start without headers. To change that, open a request that has the ones you want and click the button." } else { "New requests start with ${s.new_headers.replace("\n", ", ")}" }
-        setting(mut v, "fresh", "Headers for new requests", about_new, ink, quiet) { mut v =>
+        setting(s, mut v, "fresh", "Headers for new requests", about_new, ink, quiet) { mut v =>
             if !s.new_headers.is_empty() { ui.kit.button(mut v, "clear", "Clear", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .NewHeaders(false)) }
             let these = transfuse.plain_headers(s.headers.text)
             if !these.is_empty() && these != s.new_headers { ui.kit.button(mut v, "use", "Use the open request's", small, p.kit, .NewHeaders(true)) }
         }
         let limit: u64 = 0
         for i in 0..transfuse.LIMITS.len() { if transfuse.LIMITS[i] == c.limit { limit = i } }
-        setting(mut v, "limit", "Time limit", "A request without a complete reply stops after this time. That includes event streams, but not WebSockets and gRPC.", ink, quiet) { mut v =>
+        setting(s, mut v, "limit", "Time limit", "A request without a complete reply stops after this time. That includes event streams, but not WebSockets and gRPC.", ink, quiet) { mut v =>
             segments(p, mut v, ["None", "10 s", "30 s", "1 min", "5 min"], limit, 300.0, { i => Msg.Limit(i) })
         }
-        setting(mut v, "start", "At the start", "What the app opens with.", ink, quiet) { mut v =>
-            segments(p, mut v, ["New request", "Last request"], if c.reopen { 1 } else { 0 }, 222.0, { i => Msg.Reopen(i == 1) })
-        }
-        let on = s.looked != "off"
-        setting(mut v, "updates", "Look for updates", "Once a day, Transfuse asks transfuseapp.com if there is a new version. It says which version and system you have, and how many requests were sent. It says nothing about you or what the requests were.", ink, quiet) { mut v =>
-            ui.kit.button(mut v, "switch", if on { "Turn off" } else { "Turn on" }, small, p.kit, .Updates(!on))
-        }
         let kept = s.keep_past
-        setting(mut v, "history", "Keep a history", "Lists the last ${transfuse.HISTORY_MAX} requests you sent. It is kept only on this computer, as plain text. Turning it off also clears it.", ink, quiet) { mut v =>
+        setting(s, mut v, "history", "Keep a history", "Lists the last ${transfuse.HISTORY_MAX} requests you sent. It is kept only on this computer, as plain text. Turning it off also clears it.", ink, quiet) { mut v =>
             if !s.past.is_empty() { ui.kit.button(mut v, "clear", "Clear", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .KeepHistory(true)) }
             ui.kit.button(mut v, "switch", if kept { "Turn off" } else { "Turn on" }, small, p.kit, .KeepHistory(!kept))
-        }
-        let jar = s.cookies
-        let count = if jar is .Some(n) && n > 0 { " There ${if n == 1 { "is 1" } else { "are $n" }} now." } else { "" }
-        setting(mut v, "cookies", "Cookies", "Keeps the cookies servers set and sends them back. Only on this computer, as plain text.$count", ink, quiet) { mut v =>
-            if jar is .Some(n) && n > 0 { ui.kit.button(mut v, "clear", "Clear", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .KeepCookies(true)) }
-            ui.kit.button(mut v, "switch", if jar is .Some(_) { "Turn off" } else { "Turn on" }, small, p.kit, .KeepCookies(jar is .None))
-        }
-        let about_proxy = if transfuse.proxy_trouble(s.proxy) is .Some(why) { "Nothing is sent until this is right. $why" } else { "Requests go through it, but WebSockets and gRPC don't. Empty means none. With a password: http://name:password@host:8080." }
-        setting(mut v, "proxy", "Proxy", about_proxy, ink, quiet) { mut v =>
-            v.col("box", ui.Box { w: .Fixed(260.0), h: .Hug }) { mut v => v.field("address", "None", s.proxy, small_field(p, mut v, s.proxy.is_empty()), { move t => Msg.Proxy(move t) }) }
-        }
-        v.col("certs", ui.Box { h: .Hug, max_w: 720.0, gap: 8.0 }) { mut v =>
-            setting(mut v, "about", "Client certificates", "A ${if transfuse.WINDOWS { "" } else { ".pem, " }}.p12 or .pfx file, sent only to its host. Redirects from there aren't followed.", ink, quiet) { mut v =>
-                ui.kit.button(mut v, "add", "Add", small, p.kit, .Cert { i: s.certs.len(), cert: .Some(transfuse.Cert {}) })
-            }
-            for i in 0..s.certs.len() { cert_row(p, mut v, i, s.certs[i]) }
-        }
-        setting(mut v, "reset", if s.resetting { "Reset the settings?" } else { "Reset" }, "Puts the look, shortcuts, text, new requests, time limit and start back as they were at first. Requests, history, cookies, the proxy, certificates and the folder stay.", ink, quiet) { mut v =>
-            if s.resetting {
-                ui.kit.button(mut v, "no", "Cancel", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .Reset(false))
-                primary(p, mut v, "yes", "Reset", ui.kit.ButtonStyle { kind: .Primary, size: .Sm }, .Reset(true))
-            } else { ui.kit.button(mut v, "ask", "Reset settings", small, p.kit, .AskReset) }
-        }
-        setting(mut v, "folder", "Saved requests", if s.place_trouble.is_empty() { s.folder.clone() } else { s.place_trouble.clone() }, ink, quiet) { mut v =>
-            if s.folder != s.home { ui.kit.button(mut v, "home", "Use ~/Transfuse", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .HomeFolder) }
-            ui.kit.button(mut v, "other", "Use another", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .PickFile(.Folder))
-            ui.kit.button(mut v, "show", "Open folder", small, p.kit, .ShowFolder)
         }
         if s.back is .Some(b) {
             let n = b.changed
             let files = if n == 0 { "No file here is replaced." } else if n == 1 { "1 file here is replaced by the one in the backup." } else { "$n files here are replaced by the ones in the backup." }
-            setting(mut v, "ask", "Restore this backup?", "It has ${requests_text(b.requests)}. $files Before that, a backup of what you have now goes into the folder with your requests. Only restore a backup that you made yourself.", ink, quiet) { mut v =>
+            setting(s, mut v, "ask", "Restore this backup?", "It has ${requests_text(b.requests)}. $files Before that, a backup of what you have now goes into the folder with your requests. Only restore a backup that you made yourself.", ink, quiet) { mut v =>
                 ui.kit.button(mut v, "no", "Cancel", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .Restore(false))
                 primary(p, mut v, "yes", "Restore", ui.kit.ButtonStyle { kind: .Primary, size: .Sm }, .Restore(true))
             }
         } else {
             let about = if s.backed.is_empty() { "One file with your requests, variables, history and settings. Keep it private, because it can hold passwords. Cookies and the tokens of OAuth 2.0 aren't in it." } else { s.backed.clone() }
-            setting(mut v, "backup", "Backup", about, ink, quiet) { mut v =>
+            setting(s, mut v, "backup", "Backup", about, ink, quiet) { mut v =>
                 ui.kit.button(mut v, "restore", "Restore", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .PickFile(.Restore))
                 ui.kit.button(mut v, "save", "Save a backup", small, p.kit, .PickFile(.Backup))
             }
+        }
+        group_name(s, mut v, 4)
+        let about_proxy = if transfuse.proxy_trouble(s.proxy) is .Some(why) { "Nothing is sent until this is right. $why" } else { "Requests go through it, but WebSockets and gRPC don't. Empty means none. With a password: http://name:password@host:8080." }
+        setting(s, mut v, "proxy", "Proxy", about_proxy, ink, quiet) { mut v =>
+            v.col("box", ui.Box { w: .Fixed(260.0), h: .Hug }) { mut v => v.field("address", "None", s.proxy, small_field(p, mut v, s.proxy.is_empty()), { move t => Msg.Proxy(move t) }) }
+        }
+        if s.shows("certs") { v.col("certs", ui.Box { h: .Hug, max_w: 720.0, gap: 8.0 }) { mut v =>
+            setting(s, mut v, "about", "Client certificates", "A ${if transfuse.WINDOWS { "" } else { ".pem, " }}.p12 or .pfx file, sent only to its host. Redirects from there aren't followed.", ink, quiet) { mut v =>
+                ui.kit.button(mut v, "add", "Add", small, p.kit, .Cert { i: s.certs.len(), cert: .Some(transfuse.Cert {}) })
+            }
+            for i in 0..s.certs.len() { cert_row(p, mut v, i, s.certs[i]) }
+        } }
+        let jar = s.cookies
+        let count = if jar is .Some(n) && n > 0 { " There ${if n == 1 { "is 1" } else { "are $n" }} now." } else { "" }
+        setting(s, mut v, "cookies", "Cookies", "Keeps the cookies servers set and sends them back. Only on this computer, as plain text.$count", ink, quiet) { mut v =>
+            if jar is .Some(n) && n > 0 { ui.kit.button(mut v, "clear", "Clear", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .KeepCookies(true)) }
+            ui.kit.button(mut v, "switch", if jar is .Some(_) { "Turn off" } else { "Turn on" }, small, p.kit, .KeepCookies(jar is .None))
+        }
+        group_name(s, mut v, 5)
+        setting(s, mut v, "start", "At the start", "What the app opens with.", ink, quiet) { mut v =>
+            segments(p, mut v, ["New request", "Last request"], if c.reopen { 1 } else { 0 }, 222.0, { i => Msg.Reopen(i == 1) })
+        }
+        let on = s.looked != "off"
+        setting(s, mut v, "updates", "Look for updates", "Once a day, Transfuse asks transfuseapp.com if there is a new version. It says which version and system you have, and how many requests were sent. It says nothing about you or what the requests were.", ink, quiet) { mut v =>
+            ui.kit.button(mut v, "switch", if on { "Turn off" } else { "Turn on" }, small, p.kit, .Updates(!on))
         }
         let about = match s.check {
             .Newest => ". You have the newest version."
             .Failed => ". Could not check for a new version. Try again later."
             _ => if s.newer.is_empty() { "" } else { ". Transfuse ${s.newer} is out." }
         }
-        setting(mut v, "version", "Version", "Transfuse ${transfuse.VERSION}$about", ink, quiet) { mut v =>
+        setting(s, mut v, "version", "Version", "Transfuse ${transfuse.VERSION}$about", ink, quiet) { mut v =>
             if s.newer.is_empty() {
                 ui.kit.button(mut v, "check", if s.check is .Asking { "Checking..." } else { "Check now" }, small, p.kit, .CheckNow)
             } else {
                 primary(p, mut v, "get", "Get ${s.newer}", ui.kit.ButtonStyle { kind: .Primary, size: .Sm }, .GetNew)
             }
         }
+        setting(s, mut v, "reset", if s.resetting { "Reset the settings?" } else { "Reset" }, "Puts the look, shortcuts, text, new requests, time limit and start back as they were at first. Requests, history, cookies, the proxy, certificates and the folder stay.", ink, quiet) { mut v =>
+            if s.resetting {
+                ui.kit.button(mut v, "no", "Cancel", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .Reset(false))
+                primary(p, mut v, "yes", "Reset", ui.kit.ButtonStyle { kind: .Primary, size: .Sm }, .Reset(true))
+            } else { ui.kit.button(mut v, "ask", "Reset settings", small, p.kit, .AskReset) }
+        }
+        let any = false
+        for i in 0..SETTINGS.len() { if s.shows(SETTINGS[i].0) { any = true } }
+        if !any { v.text("none", "No setting has these words.", quiet) }
     }
 }
 
-/// What goes into a file for someone else, or what to take from one, in the place of the open request.
-priv fn sharing(s: App, x: Sharing, mut v: ui.View<Msg>, w: f32) {
+/// What goes into a file for someone else, or what to take from one, in a pop-up.
+priv fn sharing(s: App, x: Sharing, mut v: ui.View<Msg>) {
     let p = s.paint()
     let ink = v.style(ui.Style { color: .Some(rgb(p.ink)), font: ui.Font.sized(13.0, ui.FACE_MEDIUM) })
     let quiet = v.style(ui.Style { color: .Some(rgb(p.quiet)), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
@@ -559,39 +664,42 @@ priv fn sharing(s: App, x: Sharing, mut v: ui.View<Msg>, w: f32) {
     let small = ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }
     let given = x.offer is .Some(_)
     let ticked = x.with.contains(true)
-    v.scroll("sharing", ui.Box { w: .Fixed(w), h: .Fill, gap: 16.0, style: v.style(ui.Style { pad: ui.Insets { left: 32.0, top: 40.0, right: 32.0, bottom: 24.0 } }) }) { mut v =>
-        v.row("head", ui.Box { h: .Fixed(30.0), gap: 8.0, align: .Center }) { mut v =>
-            v.text_box("title", if given { "Add these private things too?" } else { "Share ${x.title()}" }, .Fill, .Fixed(26.0), v.style(ui.Style { color: .Some(rgb(p.ink)), font: ui.Font.sized(18.0, ui.FACE_SEMIBOLD) }))
-            ui.kit.button(mut v, "close", if given { "Add none" } else { "Close" }, small, p.kit, .CloseShare)
+    // What an import offers is only gone when someone says so.
+    popup(s, mut v, "sharing", SHARE_W, .Hug, if given { .None } else { .Some(.CloseShare) }) { mut v =>
+        pop_head(p, mut v, if given { "Add these private things too?" } else { "Share ${x.title()}" }) { mut v =>
+            if given { ui.kit.button(mut v, "close", "Add none", small, p.kit, .CloseShare) }
             let look = ui.kit.ButtonStyle { kind: .Primary, size: .Sm }
             if !given { primary(p, mut v, "save", "Save file", look, .PickFile(.Share)) } else if ticked { primary(p, mut v, "add", "Add", look, .TakeOffer) }
+            if !given { ui.kit.icon_button(mut v, "close", "Close", "xmark", .Sm, .Ghost, p.kit, .CloseShare) }
         }
-        // The page can also be about another folder than the one of the open request.
-        let open = if s.open is .Some(i) { s.saved[i].name.clone() } else { "" }
-        if !x.dir.is_empty() && !given && transfuse.split_name(open).0 == x.dir && !s.on_socket() && !s.on_rpc() {
-            v.row("what", ui.Box { h: .Hug }) { mut v =>
-                let dir = x.dir.clone()
-                segments(p, mut v, ["This request", "Whole folder"], if x.name.is_empty() { 1 } else { 0 }, 222.0, { i => if i == 1 { Msg.ShareFolder(dir.clone()) } else { Msg.ShareOpen } })
-            }
-        }
-        v.text("about", if given { "The requests are imported already. This file also has the things below. Only add them if you know who made it." } else { "Saves one file with the requests and their variables, for Transfuse or Postman. Tick what else goes into it." }, quiet)
-        for i in 0..x.found.len() {
-            let n = x.found[i]
-            if n == 0 { continue }
-            let (name, about) = transfuse.EXTRAS[i]
-            v.row_ix(i, ui.Box { h: .Hug, gap: 16.0, max_w: 720.0, align: .Center }) { mut v =>
-                v.col("text", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
-                    ui.kit.checkbox(mut v, "tick", "$name ($n)", if x.with[i] { .Checked } else { .Unchecked }, .Tick(i), p.kit)
-                    v.text("about", if given && i == 5 { "Whoever runs this proxy can see where your requests go, and can read the ones without https. It takes the place of yours." } else { about.clone() }, v.style(ui.Style { color: .Some(rgb(p.quiet)), font: ui.Font.sized(12.0, ui.FACE_REGULAR), pad: ui.Insets { left: 24.0, top: 0.0, right: 0.0, bottom: 0.0 } }))
+        v.scroll("all", ui.Box { w: .Fill, h: .Hug, max_h: pop_room(v) - POP_HEAD - 1.0, gap: 16.0, style: v.style(ui.Style { pad: ui.Insets { left: 24.0, top: 20.0, right: 24.0, bottom: 24.0 } }) }) { mut v =>
+            // The page can also be about another folder than the one of the open request.
+            let open = if s.open is .Some(i) { s.saved[i].name.clone() } else { "" }
+            if !x.dir.is_empty() && !given && transfuse.split_name(open).0 == x.dir && !s.on_socket() && !s.on_rpc() {
+                v.row("what", ui.Box { h: .Hug }) { mut v =>
+                    let dir = x.dir.clone()
+                    segments(p, mut v, ["This request", "Whole folder"], if x.name.is_empty() { 1 } else { 0 }, 222.0, { i => if i == 1 { Msg.ShareFolder(dir.clone()) } else { Msg.ShareOpen } })
                 }
             }
+            v.text("about", if given { "The requests are imported already. This file also has the things below. Only add them if you know who made it." } else { "Saves one file with the requests and their variables, for Transfuse or Postman. Tick what else goes into it." }, quiet)
+            for i in 0..x.found.len() {
+                let n = x.found[i]
+                if n == 0 { continue }
+                let (name, about) = transfuse.EXTRAS[i]
+                v.row_ix(i, ui.Box { h: .Hug, gap: 16.0, max_w: 720.0, align: .Center }) { mut v =>
+                    v.col("text", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
+                        ui.kit.checkbox(mut v, "tick", "$name ($n)", if x.with[i] { .Checked } else { .Unchecked }, .Tick(i), p.kit)
+                        v.text("about", if given && i == 5 { "Whoever runs this proxy can see where your requests go, and can read the ones without https. It takes the place of yours." } else { about.clone() }, v.style(ui.Style { color: .Some(rgb(p.quiet)), font: ui.Font.sized(12.0, ui.FACE_REGULAR), pad: ui.Insets { left: 24.0, top: 0.0, right: 0.0, bottom: 0.0 } }))
+                    }
+                }
+            }
+            if !given {
+                if ticked { v.text("warn", "Anyone with this file can use what you ticked, for example to sign in as you.", red) }
+                v.text("look", "Transfuse knows a secret by its name, such as password or token. Look at the bodies for others before you share.", quiet)
+            }
+            for i in 0..x.notes.len() { v.text("note$i", x.notes[i], quiet) }
+            if !x.said.is_empty() { v.text("said", x.said, ink) }
         }
-        if !given {
-            if ticked { v.text("warn", "Anyone with this file can use what you ticked, for example to sign in as you.", red) }
-            v.text("look", "Transfuse knows a secret by its name, such as password or token. Look at the bodies for others before you share.", quiet)
-        }
-        for i in 0..x.notes.len() { v.text("note$i", x.notes[i], quiet) }
-        if !x.said.is_empty() { v.text("said", x.said, ink) }
     }
 }
 
@@ -656,7 +764,8 @@ priv fn cert_row(p: Paint, mut v: ui.View<Msg>, i: u64, c: transfuse.Cert) {
     }
 }
 
-priv fn setting(mut v: ui.View<Msg>, key: str, name: str, about: str, ink: ui.StyleId, quiet: ui.StyleId, control: |mut ui.View<Msg>|) {
+priv fn setting(s: App, mut v: ui.View<Msg>, key: str, name: str, about: str, ink: ui.StyleId, quiet: ui.StyleId, control: |mut ui.View<Msg>|) {
+    if !s.shows(key) { return }
     v.row(key, ui.Box { h: .Hug, gap: 24.0, max_w: 720.0, align: .Center }) { mut v =>
         v.col("text", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
             v.text("name", name, ink)
@@ -666,15 +775,34 @@ priv fn setting(mut v: ui.View<Msg>, key: str, name: str, about: str, ink: ui.St
     }
 }
 
+/// Underlined words that can be clicked.
+priv fn link(p: Paint, mut v: ui.View<Msg>, key: str, label: str, move msg: Msg) {
+    v.col(key, ui.Box { w: .Hug, h: .Hug }) { mut v =>
+        let look = v.style(ui.Style { color: .Some(rgb(p.name)), hover_color: .Some(rgb(p.ink)), bg: .Some(ui.Color.clear()), font: ui.Font.sized(12.0, ui.FACE_MEDIUM), pad: ui.Insets.zero(), focus_for: v.scope_id().child("go") })
+        v.button_box("go", label, .Hug, .Fixed(16.0), look, move msg)
+        v.rect("line", ui.Box { w: .Fill, h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(rgb(p.faint)) }) })
+    }
+}
+
 /// The look for a new version: what it is, whether it is on, and what it found.
 priv fn updates(s: App, mut v: ui.View<Msg>) {
     let p = s.paint()
     let quiet = v.style(ui.Style { color: .Some(rgb(p.quiet)), font: ui.Font.sized(11.5, ui.FACE_REGULAR) })
     if s.explain {
-        v.text("why", "Once a day, Transfuse asks transfuseapp.com if there is a new version. It says which version and system you have, and how many requests were sent since the last check. We add these numbers up to see how much Transfuse is used. It says nothing about you or what the requests were.", quiet)
-        v.row("agree", ui.Box { gap: 8.0 }) { mut v =>
-            ui.kit.button(mut v, "yes", "OK", ui.kit.ButtonStyle { size: .Sm }, p.kit, .Updates(true))
-            ui.kit.button(mut v, "no", "Turn off", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .Updates(false))
+        // A box of its own, so that its buttons don't seem to belong to what is above it.
+        let own = v.style(ui.Style { bg: .Some(rgb(p.back)), border: .Some(rgb(p.edge)), border_w: 1.0, radius: 8.0, pad: ui.Insets.all(10.0) })
+        v.col("notice", ui.Box { h: .Hug, gap: 8.0, style: own }) { mut v =>
+            v.row("short", ui.Box { h: .Hug, gap: 6.0, align: .Center, style: v.style(ui.Style { hover_bg: .Some(rgb(p.edge)), radius: 5.0 }) }) { mut v =>
+                v.on_click(.Detail)
+                v.describe(if s.detail { ui.EXPANDED } else { 0u8 }, "What the check for updates sends")
+                v.col("text", ui.Box { w: .Fill, h: .Hug }) { mut v => v.text("line", "Checks for updates once a day, with anonymous usage numbers.", quiet) }
+                v.system_symbol("chev", if s.detail { "chevron.up" } else { "chevron.down" }, 14.0, 11.0, 1u8, .Color { color: rgb(p.quiet) })
+            }
+            if s.detail { v.text("why", "Once a day, Transfuse asks transfuseapp.com if there is a new version. It says which version and system you have, and how many requests were sent since the last check. We add these numbers up to see how much Transfuse is used. It says nothing about you or what the requests were.", quiet) }
+            v.row("agree", ui.Box { gap: 12.0, align: .Center }) { mut v =>
+                ui.kit.button(mut v, "yes", "OK", ui.kit.ButtonStyle { size: .Sm }, p.kit, .Updates(true))
+                link(p, mut v, "settings", "Turn off in Settings", .SettingsAt(5))
+            }
         }
         return
     }

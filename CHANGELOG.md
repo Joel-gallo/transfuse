@@ -6,6 +6,8 @@ Transfuse 0.19.0 adds more settings and gRPC in `transfuse run`, and fixes text 
 
 ### Added
 
+- A search in Settings. Type a word such as `proxy` or `dark` to find a setting. Before, you had to scroll through all of them.
+- The empty list has a Change link for the folder that keeps your requests. Before, that was only in Settings.
 - **0.22.0:** An order of your own for `transfuse run`. Write the names of requests in a text file such as `Smoke.run`, one on each line, and add `cleanup` to the ones that should always be sent last. Before, requests were only sent in the order of their names. Based on work by royhananwar.
 - **0.22.0:** `transfuse run --bail` stops after the first request that fails. Before, a run always went on, also when the sign-in had failed.
 - **0.22.0:** `transfuse run --report results.xml` saves the results as JUnit for CI services, and `.json` saves them as JSON. Before, there were only lines of text. Based on work by royhananwar.
@@ -19,7 +21,10 @@ Transfuse 0.19.0 adds more settings and gRPC in `transfuse run`, and fixes text 
 
 ### Changed
 
-- Settings opens as a pop-up in the middle of the window, with the rest of the window dimmed behind it, and on a Mac also blurred. Done, Escape or a click outside closes it. Before, it filled the place of the open request.
+- Settings is in six groups: Look, Text, Shortcuts, Requests, Network and App. Before, it was one long list.
+- Share opens as a pop-up too, like Settings.
+- The first notice about the check for updates is one line in a box of its own. Click it for the details, or go to Settings from there to turn the check off. Before, it was a long paragraph.
+- Settings opens as a pop-up in the middle of the window, with the rest of the window dimmed behind it, and on a Mac also blurred. The ×, Escape or a click outside closes it. Before, it filled the place of the open request.
 - **0.21.0:** A new icon on Mac, Windows and Linux: a drop cut by two slashes, like the `//` in an address. The old one was a plain drop, close to the logo of Blood itself.
 
 ### Fixed

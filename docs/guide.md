@@ -91,6 +91,10 @@ To make a `.p12` file from PEM files, run `openssl pkcs12 -export -in cert.pem -
 - The files stay where they are. Those from a shared file are in `~/Transfuse/.certs`. Their paths and the passphrases are in `~/Transfuse/.certificates`, in plain text. Only your user account can read it on Mac and Linux.
 - On Windows, the first request puts a copy in the certificate store of your user account, under the name Transfuse, because `curl` can only use it from there. Windows protects its key. Removing the certificate in Settings removes the copy.
 
+## Find a setting
+
+Settings has six groups: Look, Text, Shortcuts, Requests, Network and App. To find a setting in any of them, type a word in Search settings, such as `proxy` or `dark`.
+
 ## Light and dark
 
 1. Open Settings.
@@ -136,8 +140,10 @@ These are in Settings too:
 
 Requests are kept in `~/Transfuse` at first. To use another folder, such as one that you sync or share with git:
 
-1. Open Settings.
+1. Open Settings and click Requests.
 2. Beside Saved requests, click Use another and choose the folder.
+
+While there are no requests yet, you can also click Change under the empty list.
 
 The app shows the requests in that folder from then on. AI tools and `transfuse run` use it too, but an AI tool that is already running has to be started again.
 
@@ -152,7 +158,7 @@ If the folder is gone when the app starts, for example because a disk isn't conn
 
 ## Share requests
 
-1. Open a request and click Share at the top. For a whole folder, click the run button beside it and then Share, or choose Whole folder on the Share page.
+1. Open a request and click Share at the top. For a whole folder, click the run button beside it and then Share, or choose Whole folder in the Share pop-up.
 2. Tick what else goes into the file. Everything is off at first.
 3. Click Save file, and send the file to someone.
 
@@ -690,7 +696,7 @@ Once a day, the app asks `transfuseapp.com` if there is a new version. If there 
 
 - **What it sends:** the version of the app, the system (`mac`, `windows` or `linux`), whether this is its first check of the day, the week or the last four weeks, and how many requests were sent since the last check. It never says what the requests were or where they went. There is no number or name that stands for you or your computer.
 - **What we keep:** how many checks came in each day, and the total of the requests. That tells us how much Transfuse is used. We don't store your internet address.
-- **Turning it off:** open Settings and click Turn off beside "Look for updates". The app explains the check the first time it opens, and doesn't check before you have had a chance to turn it off.
+- **Turning it off:** open Settings and click Turn off beside "Look for updates". The app explains the check the first time it opens, with a link to that setting, and doesn't check before you have had a chance to turn it off.
 - **Checking yourself:** open Settings and click Check now. This works with the daily check off too. It only asks for the newest version, says nothing about your app, and isn't counted.
 - **AI tools:** the MCP server never checks.
 

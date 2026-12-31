@@ -33,6 +33,21 @@ priv fn Rig.click(mut r: Rig, x: f32, y: f32) needs { std.sys.Fs } {
     r.does(.Up { x, y })
 }
 
+/// Shows a group of the settings.
+priv fn Rig.group(mut r: Rig, name: str) needs { std.sys.Fs } {
+    r.w.invalidate()
+    r.frame()
+    r.does(.Activate { id: pop_id("settings").child("both").child("groups").child(name) })
+    assert GROUPS[r.s.group] == name
+}
+
+/// Clicks the middle of something. Says whether it is there.
+priv fn Rig.press(mut r: Rig, id: ui.Id) -> bool needs { std.sys.Fs } {
+    let .Some(b) = r.w.rect_of(id) else { return false }
+    r.click(b.x + b.w / 2.0, b.y + b.h / 2.0)
+    true
+}
+
 /// Turns the wheel over the settings. Only what is in view can be used.
 priv fn Rig.scroll(mut r: Rig, dy: f32) needs { std.sys.Fs } {
     r.does(.Move { x: 600.0, y: 300.0 })
@@ -518,9 +533,10 @@ test "the history, the settings and the top of the window work with the mouse" {
         assert !r.s.settings
         r.does(.Key { key: .Char { ch: ',' }, mods: ui.Mods { cmd: true } })
         assert r.s.settings
-        r.scroll(850.0)
-        r.does(.Activate { id: settings_id().child("history").child("control").child("clear") })
-        r.does(.Activate { id: settings_id().child("updates").child("control").child("switch") })
+        r.group("Requests")
+        r.does(.Activate { id: r.s.settings_id().child("history").child("control").child("clear") })
+        r.group("App")
+        r.does(.Activate { id: r.s.settings_id().child("updates").child("control").child("switch") })
         assert r.s.past.is_empty() && r.s.keep_past && r.s.looked == "off"
 
         // Only the empty parts of the top of a Mac window can be double-clicked. Elsewhere the app has no title bar.
@@ -562,21 +578,69 @@ test "the settings scroll in the smallest window" {
         r.w.prefer(.Instant)
         tell(mut r.s, .Settings)
         r.frame()
-        r.does(.Move { x: 600.0, y: 300.0 })
-        r.does(.Wheel { x: 600.0, y: 300.0, dy: 5000.0, precise: true })
-        // Check now is in the last row, so it is just above the bottom.
-        r.click(725.0, 384.0)
-        assert r.s.check is .Asking && r.s.settings
-        r.does(.Wheel { x: 600.0, y: 300.0, dy: -5000.0, precise: true })
-        r.click(735.0, 70.0)
-        assert !r.s.settings
+        r.group("Requests")
+        let backup = r.s.settings_id().child("backup").child("control").child("save")
+        // The last row is below what the smallest window shows at first.
+        assert r.press(backup) && r.s.choosing is .None && r.s.settings
+        r.scroll(5000.0)
+        assert r.press(backup) && r.s.choosing == .Some(.Backup)
+        r.group("Network")
+        r.scroll(1200.0)
+        r.does(.Activate { id: r.s.settings_id().child("cookies").child("control").child("switch") })
+        assert r.press(pop_id("settings").child("head").child("close")) && !r.s.settings
+        assert r.s.cookies is .None && transfuse.cookies_in("/box") is .None
+    }
+}
+
+test "a search finds settings of all groups" {
+    provide { std.sys.MemFs } {
+        let r = rig()
         tell(mut r.s, .Settings)
         r.w.invalidate()
         r.frame()
-        // The row is below what the smallest window shows at first.
-        r.scroll(1200.0)
-        r.does(.Activate { id: settings_id().child("cookies").child("control").child("switch") })
-        assert r.s.cookies is .None && transfuse.cookies_in("/box") is .None
+        assert r.has(r.s.settings_id().child("theme")) && !r.has(r.s.settings_id().child("proxy"))
+        let find = pop_id("settings").child("head").child("search").child("find")
+        assert r.press(find)
+        r.type_text("Json")
+        assert r.s.sought == "Json" && r.has(r.s.settings_id().child("indent")) && r.has(r.s.settings_id().child("laid")) && r.has(r.s.settings_id().child("name1"))
+        assert !r.has(r.s.settings_id().child("theme")) && !r.has(r.s.settings_id().child("name0")) && !r.has(r.s.settings_id().child("keys"))
+        // Keys can also be changed from what a search found.
+        tell(mut r.s, .Seek("shortcuts"))
+        r.w.invalidate()
+        r.frame()
+        r.change(1)
+        assert r.s.catching == .Some(1)
+        tell(mut r.s, .Seek("no such thing"))
+        assert r.has(r.s.settings_id().child("none"))
+        r.group("Network")
+        assert r.s.sought == "" && r.has(r.s.settings_id().child("proxy"))
+        for i in 0..SETTINGS.len() { assert SETTINGS[i].1 < GROUPS.len() }
+    }
+}
+
+test "the list says where requests are kept, and explains the look for updates in one line" {
+    provide { std.sys.MemFs } {
+        let r = rig()
+        let side = root_id().child("side")
+        assert r.press(side.child("place").child("change").child("go")) && r.s.choosing == .Some(.Folder)
+        r.s.choosing = .None
+        assert r.press(side.child("place").child("path")) && r.s.choosing == .Some(.Folder)
+        r.s.home = "/Users/me/Transfuse"
+        r.s.folder = "/Users/me/work/api"
+        assert r.s.short_folder() == "~/work/api"
+        r.s.folder = "/Users/mean/api"
+        assert r.s.short_folder() == "/Users/mean/api"
+
+        r.s.explain = true
+        assert r.has(side.child("notice").child("short")) && !r.has(side.child("notice").child("why"))
+        assert r.press(side.child("notice").child("short")) && r.has(side.child("notice").child("why"))
+        assert r.press(side.child("notice").child("short")) && !r.has(side.child("notice").child("why"))
+        // The link opens the settings where the check can be turned off, and that also ends the notice.
+        assert r.press(side.child("notice").child("agree").child("settings").child("go")) && r.s.settings
+        r.w.invalidate()
+        r.frame()
+        assert r.press(r.s.settings_id().child("updates").child("control").child("switch"))
+        assert r.s.looked == "off" && !r.has(side.child("notice"))
     }
 }
 
@@ -586,8 +650,8 @@ test "a client certificate is set up in the settings" {
         tell(mut r.s, .Settings)
         r.w.invalidate()
         r.frame()
-        r.scroll(1100.0)
-        let certs = settings_id().child("certs")
+        r.group("Network")
+        let certs = r.s.settings_id().child("certs")
         r.does(.Activate { id: certs.child("about").child("control").child("add") })
         assert r.s.certs.len() == 1
         tell(mut r.s, .Cert { i: 0, cert: .Some(transfuse.Cert { host: "a.test", pass: "p" }) })
@@ -845,14 +909,15 @@ test "zoom and text size work with the keys and in the settings" {
         tell(mut r.s, .Settings)
         r.w.invalidate()
         r.frame()
-        let all = settings_id()
-        r.does(.Activate { id: all.child("zoom").child("control").child("sizer").child("more") })
-        r.does(.Activate { id: all.child("text").child("control").child("sizer").child("more") })
+        r.does(.Activate { id: r.s.settings_id().child("zoom").child("control").child("sizer").child("more") })
+        r.group("Text")
+        r.does(.Activate { id: r.s.settings_id().child("text").child("control").child("sizer").child("more") })
         assert transfuse.choices_in("/box") == transfuse.Choices { zoom: 110, text: 140 }
+        r.group("Requests")
         r.scroll(5000.0)
-        r.does(.Activate { id: all.child("backup").child("control").child("save") })
+        r.does(.Activate { id: r.s.settings_id().child("backup").child("control").child("save") })
         assert r.s.choosing == .Some(.Backup)
-        r.does(.Activate { id: all.child("backup").child("control").child("restore") })
+        r.does(.Activate { id: r.s.settings_id().child("backup").child("control").child("restore") })
         assert r.s.choosing == .Some(.Restore)
     }
 }
@@ -879,12 +944,12 @@ test "a colour and a font are chosen in the settings" {
         tell(mut r.s, .Settings)
         r.w.invalidate()
         r.frame()
-        let all = settings_id()
-        r.does(.Activate { id: all.child("colour").child("control").child("Green").child("pick") })
+        r.does(.Activate { id: r.s.settings_id().child("colour").child("control").child("Green").child("pick") })
         assert r.s.paint().button == paint_of(false, 2).button && App.start("/box").choices.colour == 2
         r.s.theme = .Light
         assert r.s.paint().button == paint_of(true, 2).button
-        r.does(.Focus { id: all.child("font").child("control").child("box").child("name") })
+        r.group("Text")
+        r.does(.Focus { id: r.s.settings_id().child("font").child("control").child("box").child("name") })
         r.type_text("Fira Code")
         assert App.start("/box").choices.font == "Fira Code"
     }
@@ -900,14 +965,13 @@ test "how text is shown is chosen in the settings" {
         tell(mut r.s, .Settings)
         r.w.invalidate()
         r.frame()
-        let all = settings_id()
-        r.scroll(500.0)
-        r.does(.Activate { id: all.child("wrap").child("control").child("switch") })
-        r.does(.Activate { id: all.child("numbers").child("control").child("switch") })
+        r.group("Text")
+        r.does(.Activate { id: r.s.settings_id().child("wrap").child("control").child("switch") })
+        r.does(.Activate { id: r.s.settings_id().child("numbers").child("control").child("switch") })
         assert r.s.choices.wrap && !r.s.choices.numbers
         tell(mut r.s, .Indent(0))
         assert r.s.reply.text == "{\n\t\"a\": [\n\t\t1,\n\t\t\"  two words\"\n\t]\n}"
-        r.does(.Activate { id: all.child("laid").child("control").child("switch") })
+        r.does(.Activate { id: r.s.settings_id().child("laid").child("control").child("switch") })
         assert r.s.reply.text == body && App.start("/box").choices == r.s.choices
         tell(mut r.s, .LayOut(true))
         tell(mut r.s, .Indent(4))
@@ -944,8 +1008,7 @@ test "the rest of the settings work, and can be reset" {
         tell(mut r.s, .Settings)
         r.w.invalidate()
         r.frame()
-        let all = settings_id()
-        r.does(.Focus { id: all.child("colour").child("control").child("box").child("own") })
+        r.does(.Focus { id: r.s.settings_id().child("colour").child("control").child("box").child("own") })
         r.type_text("#0e7490")
         assert r.s.choices.colour == transfuse.OWN && r.s.paint().button == 0x0e7490
         tell(mut r.s, .Own("#0e74"))
@@ -960,18 +1023,18 @@ test "the rest of the settings work, and can be reset" {
 
         // New requests start with the headers of the open one, without its checks.
         r.s.headers = transfuse.Code.of("Accept: text/plain\n# X-Off: 1", "headers", true)
-        r.scroll(700.0)
-        r.does(.Activate { id: all.child("fresh").child("control").child("use") })
+        r.group("Requests")
+        r.does(.Activate { id: r.s.settings_id().child("fresh").child("control").child("use") })
         tell(mut r.s, .New)
         assert r.s.headers.text == "Accept: text/plain" && r.s.is_new() && App.start("/box").headers.text == "Accept: text/plain"
 
         tell(mut r.s, .Settings)
         r.w.invalidate()
         r.frame()
-        r.scroll(1000.0)
-        r.does(.Activate { id: all.child("reset").child("control").child("ask") })
+        r.group("App")
+        r.does(.Activate { id: r.s.settings_id().child("reset").child("control").child("ask") })
         assert r.s.choices.compact
-        r.does(.Activate { id: all.child("reset").child("control").child("yes") })
+        r.does(.Activate { id: r.s.settings_id().child("reset").child("control").child("yes") })
         assert r.s.choices == transfuse.Choices {} && r.s.new_headers.is_empty() && App.start("/box").choices == transfuse.Choices {}
     }
 }
@@ -1006,7 +1069,7 @@ test "the requests can be in another folder" {
         tell(mut s, .Updates(true))
         s.move_to("/team")
         assert !s.explain
-        assert s.folder == "/team" && s.home == "/box" && s.saved.len() == 1 && s.saved[0].name == "Ours" && s.choices.colour == 2 && s.settings
+        assert s.folder == "/team" && s.home == "/box" && s.saved.len() == 1 && s.saved[0].name == "Ours" && s.choices.colour == 2 && !s.settings
         assert transfuse.folder_for("/box") == "/team"
         tell(mut s, .HomeFolder)
         assert s.folder == "/box" && s.saved[0].name == "Mine" && transfuse.folder_for("/box") == "/box"
@@ -1015,8 +1078,8 @@ test "the requests can be in another folder" {
 
 /// Clicks Change. The app asks for the focus with a command, which nothing here carries out.
 priv fn Rig.change(mut r: Rig, i: u64) needs { std.sys.Fs } {
-    r.does(.Activate { id: change_id(i) })
-    r.does(.Focus { id: change_id(i) })
+    r.does(.Activate { id: r.s.change_id(i) })
+    r.does(.Focus { id: r.s.change_id(i) })
 }
 
 test "the keys of an action are changed in the settings" {
@@ -1026,6 +1089,7 @@ test "the keys of an action are changed in the settings" {
         tell(mut r.s, .Settings)
         r.w.invalidate()
         r.frame()
+        r.group("Shortcuts")
         r.change(1)
         assert r.s.catching == .Some(1)
         // Keys that have a use already do nothing but say so.
@@ -1053,13 +1117,13 @@ test "the keys of an action are changed in the settings" {
         r.change(0)
         r.change(4)
         assert r.s.catching == .Some(4)
-        r.does(.Activate { id: change_id(4) })
+        r.does(.Activate { id: r.s.change_id(4) })
         assert r.s.catching is .None
         r.change(0)
-        r.does(.Focus { id: settings_id().child("colour").child("control").child("box").child("own") })
+        r.does(.Focus { id: pop_id("settings").child("head").child("search").child("find") })
         assert r.s.catching is .None
 
-        r.does(.Activate { id: settings_id().child("keys").child("about").child("control").child("back") })
+        r.does(.Activate { id: r.s.settings_id().child("keys").child("about").child("control").child("back") })
         assert r.s.choices.chords == transfuse.CHORDS && transfuse.choices_in("/box").chords == transfuse.CHORDS
     }
 }
@@ -1206,7 +1270,7 @@ test "a reply is shown laid out, as it came and as bytes" {
     }
 }
 
-priv fn page() -> ui.Id { root_id().child("sharing") }
+priv fn page() -> ui.Id { pop_id("sharing").child("all") }
 priv fn box_at(i: u64) -> ui.Id { page().index(i).child("text").child("tick") }
 
 /// Draws again, and says whether something is on the page.
@@ -1229,7 +1293,7 @@ test "the open request or its folder is shared, with what is ticked" {
         assert r.has(root_id().child("main").child("top").child("title").child("share"))
         r.does(.Activate { id: root_id().child("main").child("top").child("title").child("share") })
         assert r.has(page()) && r.has(box_at(0)) && !r.has(box_at(1)) && !r.has(box_at(3)) && !r.has(page().child("warn"))
-        r.does(.Activate { id: page().child("head").child("save") })
+        r.does(.Activate { id: pop_id("sharing").child("head").child("save") })
         assert r.s.choosing == .Some(.Share)
         r.s.save_share("/a.json")
         let one = std.sys.Fs.read_text("/a.json")?
@@ -1241,6 +1305,14 @@ test "the open request or its folder is shared, with what is ticked" {
         r.s.save_share("/shop.json")
         let all = std.sys.Fs.read_text("/shop.json")?
         assert all.contains("s3c") && all.contains("a.test/b")
+        // A click outside closes it, and so does Escape.
+        r.click(20.0, 400.0)
+        assert !r.has(page())
+        tell(mut r.s, .ShareFolder("Shop"))
+        assert r.has(page())
+        r.does(.Key { key: .Escape })
+        assert !r.has(page())
+        tell(mut r.s, .ShareFolder("Shop"))
         // Opening something closes the page.
         tell(mut r.s, .Open(1))
         assert !r.has(page())
@@ -1253,14 +1325,17 @@ test "an imported file asks before it adds something private" {
         transfuse.replace_file("/x.json", r#"{"info": {"name": "X"}, "item": [{"name": "a", "request": "https://a.test"}], "transfuse": {"proxy": ["http://theirs.test:2"]}}"#)?
         let r = rig()
         r.s.import_file("/x.json")
-        assert r.s.saved.len() == 1 && r.has(box_at(5)) && !r.has(box_at(3)) && !r.has(page().child("head").child("add"))
-        r.does(.Activate { id: page().child("head").child("close") })
+        r.w.invalidate()
+        r.frame()
+        r.click(20.0, 400.0)
+        assert r.s.saved.len() == 1 && r.has(box_at(5)) && !r.has(box_at(3)) && !r.has(pop_id("sharing").child("head").child("add"))
+        r.does(.Activate { id: pop_id("sharing").child("head").child("close") })
         assert !r.has(page()) && transfuse.proxy_in("/box") == "http://mine.test:1"
         r.s.import_file("/x.json")
         assert r.has(box_at(5))
         r.tick(5)
-        assert r.has(page().child("head").child("add"))
-        r.does(.Activate { id: page().child("head").child("add") })
+        assert r.has(pop_id("sharing").child("head").child("add"))
+        r.does(.Activate { id: pop_id("sharing").child("head").child("add") })
         assert transfuse.proxy_in("/box") == "http://theirs.test:2" && r.s.proxy == "http://theirs.test:2" && !r.has(page())
     }
 }
