@@ -12,10 +12,11 @@ pub fn keep_proxy(folder: str, text: str) -> bool needs { std.sys.Fs } { keep_pr
 /// Why an address can't be a proxy, or nothing if it can. An empty one means that there is no proxy.
 pub fn proxy_trouble(text: str) -> Option<str> { if proxy_settings(text) is .Err(why) { .Some(why) } else { .None } }
 
-/// The part of curl's settings for the proxy, or why nothing can be sent. A request never goes around a proxy
+/// The part of curl's settings for the proxy and the time limit, or why nothing can be sent. A request never goes around a proxy
 /// that is written wrong.
 pub fn proxy_config(folder: str) -> Result<str, str> needs { std.sys.Fs } {
-    match proxy_settings(proxy_in(folder)) { .Ok(text) => .Ok(text), .Err(why) => .Err("Not sent. The proxy in Settings can't be used. $why") }
+    let limit = choices_in(folder).limit
+    match proxy_settings(proxy_in(folder)) { .Ok(text) => .Ok(if limit == 0 { text } else { "${text}max-time = $limit\n" }), .Err(why) => .Err("Not sent. The proxy in Settings can't be used. $why") }
 }
 
 /// `socks5://name:password@host:1080` as curl's settings.

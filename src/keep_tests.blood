@@ -57,6 +57,40 @@ test "sizes go up and down in steps, and are kept" {
     }
 }
 
+test "a colour of one's own is read and written" {
+    assert colour_in(" #3570BC ") == .Some(0x3570bc) && colour_in("3570bc") == .Some(0x3570bc) && colour_text(0x0070bc) == "#0070bc"
+    for bad in ["", "#", "#fff", "#3570bg", "#3570bc0", "日本"] { assert colour_in(bad) is .None }
+    provide { std.sys.MemFs } {
+        let c = Choices { colour: OWN, own: .Some(0x0e7490), compact: true, reopen: true, limit: 30 }
+        assert keep_choices("/box", c) && choices_in("/box") == c
+        replace_file("/box/.view", "colour own\nlimit 7\n")?
+        assert choices_in("/box") == Choices {}
+    }
+}
+
+test "the time limit goes to curl with the proxy" {
+    provide { std.sys.MemFs } {
+        assert keep_choices("/box", Choices { limit: 10 }) && proxy_config("/box") == .Ok("max-time = 10\n")
+        assert keep_proxy("/box", "p.test:1") && proxy_config("/box") is .Ok(both) && both.starts_with("proxy = ") && both.ends_with("\nmax-time = 10\n")
+        assert Reply.of(false, "curl: (28) Operation timed out after 10002 milliseconds with 0 bytes received", []).error.contains("time limit")
+        assert Reply.of(false, "curl: (28) Failed to connect to a.test port 80", []).error.starts_with("Failed")
+    }
+}
+
+test "another folder takes the settings along, unless it has its own" {
+    provide { std.sys.MemFs } {
+        assert folder_for("/box") == "/box"
+        assert keep_proxy("/box", "p.test:1") && keep_choices("/box", Choices { zoom: 110 })
+        assert keep_folder("/box", "/box", "/team") && folder_for("/box") == "/team"
+        assert proxy_in("/team") == "p.test:1" && choices_in("/team").zoom == 110
+        assert keep_choices("/team", Choices { zoom: 90 }) && keep_folder("/box", "/team", "/box") && folder_for("/box") == "/box"
+        assert choices_in("/box").zoom == 110
+        assert keep_folder("/box", "/box", "/team") && choices_in("/team").zoom == 90
+    }
+    assert folder_picked("/a/b/") == "/a/b" && folder_picked("/") == "/"
+    assert plain_headers("Accept: a\n\n# X-Off: 1\n  X-On: 2 ") == "Accept: a\nX-On: 2"
+}
+
 test "how text is shown is kept" {
     provide { std.sys.MemFs } {
         let c = Choices { wrap: true, numbers: false, laid: false, indent: 0 }

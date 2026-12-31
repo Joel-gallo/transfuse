@@ -170,9 +170,10 @@ pings() { curl -s localhost:8765/seen | grep -o /ping | wc -l; }
 before=$(pings); more() { [ "$(pings)" -gt "$before" ]; }
 key ctrl+shift+e; wait_for more || fail 'sending with the new keys'
 sleep .4; shot font
-key ctrl+comma; sleep .3; xdotool mousemove --window "$win" 700 400 click --repeat 30 5; sleep .4
+key ctrl+comma; sleep .3; xdotool mousemove --window "$win" 700 400 click --repeat 13 5; sleep .4; shot settings-middle
+xdotool click --repeat 70 5; sleep .4
 click 945 708; sleep 3; shot settings   # Check now, in the last row of the settings
-xdotool click --repeat 30 4; sleep .4
+xdotool click --repeat 70 4; sleep .4
 click 872 111; shot light; click 945 111; key Escape   # The light look, and then the dark one
 click 700 66; key End; say '?changed=1'
 xdotool key --clearmodifiers alt+F4
@@ -185,7 +186,7 @@ grep -rq 'changed=1' "$box" || fail 'saving on close'
 wait_for xdotool search --onlyvisible --name '^Transfuse$'
 win=$(xdotool search --onlyvisible --name '^Transfuse$' | head -1)
 xdotool windowactivate --sync "$win"; sleep .5
-settings_end() { key ctrl+comma; sleep .3; xdotool mousemove --window "$win" 700 400 click --repeat 30 5; sleep .4; }
+settings_end() { key ctrl+comma; sleep .3; xdotool mousemove --window "$win" 700 400 click --repeat 70 5; sleep .4; }
 settings_end
 click 934 631; dialog "$HOME/kept.zip" keep 'Save a backup'
 wait_for test -s "$HOME/kept.zip" || fail 'saving a backup'

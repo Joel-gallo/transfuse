@@ -514,7 +514,7 @@ test "the history, the settings and the top of the window work with the mouse" {
         assert !r.s.settings
         r.does(.Key { key: .Char { ch: ',' }, mods: ui.Mods { cmd: true } })
         assert r.s.settings
-        r.scroll(500.0)
+        r.scroll(850.0)
         r.does(.Activate { id: ui.key("root").child("settings").child("history").child("control").child("clear") })
         r.does(.Activate { id: ui.key("root").child("settings").child("updates").child("control").child("switch") })
         assert r.s.past.is_empty() && r.s.keep_past && r.s.looked == "off"
@@ -549,7 +549,7 @@ test "the settings scroll in the smallest window" {
         r.w.invalidate()
         r.frame()
         // The row is below what the smallest window shows at first.
-        r.scroll(850.0)
+        r.scroll(1200.0)
         r.does(.Activate { id: ui.key("root").child("settings").child("cookies").child("control").child("switch") })
         assert r.s.cookies is .None && transfuse.cookies_in("/box") is .None
     }
@@ -561,7 +561,7 @@ test "a client certificate is set up in the settings" {
         tell(mut r.s, .Settings)
         r.w.invalidate()
         r.frame()
-        r.scroll(750.0)
+        r.scroll(1100.0)
         let certs = ui.key("root").child("settings").child("certs")
         r.does(.Activate { id: certs.child("about").child("control").child("add") })
         assert r.s.certs.len() == 1
@@ -841,7 +841,7 @@ test "a click finds its line in larger text" {
         r.w.invalidate()
         r.frame()
         // Lines are 26 points high now, below the bars and the space above the first.
-        let lh = line_h(r.s.mono())
+        let lh = line_h(r.s.mono(), false)
         assert lh == 26.0
         r.click(290.0, TOP_H + BAR_H * 2.0 + transfuse.PAD + lh * 2.5)
         assert r.s.body.caret == 4 || r.s.body.caret == 5
@@ -898,6 +898,91 @@ test "how text is shown is chosen in the settings" {
         assert r.s.fit() && r.s.reply.count() > 4 && r.s.reply.number(1) is .None
         r.w.invalidate()
         r.frame()
+    }
+}
+
+test "a colour of one's own can be read on both looks" {
+    for c in [0xffff00u32, 0x000000, 0xffffff, 0x0e7490, 0x3570bc] {
+        for light in [false, true] {
+            let p = paint_own(light, c)
+            assert glow(p.button) <= 0.18 && glow(p.button_over) <= glow(p.button)
+            // The caret is far enough from the back.
+            assert if light { glow(p.caret) <= 0.18 } else { glow(p.caret) >= 0.25 }
+        }
+    }
+    assert paint_own(false, 0x0e7490).button == 0x0e7490
+}
+
+test "the rest of the settings work, and can be reset" {
+    provide { std.sys.MemFs } {
+        let r = rig()
+        tell(mut r.s, .Settings)
+        r.w.invalidate()
+        r.frame()
+        let all = ui.key("root").child("settings")
+        r.does(.Focus { id: all.child("colour").child("control").child("box").child("own") })
+        r.type_text("#0e7490")
+        assert r.s.choices.colour == transfuse.OWN && r.s.paint().button == 0x0e7490
+        tell(mut r.s, .Own("#0e74"))
+        assert r.s.choices.own == .Some(0x0e7490)
+        tell(mut r.s, .Own(""))
+        assert r.s.choices == transfuse.Choices {}
+        tell(mut r.s, .Compact(true))
+        tell(mut r.s, .Limit(2))
+        assert r.s.paint().bar_h() == 32.0 && App.start("/box").choices.limit == 30
+        r.w.invalidate()
+        r.frame()
+
+        // New requests start with the headers of the open one, without its checks.
+        r.s.headers = transfuse.Code.of("Accept: text/plain\n# X-Off: 1", "headers", true)
+        r.scroll(700.0)
+        r.does(.Activate { id: all.child("fresh").child("control").child("use") })
+        tell(mut r.s, .New)
+        assert r.s.headers.text == "Accept: text/plain" && r.s.is_new() && App.start("/box").headers.text == "Accept: text/plain"
+
+        tell(mut r.s, .Settings)
+        r.w.invalidate()
+        r.frame()
+        r.scroll(1000.0)
+        r.does(.Activate { id: all.child("reset").child("control").child("ask") })
+        assert r.s.choices.compact
+        r.does(.Activate { id: all.child("reset").child("control").child("yes") })
+        assert r.s.choices == transfuse.Choices {} && r.s.new_headers.is_empty() && App.start("/box").choices == transfuse.Choices {}
+    }
+}
+
+test "the last request opens at the start, if the user wants that" {
+    provide { std.sys.MemFs } {
+        transfuse.save("/box", "Shop/List", transfuse.Request { url: "a.test/list" })?
+        let s = App.start("/box")
+        tell(mut s, .Open(0))
+        s.note_last()
+        assert App.start("/box").open is .None
+        tell(mut s, .Reopen(true))
+        s.note_last()
+        let again = App.start("/box")
+        assert again.open == .Some(0) && again.url == "a.test/list" && again.name == "Shop/List"
+        tell(mut again, .New)
+        again.note_last()
+        assert App.start("/box").open is .None
+    }
+}
+
+test "the requests can be in another folder" {
+    provide { std.sys.MemFs } {
+        transfuse.save("/box", "Mine", transfuse.Request { url: "a.test/mine" })?
+        transfuse.save("/team", "Ours", transfuse.Request { url: "a.test/ours" })?
+        let s = App.start("/box")
+        tell(mut s, .Colour(2))
+        s.sending = true
+        s.move_to("/team")
+        assert s.folder == "/box" && !s.place_trouble.is_empty()
+        s.sending = false
+        s.move_to("/team")
+        assert s.folder == "/team" && s.home == "/box" && s.saved.len() == 1 && s.saved[0].name == "Ours" && s.choices.colour == 2 && s.settings
+        assert transfuse.folder_for("/box") == "/team"
+        tell(mut s, .HomeFolder)
+        assert s.folder == "/box" && s.saved[0].name == "Mine" && transfuse.folder_for("/box") == "/box"
     }
 }
 

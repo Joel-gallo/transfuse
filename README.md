@@ -152,7 +152,7 @@ Both are in Settings too, and the app remembers them.
 ## Colour and font
 
 1. Open Settings.
-2. Beside Colour, click a colour. It is for the button that sends, the caret and selected text. The colours of methods, statuses and errors stay the same.
+2. Beside Colour, click a colour, or type one of your own, such as `#0e7490`. It is for the button that sends, the caret and selected text. The colours of methods, statuses and errors stay the same. If your own colour is too bright for white letters, the button gets a darker shade of it.
 3. Beside Font, type the name of a fixed-width font on your computer, such as `Menlo`, `Consolas` or `DejaVu Sans Mono`. It is for the text of requests and replies. Empty the field to go back to the built-in font.
 
 If there is no font with that name, or its letters aren't equally wide, the app says so and uses the built-in one.
@@ -164,7 +164,33 @@ These are in Settings, for the text of requests and replies:
 - **Wrap long lines** shows a long line on as many rows as it needs, so you don't have to scroll sideways. It is off at first.
 - **Line numbers** can be turned off.
 - **Indentation** is 2 spaces, 4 spaces or a tab. It is what the Tab key types, and how JSON in replies is laid out.
+- **Compact layout** makes rows and lines less high, so more of them fit.
 - **Lay out JSON** puts each value of a JSON reply on its own line. Turn it off to see a reply as the server sent it. Save always keeps the exact bytes.
+
+## New requests, time limit and start
+
+These are in Settings too:
+
+- **Headers for new requests.** Open a request that has the headers you want, open Settings and click Use the open request's. New requests then start with the same headers. They are kept as plain text. Checks and saved values aren't taken along.
+- **Time limit** stops a request that has no complete reply after 10 seconds, 30 seconds, 1 minute or 5 minutes. At first there is none. It ends event streams too, and it also counts for AI tools and `transfuse run`. WebSockets and gRPC don't use it.
+- **At the start** says whether the app opens with a new request or with the one that was open last.
+- **Reset settings** puts the look, shortcuts, text, new requests, time limit and start back as they were at first. Your requests, history, cookies, proxy, certificates and folder stay.
+
+## Use another folder
+
+Requests are kept in `~/Transfuse` at first. To use another folder, such as one that you sync or share with git:
+
+1. Open Settings.
+2. Beside Saved requests, click Use another and choose the folder.
+
+The app shows the requests in that folder from then on. AI tools and `transfuse run` use it too, but an AI tool that is already running has to be started again.
+
+- **Your requests don't move.** They stay in the old folder. To take them along, copy the files yourself.
+- **Your settings go along**, unless the folder has settings of its own.
+- **Don't share everything.** The history, cookies, tokens, proxy and certificates are in this folder too, in files that start with a dot. With git, add these lines to `.gitignore`: `/.history`, `/.cookies*`, `/.tokens`, `/.proxy`, `/.certificates`, `/.headers`.
+- **Going back:** click Use ~/Transfuse.
+
+If the folder is gone when the app starts, for example because a disk isn't connected, the app says so and shows `~/Transfuse`.
 
 ## Back up and restore
 

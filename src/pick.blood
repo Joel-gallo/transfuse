@@ -22,6 +22,19 @@ pub fn Picker.open(any: bool) -> Picker needs { std.sys.Process } fails { std.sy
     Picker { child: move child, out: std.bytes.Bytes.new() }
 }
 
+/// Asks for a folder.
+pub fn Picker.folder() -> Picker needs { std.sys.Process } fails { std.sys.IoError } {
+    let words: Vec<str> = match std.os.target() {
+        .MacOs => ["/usr/bin/osascript", "-e", "POSIX path of (choose folder with prompt \"Choose a folder for your requests\")"]
+        .Windows => ["C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", "-NoProfile", "-STA", "-Command", WINDOWS_DIALOG.replace("OpenFileDialog", "FolderBrowserDialog").replace("Title = 'Import a collection or an OpenAPI file'; Filter = 'Collections|*.json;*.yml;*.yaml;*.zip'", "Description = 'Choose a folder for your requests'").replace("FileName", "SelectedPath")]
+        _ => ["zenity", "--file-selection", "--directory", "--title=Choose a folder for your requests"]
+    }
+    let child = std.sys.spawn_io(std.sys.argv_command(words), std.sys.SpawnOptions {
+        stdin: .Null, stdout: .Capture, stderr: .Null, own_group: true, reset_sigpipe: true
+    })?
+    Picker { child: move child, out: std.bytes.Bytes.new() }
+}
+
 /// Asks where to save a file, with a title and a name to start from. The system asks before it replaces a file.
 pub fn Picker.save(title: str, name: str) -> Picker needs { std.sys.Process } fails { std.sys.IoError } {
     // The name comes from an address, so it never becomes part of a script.

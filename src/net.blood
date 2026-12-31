@@ -170,6 +170,7 @@ pub fn Reply.of(ok: bool, notes: str, move body: Vec<u8>) -> Reply {
         r.status = 0
         r.error = "curl could not send the request"
         for line in lines {
+            if line.starts_with("curl: (28) Operation timed out") { r.error = "There was no complete reply within the time limit. You can change it in Settings."; break }
             if line.starts_with("curl: (") { r.error = line[(line.find(") ") ?? 0) + 2..line.len()].clone(); break }
             if line.starts_with("curl: option") { r.error = "This computer's curl can't do this, perhaps because of the kind of sign-in"; break }
         }

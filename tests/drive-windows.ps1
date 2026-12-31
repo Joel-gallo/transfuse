@@ -208,8 +208,8 @@ $before = Pings
 Keys '^+e'
 if (!(WaitFor { (Pings) -gt $before })) { Fail 'sending with the new keys' }
 Start-Sleep -Milliseconds 500; Shot font
-Keys '^,'; Wheel 700 400 -3600; Click 936 639; Start-Sleep 3; Shot settings   # Check now, in the last row of the settings
-Wheel 700 400 3600; Click 872 111; Shot light; Click 945 111; Shot dark; Keys '{ESC}'   # The light look, and then the dark one
+Keys '^,'; Wheel 700 400 -8400; Click 936 639; Start-Sleep 3; Shot settings   # Check now, in the last row of the settings
+Wheel 700 400 8400; Click 872 111; Shot light; Click 945 111; Shot dark; Keys '{ESC}'   # The light look, and then the dark one
 Click 600 66; Keys '{END}'; Keys '?changed=1'
 Keys '%{F4}'
 if (!(WaitFor { $p.HasExited })) { Fail 'closing' }
@@ -218,7 +218,7 @@ if (!(Get-ChildItem $box -Recurse -Filter *.http | Select-String -Quiet 'changed
 # Opens the app again, saves a backup, loses a request and gets it back.
 $p = Start-Process $App -PassThru
 [void](WaitFor { $p.Refresh(); $p.MainWindowHandle -ne 0 }); Start-Sleep 2; Front
-Keys '^,'; Start-Sleep -Milliseconds 300; Wheel 700 400 -3600
+Keys '^,'; Start-Sleep -Milliseconds 300; Wheel 700 400 -8400
 Click 929 570; Pick "$HOME\kept.zip" keep
 if (!(WaitFor { Test-Path "$HOME\kept.zip" })) { Fail 'saving a backup' }
 Start-Sleep -Milliseconds 500; Shot kept

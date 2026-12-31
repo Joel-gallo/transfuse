@@ -26,6 +26,8 @@ pub enum Want {
     Proto
     /// Where to save a backup, and which one to restore.
     Backup, Restore
+    /// Another folder for the requests.
+    Folder
 }
 
 /// A backup that was picked, until the user says yes or no.
@@ -90,6 +92,20 @@ pub enum Msg {
     Numbers(bool)
     Indent(u64)
     LayOut(bool)
+    /// A colour of the user's own, as it is typed.
+    Own(str)
+    Compact(bool)
+    /// How long a request can take, by its place in `LIMITS`.
+    Limit(u64)
+    /// Whether the last request opens at the start, or a new one.
+    Reopen(bool)
+    /// New requests start with the headers of the open one, or with none.
+    NewHeaders(bool)
+    /// Back to the folder in the user's home.
+    HomeFolder
+    /// Asks whether to reset the settings, and then the answer.
+    AskReset
+    Reset(bool)
     /// Waits for new keys for one of the `DEEDS`, or stops waiting. Then come the keys that were pressed.
     Change(Option<u64>)
     Press { key: ui.KeyIn, mods: ui.Mods }
@@ -354,6 +370,15 @@ pub struct App {
     now_past: Option<transfuse.Sent> = .None
     today: i64 = 0
     show_folder: bool = false
+    /// The folder in the user's home, which can name another one, and why that one can't be used.
+    home: str = ""
+    place_trouble: str = ""
+    /// What was typed for a colour, while it isn't one.
+    typed_colour: Option<str> = .None
+    /// The headers that a new request starts with, and the name of the request that was open last.
+    new_headers: str = ""
+    last: str = ""
+    resetting: bool = false
     /// Whether Windows should forget the certificates it keeps for the app.
     forget: bool = false
     /// How many cookies there are, or nothing if they are off.
@@ -365,7 +390,7 @@ pub struct App {
 }
 
 pub fn App.start(folder: str) -> App needs { std.sys.Fs } {
-    let s = App { folder: folder.clone() }
+    let s = App { folder: folder.clone(), home: folder.clone() }
     match try transfuse.load(folder) {
         .Ok(list) => s.saved = move list
         .Err(_) => s.trouble = "Could not read $folder"
@@ -377,6 +402,8 @@ pub fn App.start(folder: str) -> App needs { std.sys.Fs } {
     s.theme = transfuse.theme_in(folder)
     s.choices = transfuse.choices_in(folder)
     s.layout = transfuse.layout_in(folder)
+    s.new_headers = transfuse.new_headers_in(folder)
+    s.headers = transfuse.Code.of(s.new_headers, "headers", true)
     s.cookies = transfuse.cookies_in(folder)
     s.proxy = transfuse.proxy_in(folder)
     s.certs = transfuse.certs_in(folder)
@@ -386,6 +413,10 @@ pub fn App.start(folder: str) -> App needs { std.sys.Fs } {
     if s.looked != "off" { transfuse.keep_sent(folder, true, 0) }
     // The first time, it only explains. It doesn't look before the user has had a chance to say no.
     if s.looked.is_empty() { transfuse.keep_look(folder, "seen") }
+    if s.choices.reopen {
+        s.last = transfuse.last_in(folder)
+        for k in 0..s.saved.len() { if s.saved[k].name == s.last { s.open_saved(k); s.unfold(s.last.clone()); break } }
+    }
     s
 }
 
@@ -748,7 +779,7 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
         }
         .GetNew => s.get_new = true
         .CheckNow => s.check = .Asking
-        .Settings => { s.settings = !s.settings; s.backed = ""; s.back = .None }
+        .Settings => { s.settings = !s.settings; s.backed = ""; s.back = .None; s.resetting = false; s.place_trouble = ""; s.typed_colour = .None }
         .Theme(i) => {
             s.theme = transfuse.theme_at(i)
             if !transfuse.keep_theme(s.folder, s.theme) { s.trouble = "Could not save to ${s.folder}" }
@@ -762,6 +793,38 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
             s.keep_choices()
         }
         .Colour(i) => { s.choices.colour = i; s.keep_choices() }
+        .Own(text) => {
+            if transfuse.colour_in(text) is .Some(c) {
+                s.choices.own = .Some(c)
+                s.choices.colour = transfuse.OWN
+            } else if text.trim().is_empty() {
+                s.choices.own = .None
+                if s.choices.colour == transfuse.OWN { s.choices.colour = 0 }
+            }
+            s.typed_colour = .Some(move text)
+            s.keep_choices()
+        }
+        .Compact(on) => { s.choices.compact = on; s.keep_choices() }
+        .Limit(i) => { s.choices.limit = transfuse.LIMITS[i]; s.keep_choices() }
+        .Reopen(on) => { s.choices.reopen = on; s.keep_choices() }
+        .NewHeaders(on) => {
+            s.new_headers = if on { transfuse.plain_headers(s.headers.text) } else { "" }
+            if !transfuse.keep_new_headers(s.folder, s.new_headers) { s.trouble = "Could not save to ${s.folder}" }
+        }
+        .HomeFolder => { let home = s.home.clone(); s.move_to(home) }
+        .AskReset => s.resetting = true
+        .Reset(yes) => {
+            s.resetting = false
+            if !yes { return }
+            s.choices = transfuse.Choices {}
+            s.typed_colour = .None
+            s.theme = .System
+            s.layout = transfuse.Layout {}
+            s.new_headers = ""
+            s.keep_choices()
+            if !transfuse.keep_theme(s.folder, s.theme) || !transfuse.keep_layout(s.folder, s.layout) || !transfuse.keep_new_headers(s.folder, "") { s.trouble = "Could not save to ${s.folder}" }
+            s.show_again()
+        }
         .Font(name) => { s.choices.font = move name; s.keep_choices() }
         .Wrap(on) => { s.choices.wrap = on; s.keep_choices() }
         .Numbers(on) => { s.choices.numbers = on; s.keep_choices() }
@@ -1075,7 +1138,7 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
 
 /// Whether nothing was saved, typed or sent yet, so the app says how to start.
 pub fn App.is_new(s: App) -> bool {
-    s.saved.is_empty() && s.url.trim().is_empty() && s.headers.text.trim().is_empty() && s.body.text.is_empty() && s.result is .None && !s.sending && !s.imported && s.run.dir.is_empty()
+    s.saved.is_empty() && s.url.trim().is_empty() && s.headers.text.trim() == s.new_headers && s.body.text.is_empty() && s.result is .None && !s.sending && !s.imported && s.run.dir.is_empty()
 }
 
 /// Makes a request from the command on the clipboard, for the button of the first screen.
@@ -1127,7 +1190,7 @@ fn App.remember(mut s: App, status: i64, micros: i64) needs { std.sys.Fs, std.sy
 
 /// Starts a new request, whose name begins with the folder it goes into.
 priv fn App.fresh(mut s: App, name: str, mut cmds: ui.Cmds<Msg>) needs { std.sys.Fs } {
-    s.show(transfuse.Request {})
+    s.show(transfuse.Request { headers: s.new_headers.clone() })
     s.open = .None
     s.name = name.clone()
     s.show_vars()
@@ -1485,6 +1548,41 @@ pub fn App.look_back(mut s: App, path: str) needs { std.sys.Fs } {
     }
 }
 
+/// Reads everything again, like when the app opens, with the settings on show.
+priv fn App.again(s: App, folder: str) -> App needs { std.sys.Fs } {
+    let new = App.start(folder)
+    new.home = s.home.clone()
+    new.settings = true
+    new.light = s.light
+    new.today = s.today
+    new.now = s.now
+    new.room_w = s.room_w
+    new.letter_w = s.letter_w
+    new.code_face = s.code_face
+    new.font_trouble = s.font_trouble.clone()
+    new
+}
+
+/// Uses the requests in another folder. The ones here stay where they are.
+fn App.move_to(mut s: App, folder: str) needs { std.sys.Fs } {
+    s.place_trouble = ""
+    if folder == s.folder { return }
+    if s.sending || s.run.on || !s.mock.dir.is_empty() || !(s.talk.line is .Off) { s.place_trouble = "Stop the request, run or mock server first."; return }
+    if !s.leave() { s.place_trouble = "The open request couldn't be saved, so nothing was changed."; return }
+    if !transfuse.keep_folder(s.home, s.folder, folder) { s.place_trouble = "Could not write to $folder, so nothing was changed."; return }
+    let new = s.again(folder)
+    // On Windows, the certificates are in a store that has to be filled again.
+    new.forget = true
+    s = new
+}
+
+/// Remembers which request is open, for the next start.
+fn App.note_last(mut s: App) needs { std.sys.Fs } {
+    if !s.choices.reopen { return }
+    let name = if s.open is .Some(i) { s.saved[i].name.clone() } else { "" }
+    if name != s.last { transfuse.keep_last(s.folder, name); s.last = name }
+}
+
 priv fn App.restore(mut s: App, b: Back) needs { std.sys.Fs } {
     s.stop()
     let .Some((bytes, _)) = s.packed() else { s.backed = "Nothing was restored, because a file in ${s.folder} can't be read or is too large, so it can't be kept first."; return }
@@ -1493,14 +1591,7 @@ priv fn App.restore(mut s: App, b: Back) needs { std.sys.Fs } {
     if done is .Some(_) { done = try std.sys.Fs.write(before, bytes) }
     if done is .None { s.backed = "Nothing was restored, because what you have now couldn't be saved to ${s.folder} first."; return }
     let ok: Option<()> = try transfuse.put_back(s.folder, b.list)
-    // Everything is read again, like when the app opens.
-    let new = App.start(s.folder)
-    new.settings = true
-    new.light = s.light
-    new.today = s.today
-    new.now = s.now
-    new.code_face = s.code_face
-    new.font_trouble = s.font_trouble.clone()
+    let new = s.again(s.folder)
     // On Windows, the certificates are in a store that has to be filled again.
     new.forget = true
     new.backed = if ok is .Some(_) { "Restored ${requests_text(b.requests)}. What you had before is in $before" } else { "Not everything could be restored. What you had before is in $before" }
@@ -1568,13 +1659,13 @@ priv fn App.take(mut s: App, got: transfuse.Imported, first: u64) needs { std.sy
 
 pub fn App.paste(mut s: App, text: str, mut cmds: ui.Cmds<Msg>) {
     if s.pasting is .Some(which) {
-        s.act(which, .Paste { text: text.clone() }, transfuse.Pane { lh: line_h(s.mono()) }, mut cmds)
+        s.act(which, .Paste { text: text.clone() }, transfuse.Pane { lh: line_h(s.mono(), s.choices.compact) }, mut cmds)
         s.pasting = .None
     }
 }
 
-/// `~/Transfuse`, which holds the saved requests.
-priv fn folder() -> str needs { std.sys.Env } {
+/// `~/Transfuse`, which holds the saved requests, or names the folder that does.
+priv fn home_folder() -> str needs { std.sys.Env } {
     std.path.join(std.sys.home_dir() ?? "/tmp", "Transfuse")
 }
 
@@ -1586,7 +1677,7 @@ fn choose(mut s: App, mut picker: Option<transfuse.Picker>) -> bool needs { std.
         .Some(p) => {
             if p.pump() {
                 if transfuse.Picker.finish(move p) is .Some(path) {
-                    if s.wants == .Some(.Import) { s.import_file(path) } else if s.wants is .Some(.Reply(n)) { s.save_reply(n, path) } else if s.wants == .Some(.Backup) { s.save_backup(path) } else if s.wants == .Some(.Restore) { s.look_back(path) } else { s.picked(path) }
+                    if s.wants == .Some(.Import) { s.import_file(path) } else if s.wants is .Some(.Reply(n)) { s.save_reply(n, path) } else if s.wants == .Some(.Backup) { s.save_backup(path) } else if s.wants == .Some(.Restore) { s.look_back(path) } else if s.wants == .Some(.Folder) { s.move_to(transfuse.folder_picked(path)) } else { s.picked(path) }
                     return true
                 }
                 return false
@@ -1598,7 +1689,7 @@ fn choose(mut s: App, mut picker: Option<transfuse.Picker>) -> bool needs { std.
             let .Some(want) = asked else { return false }
             s.wants = asked
             let sent = if s.held is .Some(r) { r.url.clone() } else { "" }
-            match if want is .Backup { try transfuse.Picker.save("Save a backup", transfuse.backup_name("Transfuse backup", s.now)) } else if want is .Reply(_) { try transfuse.Picker.save("Save the reply", transfuse.reply_name(sent, transfuse.Reply { head: s.reply_head.text.clone() }.header("content-type"))) } else { try transfuse.Picker.open(want != .Import) } {
+            match if want is .Folder { try transfuse.Picker.folder() } else if want is .Backup { try transfuse.Picker.save("Save a backup", transfuse.backup_name("Transfuse backup", s.now)) } else if want is .Reply(_) { try transfuse.Picker.save("Save the reply", transfuse.reply_name(sent, transfuse.Reply { head: s.reply_head.text.clone() }.header("content-type"))) } else { try transfuse.Picker.open(want != .Import) } {
                 .Ok(p) => {
                     if std.mem.replace(mut picker, .Some(move p)) is .Some(old) { transfuse.Picker.drop(move old) }
                     false
@@ -1883,7 +1974,7 @@ pub fn main() -> u8 {
             return MacWindow.pipe(std.bytes.of_str(std.sys.Env.arg(1) ?? ""), (port ?? 0).to_u32()).to_u8()
         }
         if std.sys.Env.arg(0) == .Some("mcp") {
-            let ended: Option<()> = try transfuse.serve(folder(), own_path())
+            let ended: Option<()> = try transfuse.serve(transfuse.folder_for(home_folder()), own_path())
             return if ended is .Some(_) { 0 } else { 1 }
         }
         let words = std.os.args()
@@ -1891,12 +1982,19 @@ pub fn main() -> u8 {
             let word = words[0].clone()
             if word == "run" || word == "mock" || word == "--help" || word == "-h" || !word.starts_with("-") {
                 MacWindow.console()
-                if word == "run" || word == "mock" { let _ = try words.remove(0); return transfuse.run_command(words, folder(), word == "mock", own_path()) }
+                if word == "run" || word == "mock" { let _ = try words.remove(0); return transfuse.run_command(words, transfuse.folder_for(home_folder()), word == "mock", own_path()) }
                 if word.starts_with("-") { transfuse.say(transfuse.USAGE.trim()); return 0 }
                 return transfuse.wrong("There is no command $word.")
             }
         }
-        let s = App.start(folder())
+        let home = home_folder()
+        let place = transfuse.folder_for(home)
+        // It can be on a disk that isn't there now. Nothing is made in its place.
+        let there: Option<bool> = try std.sys.Fs.exists(place)
+        let lost = place != home && there != .Some(true)
+        let s = App.start(if lost { home } else { place })
+        s.home = home.clone()
+        if lost { s.trouble = "Could not find $place, so this is $home" }
         let r = ui.app.Runner.open<ui.app.Main, Msg>()
         defer r.close()
         let wire: Option<transfuse.Wire> = .None
@@ -1949,6 +2047,7 @@ pub fn main() -> u8 {
                     if s.pasting is .Some(_) { s.paste(ui.engine.host_clipboard_read(host) ?? "", mut cmds) }
                 },
             )
+            s.note_last()
             if first || s.choices.font.trim() != font {
                 font = s.choices.font.trim().clone()
                 let _ = r.with_window(ui.app.MAIN, { mut w => s.load_font(mut w) })

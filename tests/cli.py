@@ -152,4 +152,16 @@ put(box + "/Mock/None.http", "GET {{host}}/none\n# @example 200\n# | new\n\n")
 time.sleep(0.6)
 assert ask("GET", "/none")[:2] == (200, b"new")
 p.kill()
+
+# Settings can name another folder, and a time limit that the server is too slow for.
+silent_server = socket.create_server(("127.0.0.1", 0))
+team = os.path.join(home, "team é")
+put(team + "/Ours/Slow.http", f"GET 127.0.0.1:{silent_server.getsockname()[1]}/\n\n")
+put(team + "/.view", "limit 10\n")
+put(box + "/.folder", team + "\n")
+began = time.time()
+code, out, err = run("run", "Ours")
+assert code == 1 and "time limit" in out + err and 9 < time.time() - began < 20, (code, out, err)
+os.remove(box + "/.folder")
+assert run("run", "Ours")[0] == 2
 print("RESULT cli worked", flush=True)

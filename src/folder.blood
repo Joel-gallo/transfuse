@@ -1,0 +1,52 @@
+/// Where the requests are, which one was open last, and the headers that a new one starts with.
+/// Each is a small file beside the saved requests.
+namespace transfuse
+
+/// Only `~/Transfuse` has this one. It names the folder that is used instead.
+priv const PLACE: str = ".folder"
+priv const LAST: str = ".last"
+priv const HEADERS: str = ".headers"
+/// What moves along to a folder that has none of its own. Secrets that a sign-in brings back stay.
+priv const ALONG: [str; 8] = [".theme", ".view", ".layout", ".updates", ".headers", ".proxy", ".certificates", ".environment"]
+
+/// The folder with the requests, for the one in the user's home.
+pub fn folder_for(home: str) -> str needs { std.sys.Fs } {
+    let other = (read_text(std.path.join(home, PLACE)) ?? "").trim().clone()
+    if other.is_empty() { home.clone() } else { other }
+}
+
+/// Uses another folder from now on, and takes the settings there if it has none. Says whether that worked.
+pub fn keep_folder(home: str, from_: str, to: str) -> bool needs { std.sys.Fs } {
+    let fresh = true
+    for name in ALONG { if read_text(std.path.join(to, name)) is .Some(_) { fresh = false } }
+    if fresh {
+        for name in ALONG {
+            if read_text(std.path.join(from_, name)) is .Some(text) && !keep_private(std.path.join(to, name), text) { return false }
+        }
+    }
+    let path = std.path.join(home, PLACE)
+    if to != home { return keep_private(path, "$to\n") }
+    let _ = try std.sys.Fs.remove(path)
+    true
+}
+
+/// What a folder dialog gave, without the slash at its end.
+pub fn folder_picked(path: str) -> str {
+    let end = path.len()
+    while end > 1 && path.byte(end - 1) == 47 { end -= 1 }
+    path[0..end].clone()
+}
+
+/// The name of the request that was open last.
+pub fn last_in(folder: str) -> str needs { std.sys.Fs } { (read_text(std.path.join(folder, LAST)) ?? "").trim().clone() }
+pub fn keep_last(folder: str, name: str) needs { std.sys.Fs } { let _ = try replace_file(std.path.join(folder, LAST), "$name\n") }
+
+pub fn new_headers_in(folder: str) -> str needs { std.sys.Fs } { (read_text(std.path.join(folder, HEADERS)) ?? "").trim().clone() }
+pub fn keep_new_headers(folder: str, text: str) -> bool needs { std.sys.Fs } { keep_private(std.path.join(folder, HEADERS), "$text\n") }
+
+/// The headers of a request that others can start with, without its notes, such as checks.
+pub fn plain_headers(text: str) -> str {
+    let out: Vec<str> = []
+    for line in text.lines() { if !line.trim().is_empty() && !line.trim().starts_with("#") { out.push(line.trim().clone()) } }
+    std.text.join(out, "\n")
+}
