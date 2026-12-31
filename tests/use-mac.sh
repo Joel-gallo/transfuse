@@ -71,18 +71,18 @@ mark $home/history
 key 43 , cmd
 wait .3
 mark $home/settings
-click 872 111
+click 880 148
 wait .3
 mark $home/light-settings
-click 945 111
+click 952 148
 system light
-click 800 111
+click 807 148
 key 43 , cmd
 click 40 716
 wait .3
 mark $home/light
 key 43 , cmd
-click 945 111
+click 952 148
 key 43 , cmd
 frame $home/size1
 double 120 20
