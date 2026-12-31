@@ -129,7 +129,7 @@ Click 600 66; Keys 'localhost:8765/upload'
 Click 300 66; Click 300 134      # POST
 Click 382 116; Click 400 156; Click 400 252   # Body, Form with files
 Set-Content -NoNewline -Encoding utf8 "$HOME\my file.txt" 'inside the file'
-Click 510 196; Pick "$HOME\my file.txt" upload
+Click 510 196; Pick "$HOME\my file.txt" upload; Start-Sleep -Milliseconds 500
 Click 600 66; Keys '{ENTER}'; Sent 'POST /upload'
 Shot uploaded
 if (!(Expect 'inside the file' 'my file.txt')) { Fail 'uploading a file' }
