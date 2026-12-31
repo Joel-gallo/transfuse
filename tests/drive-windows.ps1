@@ -227,6 +227,8 @@ if (!(WaitFor { $p.HasExited })) { Fail 'closing' }
 if (!(Get-ChildItem $box -Recurse -Filter *.http | Select-String -Quiet 'changed=1')) { Fail 'saving on close' }
 
 # Opens the app again, saves a backup, loses a request and gets it back.
+# The second time, the app would look for updates and be counted as a new user.
+Set-Content "$box\.updates" off
 $p = Start-Process $App -PassThru
 [void](WaitFor { $p.Refresh(); $p.MainWindowHandle -ne 0 }); Start-Sleep 2; Front
 Keys '^,'; Start-Sleep -Milliseconds 300; Wheel 700 400 -8400

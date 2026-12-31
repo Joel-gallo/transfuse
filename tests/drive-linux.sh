@@ -187,6 +187,8 @@ wait_for closed || fail 'closing'
 grep -rq 'changed=1' "$box" || fail 'saving on close'
 
 # Opens the app again, saves a backup, loses a request and gets it back.
+# The second time, the app would look for updates and be counted as a new user.
+echo off > "$box/.updates"
 "$app" & pid=$!
 wait_for xdotool search --onlyvisible --name '^Transfuse$'
 win=$(xdotool search --onlyvisible --name '^Transfuse$' | head -1)

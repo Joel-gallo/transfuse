@@ -40,6 +40,7 @@ test "it explains itself first, and looks only after that" {
         tell(mut s, .Updates(false))
         s = App.start(dir)
         assert s.looked == "off" && !s.explain && !look(mut s, mut asked) && asked is .None
+        s.update_url = "127.0.0.1:8765/latest"
         tell(mut s, .Updates(true))
         let _ = look(mut s, mut asked)
         assert asked is .Some(_)
