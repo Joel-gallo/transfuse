@@ -14,6 +14,10 @@ extern service MacWindow {
     fn keys(ch: u32, shift: bool) = "transfuse_window_keys"
     /// Whether the system is set to light.
     fn light() -> bool = "transfuse_window_light"
+    /// Opens the system's dialog for a file to import (0), any file (1), a folder (2) or a place to save (3). Says whether that worked.
+    fn pick(kind: i32, title: [u8], name: [u8]) -> bool = "transfuse_window_pick"
+    /// The length of the path that was picked there, 0 for none, or -1 while the dialog is open.
+    fn picked(mut out: [u8]) -> i32 = "transfuse_window_picked"
     /// Lets `transfuse run` write to the terminal it was started in.
     fn console() = "transfuse_window_console"
     /// The app's own file, on Windows. See `Pipe.open`.

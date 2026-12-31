@@ -57,22 +57,23 @@ shot() { screencapture -x "$out-$1.png"; }
 fail() { shot failed; ls -1 "$box" || true; echo "FAILED: $1"; exit 1; }
 click() { hand click $((left + $1)) $((top + $2)); sleep .5; }
 key() { hand key "$@"; sleep .4; }
-A=0 C=8 G=5 Q=12 V=9 RETURN=36 END=119
+A=0 C=8 G=5 Q=12 V=9 RETURN=36 ESCAPE=53 END=119
 paste() { printf %s "$1" | pbcopy; key $V cmd; }
 # What the reply pane holds, by way of the clipboard.
 reply() { click 900 400; key $A cmd; key $C cmd; pbpaste; }
-# Imports a file through the system's dialog. $2 names the pictures.
-pick() {
-    click 187 56; sleep 3
-    shot "$2-dialog"
-    # No click in the dialog first: it has to have the keyboard already.
+# Goes to a path in the open dialog, and accepts it. $2 names the pictures. With $3, the path is pasted.
+# There is no click in the dialog first: it has to have the keyboard already.
+accept() {
+    sleep 3; shot "$2-dialog"
     key $G cmd shift; sleep 1.5
-    hand type "$1"; sleep 1.5    # The dialog has no Edit menu, so it can't paste.
-    shot "$2-path"
+    key $A cmd
+    if [ -n "${3:-}" ]; then paste "$1"; else hand type "$1"; fi
+    sleep 1.5; shot "$2-path"
     key $RETURN; sleep 1.5
     key $RETURN; sleep 2
     shot "$2"
 }
+pick() { click 187 56; accept "$@"; }
 
 open -n --env HOME="$home" "$app"
 sleep 6
@@ -98,14 +99,17 @@ got=$(reply)
 echo "$got" | grep -q '"method": "POST"' || fail 'picking POST'
 echo "$got" | grep -q '日本語 é' || fail 'pasting a body'
 
+click 187 56; sleep 3; key $ESCAPE; sleep 1.5; shot cancelled   # Closing the dialog leaves everything as it was
 pick "$here/collection.json" import
 [ -f "$box/Shop/Users/Add.http" ] && [ -f "$box/Shop/Teapot.http" ] || fail 'importing'
-pick "$here/bruno/opencollection.yml" bruno
+pick "$here/bruno/opencollection.yml" bruno pasted
 grep -q 'GET {{host}}/ping' "$box/Ward/Ping.http" && grep -q 'token=abc' "$box/Local.env" || fail 'importing from Bruno'
 click 100 250; click 700 66; key $RETURN; sleep 2   # Ping, in the Ward folder
 shot bruno-sent
 got=$(reply)
 echo "$got" | grep -q '/ping' && echo "$got" | grep -q 'Bearer abc' || fail 'filling in the environment'
+mkdir "$home/saved"; click 1099 116; accept "$home/saved" save
+grep -rq '/ping' "$home/saved" || fail 'saving a reply'
 click 1090 26; shot envs; click 1090 121; sleep .5   # The Prod environment
 [ "$(cat "$box/.environment")" = Prod ] || fail 'switching the environment'
 click 516 116; shot variables

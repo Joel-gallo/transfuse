@@ -1,5 +1,6 @@
 // What Blood's ui package doesn't do for a Mac window. See src/window.blood.
 #import <AppKit/AppKit.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 static bool asked, doubled;
 static NSPoint spot;
@@ -78,6 +79,46 @@ void transfuse_window_keys(unsigned ch, bool shift) {
 bool transfuse_window_light(void) {
     NSAppearance *now = [NSApplication sharedApplication].effectiveAppearance;
     return [[now bestMatchFromAppearancesWithNames:@[NSAppearanceNameAqua, NSAppearanceNameDarkAqua]] isEqualToString:NSAppearanceNameAqua];
+}
+
+// What was picked: nothing while the dialog is open, and empty if the user changed their mind.
+static NSString *picked;
+
+static NSString *text(const unsigned char *at, size_t n) { return [[NSString alloc] initWithBytes:at length:n encoding:NSUTF8StringEncoding] ?: @""; }
+
+// Asks for a file to import (0), any file (1), a folder (2) or where to save one (3). The dialog belongs to the window, so it
+// has the keyboard from the start. The app goes on in the meantime.
+bool transfuse_window_pick(int kind, const unsigned char *title, size_t title_n, const unsigned char *name, size_t name_n) {
+    NSWindow *w = window();
+    if (!w || w.attachedSheet) return false;
+    NSSavePanel *panel = kind == 3 ? [NSSavePanel savePanel] : [NSOpenPanel openPanel];
+    panel.message = text(title, title_n);
+    if (kind == 3) panel.nameFieldStringValue = text(name, name_n);
+    if (kind == 2) {
+        ((NSOpenPanel *)panel).canChooseFiles = NO;
+        ((NSOpenPanel *)panel).canChooseDirectories = YES;
+        panel.canCreateDirectories = YES;
+    }
+    if (kind == 0) {
+        NSMutableArray *types = [NSMutableArray new];
+        for (NSString *one in @[@"public.json", @"public.yaml", @"public.zip-archive"]) {
+            UTType *type = [UTType typeWithIdentifier:one];
+            if (type) [types addObject:type];
+        }
+        panel.allowedContentTypes = types;
+    }
+    picked = nil;
+    [panel beginSheetModalForWindow:w completionHandler:^(NSModalResponse how) { picked = how == NSModalResponseOK ? panel.URL.path ?: @"" : @""; }];
+    return true;
+}
+
+// The length of the path that was picked, 0 if there is none, or -1 while the dialog is open.
+int transfuse_window_picked(unsigned char *out, size_t n) {
+    if (!picked) return -1;
+    size_t size = [picked lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
+    if (size > n) return 0;
+    memcpy(out, picked.UTF8String, size);
+    return (int)size;
 }
 
 // Only Windows needs these.

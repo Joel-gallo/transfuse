@@ -282,6 +282,34 @@ jobs:
           name: mac-intel-app
           path: build/transfuse-mac-x86_64.zip
 
+  # Uses the app on Apple silicon.
+  mac-arm:
+    if: inputs.only == 'all' || inputs.only == 'mac-intel'
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blood
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSLO "$BLOOD/blood-0.0.25-macos-arm64.tar.gz"
+          echo "d480f13c805a11a829297fd5dcc9cb0cef71fbcbbacae87725dd3edaabdbe566  blood-0.0.25-macos-arm64.tar.gz" | shasum -a 256 -c
+          mkdir blood && tar xzf blood-0.0.25-macos-arm64.tar.gz -C blood
+          dirname "$(find "$PWD/blood" -name blood -type f | head -1)" >> "$GITHUB_PATH"
+          echo "BLOOD_CC=$(xcrun --find clang)" >> "$GITHUB_ENV"
+      - run: blood pkg fetch
+      - run: sh tools/bundle.sh
+      - name: Use it
+        run: |
+          nohup python3 tests/server.py >/dev/null 2>&1 &
+          for i in $(seq 60); do curl -sS -m 5 localhost:8765/seen && break; sleep 1; done
+          bash tests/drive-mac.sh "$PWD/build/Transfuse.app" "$PWD/build/mac"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mac-arm
+          path: build/*.png
+
   mac-intel:
     needs: mac-intel-build
     runs-on: macos-15-intel
