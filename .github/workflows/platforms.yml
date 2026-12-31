@@ -66,7 +66,7 @@ jobs:
           key: pkgs-${{ runner.os }}-0.0.25-${{ hashFiles('package.lock') }}
       - run: blood pkg fetch
       # The small one goes in the place of the one that was downloaded.
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         if: matrix.part == 'app'
         id: wgpu
         with:
@@ -288,7 +288,7 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install Blood
         run: |
           cd "$RUNNER_TEMP"
@@ -304,7 +304,7 @@ jobs:
           nohup python3 tests/server.py >/dev/null 2>&1 &
           for i in $(seq 60); do curl -sS -m 5 localhost:8765/seen && break; sleep 1; done
           bash tests/drive-mac.sh "$PWD/build/Transfuse.app" "$PWD/build/mac"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: mac-arm
@@ -321,7 +321,7 @@ jobs:
           name: mac-intel-app
           path: build
       # The other machines have Go already.
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: tests/grpc/go.mod
           cache: false
