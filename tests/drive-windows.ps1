@@ -118,9 +118,9 @@ Start-Sleep -Milliseconds 500
 Front
 Shot signed-in
 if (!(Expect 'Bearer authorization_code-1')) { Fail 'signing in through the browser' }
-Click 778 116; Shot sent         # Sent
+Click 712 116; Shot sent         # Sent
 if (!(Expect 'GET /mine HTTP/1.1' 'Authorization: Bearer (hidden)')) { Fail 'showing what was sent' }
-Click 663 116                    # Reply
+Click 609 116                    # Reply
 
 Click 80 28                      # A form with a file
 Click 600 66; Keys 'localhost:8765/upload'
