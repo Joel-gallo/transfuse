@@ -1572,6 +1572,8 @@ fn App.move_to(mut s: App, folder: str) needs { std.sys.Fs } {
     if !s.leave() { s.place_trouble = "The open request couldn't be saved, so nothing was changed."; return }
     if !transfuse.keep_folder(s.home, s.folder, folder) { s.place_trouble = "Could not write to $folder, so nothing was changed."; return }
     let new = s.again(folder)
+    // Who has read about the look for updates doesn't have to read it again.
+    new.explain = new.explain && s.explain
     // On Windows, the certificates are in a store that has to be filled again.
     new.forget = true
     s = new

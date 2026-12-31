@@ -978,7 +978,9 @@ test "the requests can be in another folder" {
         s.move_to("/team")
         assert s.folder == "/box" && !s.place_trouble.is_empty()
         s.sending = false
+        tell(mut s, .Updates(true))
         s.move_to("/team")
+        assert !s.explain
         assert s.folder == "/team" && s.home == "/box" && s.saved.len() == 1 && s.saved[0].name == "Ours" && s.choices.colour == 2 && s.settings
         assert transfuse.folder_for("/box") == "/team"
         tell(mut s, .HomeFolder)
