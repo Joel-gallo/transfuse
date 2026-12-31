@@ -1,6 +1,7 @@
 // What Blood's ui package doesn't do for a Mac window. See src/window.blood.
 #import <AppKit/AppKit.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+#import <compression.h>
 
 static bool asked, doubled;
 static NSPoint spot;
@@ -147,6 +148,10 @@ long long transfuse_keys_utf8(const unsigned char *name, size_t name_n, const un
     size_t size = got.length, skip = size > 2 && bytes[0] == 0xef && bytes[1] == 0xbb && bytes[2] == 0xbf ? 3 : 0;
     if (size > skip && size - skip == out_n) memcpy(out, bytes + skip, out_n);
     return (long long)(size - skip);
+}
+
+long long transfuse_keys_inflate(const unsigned char *from, size_t n, unsigned char *out, size_t out_n) {
+    return (long long)compression_decode_buffer(out, out_n, from, n, NULL, COMPRESSION_ZLIB);
 }
 
 // Whether Settings was picked since the last time.

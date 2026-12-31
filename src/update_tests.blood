@@ -14,7 +14,7 @@ test "it looks once a day, and says when a week and four weeks are new" {
     assert ask("25", 26) == "first=day" && ask("31", 32) == "first=week" && ask("26", 52) == "first=week" && ask("26", 53) == "first=month"
     // A clock that was set back is not a reason to stop.
     assert ask("40", 39) == "first=day"
-    assert transfuse.newer("99.0.0\n") == .Some("99.0.0") && transfuse.newer("0.22.2") == .Some("0.22.2")
+    assert transfuse.newer("99.0.0\n") == .Some("99.0.0") && transfuse.newer("0.23.1") == .Some("0.23.1")
     for old in [transfuse.VERSION, "0.9.9", "0.2.30", "", "<html>", "1.2", "1.2.3.4", "9.9.x", "-1.0.0", "https://a.test/9.9.9"] { assert transfuse.newer(old) is .None }
 }
 
@@ -161,6 +161,15 @@ test "it gets the installer when asked, and only keeps the right one" {
             let kept: Option<bool> = try std.sys.Fs.exists(path)
             assert kept == .Some(good) && s.updates_itself() == good
         }
+        // Turning the updates off stops it.
+        let s = App.start(dir)
+        s.in_place = true
+        s.newer = "99.0.0"
+        s.info_url = "http://127.0.0.1:8765/release"
+        tell(mut s, .GetNew)
+        assert fetch_new(mut s, mut wire, dir) && s.is_getting()
+        tell(mut s, .Updates(false))
+        assert fetch_new(mut s, mut wire, dir) && s.getting is .None && wire is .None
         std.sys.Fs.remove_tree(dir)?
     }
 }

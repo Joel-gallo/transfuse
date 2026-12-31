@@ -23,6 +23,8 @@ pub struct Code {
     /// Where each row starts, if long lines are wrapped after `wrap` columns.
     rows: Vec<u64> = []
     wrap: u64 = 0
+    /// The collapsed parts of JSON: the end of the line with the opening bracket, and of the one with the closing bracket.
+    shut: Vec<(u64, u64)> = []
     /// The room beside the text, with or without the numbers of the lines, and what Tab types: spaces, or 0 for a tab.
     gutter: f32 = GUTTER
     tab: u64 = 2
@@ -39,6 +41,10 @@ pub struct Code {
     /// How high a line was when the pane was last used.
     lh: f32 = LINE_H
     follow: bool = false
+    /// What is searched for, and where it is. After a jump, the pane shows the selection wherever it is.
+    sought: str = ""
+    hits: Vec<u64> = []
+    jumped: bool = false
     typing: Typing = .None
     /// Goes up with every change to the text.
     revision: u64 = 0
@@ -56,6 +62,8 @@ pub enum Act {
     Insert { text: str }
     Paste { text: str }
     Focus { on: bool }
+    /// A click beside the text, where the arrows are.
+    Fold { row: f32 }
 }
 
 /// The size of a pane and of one character in it, in points.
@@ -140,21 +148,158 @@ priv fn Code.index(mut c: Code) {
     }
     c.cols = 0
     for row in 0..c.starts.len() {
-        let (a, b) = c.line(row)
+        let (a, b) = c.whole_line(row)
         c.cols = std.num.max(c.cols, if c.ascii { b - a } else { text_cols(c.text[a..b]) })
     }
-    c.rows.clear()
-    c.fold(0)
+    for (end, _) in std.mem.replace(mut c.shut, []) { let _ = c.shut_at(end) }
+    c.fold_all()
+    c.hits.clear()
+    c.find_in(0)
 }
 
-/// Wraps the lines from `first` on.
+/// More hits than this aren't counted.
+pub const HITS_MAX: u64 = 10_000
+
+/// Searches for something else.
+pub fn Code.seek(mut c: Code, what: str) {
+    if c.sought == what { return }
+    c.sought = what.clone()
+    c.hits.clear()
+    c.find_in(0)
+}
+
+priv fn small(b: u8) -> u8 { if b >= 65 && b <= 90 { b + 32 } else { b } }
+
+/// Finds the hits from `at` on. Capital letters from A to Z are the same as small ones.
+priv fn Code.find_in(mut c: Code, at: u64) {
+    let n = c.sought.len()
+    if n == 0 || n > c.text.len() { return }
+    let first = small(c.sought.byte(0))
+    let i = at
+    while i + n <= c.text.len() && c.hits.len() < HITS_MAX {
+        let k: u64 = 0
+        if small(c.text.byte(i)) == first {
+            k = 1
+            while k < n && small(c.text.byte(i + k)) == small(c.sought.byte(k)) { k += 1 }
+        }
+        if k == n { c.hits.push(i); i += n } else { i += 1 }
+    }
+}
+
+/// The first hit that isn't before `at`.
+pub fn Code.hit_from(c: Code, at: u64) -> u64 {
+    let k = if c.hits.is_empty() { 0 } else { place_in(c.hits, at) }
+    if k < c.hits.len() && c.hits[k] < at { k + 1 } else { k }
+}
+
+/// The hit that is selected.
+pub fn Code.hit(c: Code) -> Option<u64> {
+    let (a, b) = c.selection()
+    let k = c.hit_from(a)
+    if k < c.hits.len() && c.hits[k] == a && b - a == c.sought.len() { .Some(k) } else { .None }
+}
+
+/// Selects the next hit or the one before. After the last one comes the first. With `stay`, the selected one can stay.
+pub fn Code.jump(mut c: Code, back: bool, stay: bool) {
+    let n = c.hits.len()
+    if n == 0 { return }
+    let k = c.hit_from(c.selection().0)
+    if back { k = if k == 0 { n - 1 } else { k - 1 } } else if !stay && c.hit() is .Some(_) { k += 1 }
+    c.anchor = c.hits[if k < n { k } else { 0 }]
+    c.caret = c.anchor + c.sought.len()
+    c.typing = .None
+    c.jumped = true
+    c.uncover()
+}
+
+/// Where the text of a line ends in an opening bracket.
+priv fn Code.bracket(c: Code, a: u64, b: u64) -> Option<u64> {
+    if c.lang != "json" { return .None }
+    let i = b
+    while i > a && (c.text.byte(i - 1) == 32 || c.text.byte(i - 1) == 9) { i -= 1 }
+    if i > a && (c.text.byte(i - 1) == 123 || c.text.byte(i - 1) == 91) { .Some(i - 1) } else { .None }
+}
+
+/// Whether the line that a row starts can be collapsed, or is.
+pub fn Code.folds(c: Code, row: u64) -> bool { let (a, b) = c.line_of(c.start(row)); c.bracket(a, b) is .Some(_) }
+
+/// Collapses what follows the line that ends at `end`, up to the line with the closing bracket.
+priv fn Code.shut_at(mut c: Code, end: u64) -> bool {
+    let (a, b) = c.line_of(end)
+    let .Some(i) = c.bracket(a, b) else { return false }
+    if b != end { return false }
+    let deep: u64 = 0
+    let quoted = false
+    while i < c.text.len() {
+        match c.text.byte(i) {
+            34 => quoted = !quoted
+            92 => if quoted { i += 1 }
+            91 | 123 => if !quoted { deep += 1 }
+            93 | 125 => if !quoted { deep -= 1; if deep == 0 { c.shut.push((b, c.line_of(i).1)); return true } }
+            _ => {}
+        }
+        i += 1
+    }
+    false
+}
+
+/// Where the part that is collapsed after `end` ends.
+priv fn Code.past(c: Code, end: u64) -> Option<u64> {
+    for (from_, to) in c.shut { if from_ == end { return .Some(to) } }
+    .None
+}
+
+/// The line with the closing bracket, for a row whose rest is collapsed.
+pub fn Code.tail(c: Code, row: u64) -> Option<str> {
+    if c.shut.is_empty() { return .None }
+    let .Some(to) = c.past(c.line(row).1) else { return .None }
+    let (a, b) = c.line_of(to)
+    let rest = c.text[a..b].trim()
+    .Some(" … ${rest[0..std.text.floor_char_boundary(rest, std.num.min(rest.len(), 60))]}")
+}
+
+/// Collapses a row's object or list, or opens it again.
+priv fn Code.toggle(mut c: Code, row: f32) -> bool {
+    if row < 0.0 || row.to_u64() >= c.count() { return false }
+    let end = c.line_of(c.start(row.to_u64())).1
+    let n = c.shut.len()
+    c.shut.retain({ x => x.0 != end })
+    if c.shut.len() == n {
+        if !c.shut_at(end) { return false }
+        // A caret that would be out of sight moves to the end of the line.
+        let to = c.shut[n].1
+        if (c.caret > end && c.caret <= to) || (c.anchor > end && c.anchor <= to) { c.go(end, false) }
+    }
+    c.fold_all()
+    true
+}
+
+/// Opens the collapsed parts that the caret is in.
+priv fn Code.uncover(mut c: Code) {
+    let n = c.shut.len()
+    let at = c.caret
+    c.shut.retain({ x => at <= x.0 || at > x.1 })
+    if c.shut.len() != n { c.fold_all() }
+}
+
+priv fn Code.fold_all(mut c: Code) { c.rows.clear(); c.fold(0) }
+
+/// Whether every line is one row.
+priv fn Code.flat(c: Code) -> bool { c.wrap == 0 && c.shut.is_empty() }
+
+/// Lays out the lines from `first` on: long ones are wrapped, and those in a collapsed part are left out.
 priv fn Code.fold(mut c: Code, first: u64) {
-    if c.wrap == 0 { return }
+    if c.flat() { return }
+    let next: u64 = 0
     for line in first..c.starts.len() {
         let (a, b) = c.whole_line(line)
+        if a < next { continue }
         c.rows.push(a)
+        // One bracket can close on the line where another opens.
+        let end = b
+        while c.past(end) is .Some(to) { end = to; next = to + 1 }
         let from_ = a
-        while true {
+        while c.wrap > 0 {
             let to = c.fold_at(from_, b)
             if to >= b { break }
             c.rows.push(to)
@@ -191,8 +336,7 @@ pub fn Code.lay(mut c: Code, wrap: u64, gutter: f32, tab: u64) -> bool {
         let above = (c.top / c.lh).to_u64()
         let at = c.start(std.num.min(above, c.count() - 1))
         c.wrap = wrap
-        c.rows.clear()
-        c.fold(0)
+        c.fold_all()
         if above > 0 { c.top = c.row_of(at).to_f32() * c.lh }
         if wrap > 0 { c.left = 0.0 }
     }
@@ -200,15 +344,15 @@ pub fn Code.lay(mut c: Code, wrap: u64, gutter: f32, tab: u64) -> bool {
 }
 
 /// How many rows there are, and where one starts.
-pub fn Code.count(c: Code) -> u64 { if c.wrap == 0 { c.starts.len() } else { c.rows.len() } }
-priv fn Code.start(c: Code, row: u64) -> u64 { if c.wrap == 0 { c.starts[row] } else { c.rows[row] } }
+pub fn Code.count(c: Code) -> u64 { if c.flat() { c.starts.len() } else { c.rows.len() } }
+priv fn Code.start(c: Code, row: u64) -> u64 { if c.flat() { c.starts[row] } else { c.rows[row] } }
 
 /// Whether a row goes on in the next one.
 fn Code.goes_on(c: Code, row: u64) -> bool { c.wrap > 0 && row + 1 < c.rows.len() && c.text.byte(c.rows[row + 1] - 1) != 10 }
 
 /// The number of the line that starts with this row, from 0.
 pub fn Code.number(c: Code, row: u64) -> Option<u64> {
-    if c.wrap == 0 { return .Some(row) }
+    if c.flat() { return .Some(row) }
     let line = place_in(c.starts, c.rows[row])
     if c.starts[line] == c.rows[row] { .Some(line) } else { .None }
 }
@@ -237,18 +381,37 @@ pub fn Code.add_line(mut c: Code, line: str, most: u64) {
     }
     c.revision += 1
     c.fold(first)
+    c.find_in(at)
     for row in first..c.starts.len() { let (a, b) = c.whole_line(row); c.cols = std.num.max(c.cols, text_cols(c.text[a..b])) }
 }
 
 /// How far a pane is scrolled down.
-pub fn Code.top_in(c: Code, p: Pane) -> f32 { if c.follow { c.end_in(p) } else { c.top } }
+pub fn Code.top_in(c: Code, p: Pane) -> f32 {
+    if c.jumped {
+        // A hit that is in view already doesn't move. Another one comes a third of the way down.
+        let y = c.row_of(c.anchor).to_f32() * p.lh
+        if y >= c.top && y + p.lh * 2.0 <= c.top + p.h { return c.top }
+        return std.num.clamp(y - p.h / 3.0, 0.0, c.end_in(p))
+    }
+    if c.follow { c.end_in(p) } else { c.top }
+}
 
+/// The same to the right.
+pub fn Code.left_in(c: Code, p: Pane) -> f32 {
+    if !c.jumped || c.wrap > 0 { return c.left }
+    let row = c.row_of(c.anchor)
+    let (l, r) = (c.col_in(row, c.anchor).to_f32() * p.cw, c.col_in(row, c.caret).to_f32() * p.cw)
+    if l >= c.left && r <= c.left + c.text_w(p) { c.left } else { std.num.clamp(r - c.text_w(p) * 0.7, 0.0, c.right_in(p)) }
+}
+
+/// How far it can be scrolled to the right, and down.
+priv fn Code.right_in(c: Code, p: Pane) -> f32 { std.num.max((c.cols + 2).to_f32() * p.cw - c.text_w(p), 0.0) }
 priv fn Code.end_in(c: Code, p: Pane) -> f32 { std.num.max(c.count().to_f32() * p.lh + PAD * 2.0 - p.h, 0.0) }
 
 /// The start and end of a row, without its line break.
 pub fn Code.line(c: Code, row: u64) -> (u64, u64) {
-    let b = if row + 1 >= c.count() { c.text.len() } else if c.goes_on(row) { c.rows[row + 1] } else { c.start(row + 1) - 1 }
-    (c.start(row), b)
+    let a = c.start(row)
+    (a, if c.goes_on(row) { c.rows[row + 1] } else { c.line_of(a).1 })
 }
 
 /// The same for a line.
@@ -258,7 +421,7 @@ priv fn Code.whole_line(c: Code, row: u64) -> (u64, u64) {
     (a, b)
 }
 
-pub fn Code.row_of(c: Code, at: u64) -> u64 { if c.wrap == 0 { place_in(c.starts, at) } else { place_in(c.rows, at) } }
+pub fn Code.row_of(c: Code, at: u64) -> u64 { if c.flat() { place_in(c.starts, at) } else { place_in(c.rows, at) } }
 
 priv fn Code.line_of(c: Code, at: u64) -> (u64, u64) { c.whole_line(place_in(c.starts, at)) }
 
@@ -275,9 +438,10 @@ priv fn place_in(starts: Vec<u64>, at: u64) -> u64 {
 
 pub fn Code.col_of(c: Code, at: u64) -> u64 { c.col_in(c.row_of(at), at) }
 
-/// The column in a row, also for its end, which can be the start of the next one.
+/// The column in a row, also for its end, which can be the start of the next one. What is collapsed is at its end.
 pub fn Code.col_in(c: Code, row: u64, at: u64) -> u64 {
-    let a = c.start(row)
+    let (a, b) = c.line(row)
+    let at = std.num.min(at, b)
     if c.ascii { at - a } else { text_cols(c.text[a..at]) }
 }
 
@@ -288,7 +452,7 @@ priv fn Code.end_of(c: Code, row: u64) -> u64 { let b = c.line(row).1; if c.goes
 pub fn Code.at(c: Code, row: f32, col: f32) -> u64 {
     let last = c.count() - 1
     if row < 0.0 { return 0 }
-    if row.to_u64() > last { return c.text.len() }
+    if row.to_u64() > last { return c.end_of(last) }
     let (a, b) = (c.start(row.to_u64()), c.end_of(row.to_u64()))
     let want = std.num.max(col + 0.5, 0.0).to_u64()
     if c.ascii { return std.num.min(a + want, b) }
@@ -330,6 +494,7 @@ priv fn Code.restore(mut c: Code, move p: Past) {
     c.caret = p.caret
     c.anchor = p.anchor
     c.typing = .None
+    c.shut.clear()
     c.index()
 }
 
@@ -347,6 +512,11 @@ fn Code.splice(mut c: Code, a: u64, b: u64, text: str, kind: Typing) {
     c.text = move out
     c.caret = a + text.len()
     c.anchor = c.caret
+    // What is collapsed further on moves along. An edit of the bracket itself opens it.
+    for i in 0..c.shut.len() {
+        let end = c.shut[i].0
+        if end >= b { c.shut[i].0 = end - (b - a) + text.len() } else if end >= a { c.shut[i].0 = c.text.len() + 1 }
+    }
     c.index()
 }
 
@@ -402,10 +572,8 @@ priv fn Code.text_w(c: Code, p: Pane) -> f32 { std.num.max(p.w - c.gutter - PAD,
 
 priv fn Code.clamp(mut c: Code, p: Pane) {
     c.lh = p.lh
-    let tall = c.count().to_f32() * p.lh + PAD * 2.0
-    let wide = if c.wrap > 0 { 0.0 } else { (c.cols + 2).to_f32() * p.cw }
-    c.top = std.num.clamp(c.top, 0.0, std.num.max(tall - p.h, 0.0))
-    c.left = std.num.clamp(c.left, 0.0, std.num.max(wide - c.text_w(p), 0.0))
+    c.top = std.num.clamp(c.top, 0.0, c.end_in(p))
+    c.left = if c.wrap > 0 { 0.0 } else { std.num.clamp(c.left, 0.0, c.right_in(p)) }
 }
 
 /// Scrolls until the caret is in view.
@@ -421,7 +589,10 @@ priv fn Code.reveal(mut c: Code, p: Pane) {
 
 /// Does what was asked. Copying and pasting are up to the app.
 pub fn Code.act(mut c: Code, a: Act, p: Pane) {
-    c.top = c.top_in(p)
+    let (top, left) = (c.top_in(p), c.left_in(p))
+    c.top = top
+    c.left = left
+    c.jumped = false
     c.do_act(a, p)
     // Scrolling back to the end of a log or a run follows it again.
     c.follow = (c.lang == "log" || c.lang == "run" || c.lang == "events") && c.top >= c.end_in(p)
@@ -444,7 +615,16 @@ priv fn Code.do_act(mut c: Code, a: Act, p: Pane) {
             c.typing = .None
             return
         }
+        .Fold { row } => {
+            if c.toggle(row) { c.clamp(p) } else { c.do_act(.Press { row, col: 0.0, clicks: 1, extend: false }, p) }
+            return
+        }
         .Press { row, col, clicks, extend } => {
+            // The dots after a collapsed line open it.
+            if row >= 0.0 && row.to_u64() < c.count() && c.tail(row.to_u64()) is .Some(_) {
+                let past = col - c.col_in(row.to_u64(), c.line(row.to_u64()).1).to_f32()
+                if past > 0.5 && past < 3.5 && c.toggle(row) { c.clamp(p); return }
+            }
             let at = c.at(row, col)
             c.pressed = true
             c.go(at, extend)
@@ -463,6 +643,8 @@ priv fn Code.do_act(mut c: Code, a: Act, p: Pane) {
         .Paste { text } => c.insert(text, .None)
         .Key { key, mods } => c.press(key, mods, p)
     }
+    // With a selection, such as all of the text, it stays collapsed.
+    if c.anchor == c.caret { c.uncover() }
     c.reveal(p)
 }
 

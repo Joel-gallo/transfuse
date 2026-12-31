@@ -9,6 +9,7 @@ bool transfuse_window_pick(int kind, const unsigned char *title, size_t title_n,
 int transfuse_window_picked(unsigned char *out, size_t n) { return 0; }
 bool transfuse_window_doubled(float *x, float *y, float *w) { return false; }
 bool transfuse_window_settings(void) { return false; }
+long long transfuse_keys_inflate(const unsigned char *from, size_t n, unsigned char *out, size_t out_n) { return -1; }
 
 #ifdef _WIN32
 #include <limits.h>

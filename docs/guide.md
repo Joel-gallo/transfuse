@@ -11,10 +11,11 @@ On Windows and Linux, press Ctrl instead of Command.
 | Return in the address, or Command-Return anywhere | Sends |
 | Command-N | Starts a new request |
 | Command-S | Saves now. Changes to a saved request are also saved by themselves. |
+| Command-F | [Finds text](#find-text) in the reply or in the request |
 | Command-comma | Opens Settings |
 | Command-plus, Command-minus | Zooms in and out |
 | Command-0 | Zooms back to 100% |
-| Escape | Cancels the request. It leaves an open WebSocket alone. |
+| Escape | Closes the search. Otherwise it cancels the request. It leaves an open WebSocket alone. |
 
 To change the ones with Command:
 
@@ -292,6 +293,28 @@ Under a reply, choose how to show it. The request isn't sent again.
 - **Hex** shows the bytes: where each row starts, the bytes, and the letters among them. It also works for a reply that isn't text, such as an image. It shows the first 256 KB.
 
 Copy takes what you see. Save always keeps the exact bytes that came. Your choice stays until you open another request. Replies from gRPC, WebSockets and event streams don't have this.
+
+## Find text
+
+1. Press Command-F, or Ctrl-F on Windows and Linux.
+2. Type what you look for. The app marks every place where it is, shows how many there are, and goes to the first one.
+3. Press Return for the next one and Shift-Return for the one before. After the last one it starts again at the top.
+4. Press Escape or click Done to close the search.
+
+- **Where it looks:** in the reply. Click in the body, the headers or another text of the request first to search there instead.
+- **Selected text:** select a word before you press Command-F to search for it.
+- **Capital letters:** `id` also finds `ID`.
+- **New replies:** the search stays open when you send again, and looks in the new reply.
+
+## Collapse parts of JSON
+
+Click the arrow beside a line that ends in `{` or `[` to collapse what is in it. Click the arrow or the dots to open it again. It works in the reply and in the body of the request.
+
+- **Nothing is lost:** Copy, Save and Send still use all of the text.
+- **Searching:** a hit in a collapsed part opens it. So does moving the caret into it.
+- **JSON on one line:** choose Formatted under the reply first. A body that you write on one line has no arrows.
+
+A new reply starts with everything open.
 
 ## See what was sent
 
@@ -580,15 +603,15 @@ If a service needs more settings, add them to the line in Headers, such as `audi
 
 ## Size and memory
 
-Postman 12.42.3 and Transfuse, on the same machine for each system. The sizes are from Transfuse 0.20.0 and the memory is from 0.1.0, from 29 to 31 December 2026.
+Postman 12.42.3 and Transfuse, on the same machine for each system. The sizes are from Transfuse 0.23.0 and the memory is from 0.1.0, from 29 to 31 December 2026.
 
 | | Transfuse | Postman |
 |---|---|---|
-| **Mac**, installed | 1.98 MB | 502 MB |
+| **Mac**, installed | 1.97 MB | 502 MB |
 | **Mac**, memory when idle | 59 MB | about 400 MB |
-| **Windows**, installed | 2.6 MB | 583 MB |
+| **Windows**, installed | 2.7 MB | 583 MB |
 | **Windows**, memory when idle | 82 MB | 361 MB |
-| **Linux**, installed | 5.3 MB | 580 MB |
+| **Linux**, installed | 5.4 MB | 580 MB |
 | **Linux**, memory when idle | 162 MB | 556 MB |
 
 - Postman was on its first screen, before any request. It also does far more than Transfuse, and that is part of the difference.
@@ -694,7 +717,7 @@ For other tools, add this to their MCP settings. On Windows and Linux, use the p
 
 Once a day, the app asks `transfuseapp.com` if there is a new version. If there is, a button at the bottom of the list says so. Nothing is installed by itself.
 
-- **Windows, with the installer (`-setup.exe`):** click Update to 0.23.0, or whichever version is new. The app gets the installer from GitHub, compares its SHA-256 with the one GitHub lists, and closes. The installer replaces the app in the same folder and opens it again. If that doesn't work, the button opens the download page instead.
+- **Windows, with the installer (`-setup.exe`):** click Update to 0.24.0, or whichever version is new. The app gets the installer from GitHub, compares its SHA-256 with the one GitHub lists, and closes. The installer replaces the app in the same folder and opens it again. If that doesn't work, the button opens the download page instead.
 - **Windows, with the `.zip` or the `.msi`, and Mac and Linux:** the button opens the download page.
 - **From the `.zip` to the installer:** choose the folder of the old app while installing. Otherwise the old one stays where it was, beside the new one.
 - Your requests stay in every case.

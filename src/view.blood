@@ -142,6 +142,9 @@ fn menu_id(pick: Pick) -> ui.Id { pick_id(pick).child("trigger").child("action")
 /// The button that waits for new keys.
 fn App.change_id(s: App, i: u64) -> ui.Id { s.settings_id().child("keys").index(i).child("change") }
 
+/// The field of the search in a text.
+fn seek_id(side: Which) -> ui.Id { root_id().child("main").child("panes").child(if side is .Body { "ask" } else { "answer" }).child("seek").child("what") }
+
 /// A pop-up over the window.
 fn pop_id(key: str) -> ui.Id { ui.key("window").child(key).child("center").child("panel") }
 
@@ -179,6 +182,28 @@ priv fn tone_ink(p: Paint, t: syntax.Tone) -> u32 {
         .Punctuation | .Operator => p.quiet
         _ => p.ink
     }
+}
+
+/// The search in a text, above it. Gives its height, which is nothing if it is closed.
+priv fn seek_bar(s: App, mut v: ui.View<Msg>, side: Which, w: f32) -> f32 {
+    if s.seeking != .Some(side) { return 0.0 }
+    let .Some(which) = s.text_of(side) else { return 0.0 }
+    let p = s.paint()
+    let c = s.code(which)
+    let n = c.hits.len()
+    v.row("seek", ui.Box { h: .Fixed(36.0), gap: 4.0, align: .Center, style: v.style(ui.Style { bg: .Some(rgb(p.panel)), pad: ui.Insets.xy(8.0, 0.0) }) }) { mut v =>
+        v.text_field("what", "Find", s.finder, small_field(p, mut v, s.finder.value.is_empty()), { move t => Msg.Looked(move t) })
+        v.on_key(.Enter, ui.Mods {}, .Jump { back: false })
+        v.on_key(.Enter, ui.Mods { shift: true }, .Jump { back: true })
+        let all = if n == transfuse.HITS_MAX { "$n+" } else { "$n" }
+        let line = if s.finder.value.is_empty() { "" } else if n == 0 { "None" } else if c.hit() is .Some(k) { "${k + 1} of $all" } else { all }
+        v.text_box("count", line, .Fixed(if n > 999 { 92.0 } else { 62.0 }), .Fixed(17.0), v.style(ui.Style { color: .Some(rgb(p.quiet)), font: ui.Font.aligned(12.0, ui.FACE_REGULAR, .Center) }))
+        let plain = ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }
+        if w >= 400.0 { ui.kit.button(mut v, "back", "Previous", plain, p.kit, .Jump { back: true }) }
+        ui.kit.button(mut v, "next", "Next", plain, p.kit, .Jump { back: false })
+        ui.kit.button(mut v, "done", "Done", plain, p.kit, .Leave)
+    }
+    36.0
 }
 
 /// How wide the request is. With another zoom, the letters are a little wider or narrower.
@@ -229,6 +254,7 @@ priv fn window(s: App, mut v: ui.View<Msg>) {
                         tab(p, mut v, "vars", "Variables", .Vars, ask, room)
                         tab(p, mut v, "checks", "Checks", .Checks, ask, room)
                     }
+                    let tall = tall - seek_bar(s, mut v, .Body, half)
                     if ask is .Vars { values(s, mut v, half, tall) } else if ask is .Checks { checks(s, mut v, half, tall) } else if ask is .Auth { auth(s, mut v, half, tall) } else if ask is .Query { table(s, mut v, .Query, half, tall) } else if ask is .Body { body(s, mut v, half, tall) } else { pane(p, mut v, "code", s.code(ask), ask, half, tall, s.mono()) }
                 }
                 grip(s, mut v, "edge", .Ask, p.edge)
@@ -250,6 +276,7 @@ priv fn window(s: App, mut v: ui.View<Msg>) {
                     // The Checks tab has all of them.
                     if miss.len() > 5 { let more = miss.len() - 4; miss = miss.slice(0, 4); miss.push("And $more more") }
                     for i in 0..miss.len() { v.text_box("miss$i", miss[i], .Fill, .Fixed(HINT_H), v.style(ui.Style { color: .Some(rgb(ink)), font: ui.Font.sized(12.0, ui.FACE_REGULAR), pad: ui.Insets { left: 14.0, top: 3.0, right: 10.0, bottom: 0.0 } })) }
+                    let tall = tall - seek_bar(s, mut v, .Reply, main_w - half - 1.0)
                     answer(s, mut v, main_w - half - 1.0, tall - miss.len().to_f32() * HINT_H)
                 }
             }
@@ -259,13 +286,13 @@ priv fn window(s: App, mut v: ui.View<Msg>) {
 
 /// The keys of the shortcuts, and Escape. An open pop-up keeps keys from what is behind it, so it needs them itself.
 priv fn deed_keys(s: App, mut v: ui.View<Msg>) {
-    let deeds: Vec<Msg> = [.Send, .New, .Save, .Settings, .Zoom(.Some(true)), .Zoom(.Some(false)), .Zoom(.None)]
+    let deeds: Vec<Msg> = [.Send, .New, .Save, .Settings, .Zoom(.Some(true)), .Zoom(.Some(false)), .Zoom(.None), .LookIn]
     let i: u64 = 0
     for deed in move deeds {
         for c in s.choices.chords[i].ways() { v.key(c.key(), ui.Mods { cmd: true, shift: c.shift }, deed.clone()) }
         i += 1
     }
-    v.key(.Escape, ui.Mods {}, .Cancel)
+    v.key(.Escape, ui.Mods {}, .Leave)
 }
 
 /// The red button. The kit has only one red for it, which is harsh on a dark window.
@@ -1431,7 +1458,7 @@ priv fn pane(p: Paint, mut v: ui.View<Msg>, key: str, c: transfuse.Code, which: 
     let top = scroll - transfuse.PAD
     let first = std.num.min(std.num.max(top / lh, 0.0).to_u64(), count - 1)
     let end = std.num.min(first + (h / lh).to_u64() + 2, count)
-    let skip = (c.left / cw).to_u64()
+    let skip = (c.left_in(size) / cw).to_u64()
     let fit = ((w - c.gutter) / cw).to_u64() + 1
     let look = v.style(ui.Style { bg: .Some(rgb(p.back)), clip_children: true })
     v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(h), style: look }) { mut v =>
@@ -1456,11 +1483,25 @@ priv fn row(p: Paint, mut v: ui.View<Msg>, c: transfuse.Code, i: u64, skip: u64,
     let (a, b) = c.line(i)
     let (from_, to) = c.selection()
     v.stack_ix(i, ui.Box { h: .Fixed(lh) }) { mut v =>
+        // The hits of a search. The selected one is marked like any selection.
+        let n = c.sought.len()
+        let k = c.hit_from(if a > n { a - n } else { 0 })
+        while k < c.hits.len() && c.hits[k] < b {
+            let (l, r) = (std.num.max(c.hits[k], a), std.num.min(c.hits[k] + n, b))
+            let x = x_of(c, c.col_in(i, l), skip, cw)
+            if l < r && c.hits[k] != from_ {
+                v.row("hit$k", ui.Box { h: .Fill }) { mut v =>
+                    v.spacer("s", .Fixed(x), .Fill)
+                    v.rect("r", ui.Box { w: .Fixed(std.num.max(x_of(c, c.col_in(i, r), skip, cw) - x, 0.0)), h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(p.marked_off)) }) })
+                }
+            }
+            k += 1
+        }
         if from_ < to && from_ <= b && to > a {
             let l = x_of(c, c.col_in(i, std.num.max(from_, a)), skip, cw)
             // A selected line break shows as one more column.
             let r = if to > b { x_of(c, c.col_in(i, b) + (if c.goes_on(i) { 0 } else { 1 }), skip, cw) } else { x_of(c, c.col_in(i, to), skip, cw) }
-            let st = v.style(ui.Style { bg: .Some(rgb(if c.focused { p.marked } else { p.marked_off })) })
+            let st = v.style(ui.Style { bg: .Some(rgb(if c.focused || n > 0 { p.marked } else { p.marked_off })) })
             v.row("marked", ui.Box { h: .Fill }) { mut v =>
                 v.spacer("s", .Fixed(l), .Fill)
                 v.rect("r", ui.Box { w: .Fixed(r - l), h: .Fill, style: st })
@@ -1471,8 +1512,13 @@ priv fn row(p: Paint, mut v: ui.View<Msg>, c: transfuse.Code, i: u64, skip: u64,
             if c.gutter == transfuse.GUTTER && n is .Some(n) {
                 let num = v.style(ui.Style { color: .Some(rgb(p.faint)), font: ui.Font { align: .Right, ..mono }, skip_text_measure: true })
                 v.text_box("n", "${n + 1}", .Fixed(transfuse.GUTTER - 14.0), .Fixed(lh), num)
-                v.spacer("s", .Fixed(14.0), .Fill)
-            } else { v.spacer("s", .Fixed(c.gutter), .Fill) }
+            } else if c.gutter > 14.0 { v.spacer("n", .Fixed(c.gutter - 14.0), .Fill) }
+            if n is .Some(_) && c.folds(i) {
+                v.row("arrow", ui.Box { w: .Fixed(14.0), h: .Fill, align: .Center }) { mut v =>
+                    v.decorative()
+                    v.system_symbol("chev", if c.tail(i) is .Some(_) { "chevron.right" } else { "chevron.down" }, 14.0, 8.0, 1u8, .Color { color: rgb(p.faint) })
+                }
+            } else { v.spacer("s", .Fixed(14.0), .Fill) }
             c.color(i, mut had, mut spans)
             let col: u64 = 0
             for k in 0..spans.len() {
@@ -1489,6 +1535,9 @@ priv fn row(p: Paint, mut v: ui.View<Msg>, c: transfuse.Code, i: u64, skip: u64,
                     let w = n.to_f32() * cw
                     v.row("$k-$j", ui.Box { w: .Fixed(w), h: .Fill }) { mut v => v.text_box("t", part, .Fixed(w * 2.0 + 40.0), .Fixed(lh), st) }
                 }
+            }
+            if col >= skip && c.tail(i) is .Some(rest) {
+                v.text_box("tail", rest, .Fixed((rest.len() + 2).to_f32() * cw), .Fixed(lh), v.style(ui.Style { color: .Some(rgb(p.quiet)), font: mono, skip_text_measure: true }))
             }
         }
         if c.focused && c.caret >= a && c.caret <= b && !(c.caret == b && c.goes_on(i)) {
@@ -1508,6 +1557,7 @@ priv fn input(move e: ui.InputEvent, which: Which, p: transfuse.Pane, gutter: f3
     let line = (e.y + top - transfuse.PAD) / p.lh
     let col = std.num.max((e.x - gutter) / p.cw, 0.0) + skip.to_f32()
     let act: transfuse.Act = match e.kind {
+        .Down { button: .Left, .. } if e.x < gutter && e.x >= gutter - 14.0 => .Fold { row: line }
         .Down { button: .Left, clicks } => .Press { row: line, col, clicks, extend: e.mods.shift }
         .Move => {
             if !pressed { return .Pass }

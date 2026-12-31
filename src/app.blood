@@ -174,6 +174,12 @@ pub enum Msg {
     CopyReply
     SaveReply
     Look(transfuse.Look)
+    /// Opens the search in a text, with what is selected. Then what is typed there, the next hit or the one before, and the end of it.
+    LookIn
+    Looked(ui.FieldChange)
+    Jump { back: bool }
+    /// The Escape key.
+    Leave
     Save
     Autosave
     Import
@@ -326,6 +332,9 @@ pub struct App {
     /// What was sent, and the body that goes with it once curl has reported the headers.
     sent: transfuse.Code = transfuse.Code { lang: "headers", editable: false }
     sent_body: str = ""
+    /// Which half of the window searches its text, and for what. `None` is neither.
+    seeking: Option<Which> = .None
+    finder: ui.TextField = ui.TextField {}
     /// How to show replies of this request, if the user chose that. `redo` is for a reply that has to be decoded again.
     look: Option<transfuse.Look> = .None
     redo: bool = false
@@ -499,6 +508,40 @@ priv fn App.show_example(mut s: App, e: Option<transfuse.Example>) {
     s.example_status = if e is .Some(e) { "${e.status}" } else { "" }
     s.example_kind = if e is .Some(e) { e.kind.clone() } else { "" }
     s.example = transfuse.Code.of(if e is .Some(e) { e.body.clone() } else { "" }, "json", true)
+}
+
+/// The text that a half of the window shows, if it is one: `Body` for the request and `Reply` for the reply.
+pub fn App.text_of(s: App, side: Which) -> Option<Which> {
+    if side is .Reply {
+        let there = s.run.dir.is_empty() && (s.shown() is .Example || s.live is .Some(_) || s.imported || (!s.sending && s.result is .Some(r) && (r.status > 0 || s.shown() is .Sent)))
+        return if there { .Some(s.shown()) } else { .None }
+    }
+    match s.ask {
+        .Headers | .Vars => .Some(s.ask)
+        .Body => {
+            let shape = s.request().shape()
+            if s.on_socket() || s.on_rpc() || shape is .Text { .Some(.Body) } else if shape is .Graph { .Some(if s.query_vars.focused { .GraphVars } else { .Graph }) } else { .None }
+        }
+        _ => .None
+    }
+}
+
+/// Goes to a hit in the text that is searched.
+priv fn App.jump(mut s: App, back: bool, stay: bool) {
+    let _ = s.fit()
+    let .Some(side) = s.seeking else { return }
+    match s.text_of(side) {
+        .Some(.Headers) => s.headers.jump(back, stay)
+        .Some(.Body) => s.body.jump(back, stay)
+        .Some(.Vars) => s.vars.jump(back, stay)
+        .Some(.Graph) => s.query.jump(back, stay)
+        .Some(.GraphVars) => s.query_vars.jump(back, stay)
+        .Some(.Reply) => s.reply.jump(back, stay)
+        .Some(.ReplyHead) => s.reply_head.jump(back, stay)
+        .Some(.Sent) => s.sent.jump(back, stay)
+        .Some(.Example) => s.example.jump(back, stay)
+        _ => {}
+    }
 }
 
 pub fn App.code(s: App, which: Which) -> view transfuse.Code {
@@ -1190,6 +1233,30 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
         }
         // A gRPC call has two ends: this side says that nothing more comes, and then the server does.
         .HangUp => if s.talk.line is .Open { s.talk.line = .Closing } else if s.talk.line is .Closing && s.talk.rpc { s.stop(); s.hung = true }
+        .LookIn => {
+            if s.settings || s.sharing is .Some(_) { return }
+            let (ask, answer) = (s.text_of(.Body), s.text_of(.Reply))
+            // The one that is typed in. Otherwise the reply, if there is one.
+            let reading = answer is .Some(w) && s.code(w).focused
+            let typing = ask is .Some(w) && (s.code(w).focused || (s.seeking is .Some(.Body) && !reading))
+            let read = answer is .Some(w) && !s.code(w).text.is_empty()
+            let side: Which = if typing || !read { .Body } else { .Reply }
+            let .Some(which) = s.text_of(side) else { return }
+            let picked = s.code(which).selected()
+            if !picked.is_empty() && picked.len() <= 200 && !picked.contains("\n") { s.finder.set(picked) }
+            // Typing takes the place of what was searched for before.
+            s.finder.select_all()
+            s.seeking = .Some(side)
+            cmds.focus(seek_id(side))
+            s.jump(false, true)
+        }
+        .Looked(change) => {
+            let before = s.finder.value.clone()
+            let _ = s.finder.apply_change(change)
+            if s.finder.value != before { s.jump(false, true) }
+        }
+        .Jump { back } => s.jump(back, false)
+        .Leave => if listed is .None && !s.settings && s.sharing is .None && s.seeking is .Some(side) && s.text_of(side) is .Some(_) { s.seeking = .None } else { s.menu = listed; s.update(.Cancel, mut cmds) }
         .CopyReply => s.copied = .Some(s.code(s.shown()).text.clone())
         .ExampleStatus(t) => { s.example_status = move t; s.noted(mut cmds) }
         .KeepExample => {
@@ -1612,6 +1679,17 @@ fn App.fit(mut s: App) -> bool {
     let ask = if c.wrap && cw > 0.0 { std.num.max((ask - gutter - transfuse.PAD) / cw, 11.0).to_u64() - 1 } else { 0 }
     let list = if c.wrap && cw > 0.0 { std.num.max((answer - 24.0 - gutter - transfuse.PAD) / cw, 11.0).to_u64() - 1 } else { 0 }
     let answer = if c.wrap && cw > 0.0 { std.num.max((answer - gutter - transfuse.PAD) / cw, 11.0).to_u64() - 1 } else { 0 }
+    let left = if s.seeking is .Some(.Body) { s.finder.value.clone() } else { "" }
+    let right = if s.seeking is .Some(.Reply) { s.finder.value.clone() } else { "" }
+    s.headers.seek(left)
+    s.body.seek(left)
+    s.vars.seek(left)
+    s.query.seek(left)
+    s.query_vars.seek(left)
+    s.example.seek(right)
+    s.reply.seek(right)
+    s.reply_head.seek(right)
+    s.sent.seek(right)
     let new = s.headers.lay(ask, gutter, c.indent)
     new = s.body.lay(ask, gutter, c.indent) || new
     new = s.vars.lay(ask, gutter, c.indent) || new
@@ -1648,7 +1726,7 @@ pub fn App.save_backup(mut s: App, path: str) needs { std.sys.Fs } {
 }
 
 /// Looks into a backup. Nothing changes before the user says yes.
-pub fn App.look_back(mut s: App, path: str) needs { std.sys.Fs } {
+pub fn App.look_back(mut s: App, path: str) needs { transfuse.Keys, std.sys.Fs } {
     let read: Option<Vec<u8>> = try std.sys.Fs.read(path)
     let .Some(bytes) = read else { s.backed = "That file can't be read."; return }
     match transfuse.unzip_kept(bytes) {
@@ -1764,7 +1842,7 @@ priv fn App.take_offer(mut s: App) needs { std.sys.Fs } {
 }
 
 /// Imports what Postman or Bruno saved, or an OpenAPI file.
-pub fn App.import_file(mut s: App, path: str) needs { std.sys.Fs } {
+pub fn App.import_file(mut s: App, path: str) needs { transfuse.Keys, std.sys.Fs } {
     let bytes: Option<Vec<u8>> = try std.sys.Fs.read(path)
     let text = transfuse.read_text(path)
     if !s.leave() { return }
@@ -1835,7 +1913,7 @@ priv fn home_folder() -> str needs { std.sys.Env } {
 priv const PATH_MAX: u64 = 4096
 
 /// Opens the file dialog when asked, and uses what was picked. Says whether there is something new to show.
-fn choose(mut s: App, mut picker: Option<transfuse.Picker>) -> bool needs { std.sys.Fs, std.sys.Process, MacWindow } {
+fn choose(mut s: App, mut picker: Option<transfuse.Picker>) -> bool needs { transfuse.Keys, std.sys.Fs, std.sys.Process, MacWindow } {
     let asked = s.choosing
     s.choosing = .None
     if s.picking {
@@ -1887,7 +1965,7 @@ fn choose(mut s: App, mut picker: Option<transfuse.Picker>) -> bool needs { std.
 }
 
 /// Uses the path from the file dialog.
-priv fn App.chose(mut s: App, path: str) needs { std.sys.Fs } {
+priv fn App.chose(mut s: App, path: str) needs { transfuse.Keys, std.sys.Fs } {
     if s.wants == .Some(.Import) { s.import_file(path) } else if s.wants is .Some(.Reply(n)) { s.save_reply(n, path) } else if s.wants == .Some(.Backup) { s.save_backup(path) } else if s.wants == .Some(.Share) { s.save_share(path) } else if s.wants == .Some(.Restore) { s.look_back(path) } else if s.wants == .Some(.Folder) { s.move_to(transfuse.folder_picked(path)) } else { s.picked(path) }
 }
 
@@ -2120,6 +2198,8 @@ fn fetch_new(mut s: App, mut wire: Option<transfuse.Wire>, dir: str) -> bool nee
         return true
     }
     let .Some(w) = std.mem.replace(mut wire, .None) else { return false }
+    // The user turned the updates off meanwhile.
+    if s.newer.is_empty() { transfuse.Wire.drop(move w); s.getting = .None; return true }
     if !w.pump() { keep(mut wire, move w); return false }
     let got = transfuse.Wire.finish(move w)
     let before = std.mem.replace(mut s.getting, .Failed)

@@ -97,7 +97,7 @@ priv fn push_number(mut out: Vec<u8>, n: u64, v: u64) {
 }
 
 /// The files in a backup, or why it can't be used. One damaged file is enough to refuse all of it.
-pub fn unzip_kept(bytes: Vec<u8>) -> Result<Vec<Kept>, str> {
+pub fn unzip_kept(bytes: Vec<u8>) -> Result<Vec<Kept>, str> needs { Keys } {
     let ours = false
     let out: Vec<Kept> = []
     for f in unzip(bytes) ?? [] {

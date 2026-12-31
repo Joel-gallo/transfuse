@@ -2,14 +2,16 @@
 
 ## 2026-12-31
 
-Transfuse 0.19.0 adds more settings and gRPC in `transfuse run`, and fixes text with emoji and in other encodings. 0.20.0 shows the request that was sent, and replies as raw text and as bytes. 0.20.1 fixes the file dialogs on a Mac. 0.21.0 shares requests as a file, and has a new icon. 0.22.0 runs requests from the command line in an order of your own, and saves reports. 0.22.1 sends and draws text of every language.
+Transfuse 0.19.0 adds more settings and gRPC in `transfuse run`, and fixes text with emoji and in other encodings. 0.20.0 shows the request that was sent, and replies as raw text and as bytes. 0.20.1 fixes the file dialogs on a Mac. 0.21.0 shares requests as a file, and has a new icon. 0.22.0 runs requests from the command line in an order of your own, and saves reports. 0.22.1 sends and draws text of every language. 0.23.0 finds text and collapses parts of JSON, and has a new Settings window.
 
 ### Added
 
 - Updating from the app on Windows. If you used the installer, click Update to install a new version. The app downloads it from GitHub, checks it, closes, and opens again. Before, the button only opened the download page.
-- A setting of its own for anonymous usage statistics. With it off, the daily look for updates only asks for the newest version, and says nothing about your app. Before, the two could only be turned off together.
-- A search in Settings. Type a word such as `proxy` or `dark` to find a setting. Before, you had to scroll through all of them.
-- The empty list has a Change link for the folder that keeps your requests. Before, that was only in Settings.
+- **0.23.0:** Search in the reply and in the request. Press Command-F, or Ctrl-F on Windows and Linux, and type. The app marks every hit and shows how many there are. Return goes to the next one and Shift-Return to the one before. Before, there was no way to find text in a long reply other than reading it.
+- **0.23.0:** Parts of JSON can be collapsed, in the reply and in the body of a request. Click the arrow beside a line that ends in `{` or `[`, and click it again to open it. Copy, Save and Send still use all of the text. Before, you had to scroll past long objects and lists.
+- **0.23.0:** A setting of its own for anonymous usage statistics. With it off, the daily look for updates only asks for the newest version, and says nothing about your app. Before, the two could only be turned off together.
+- **0.23.0:** A search in Settings. Type a word such as `proxy` or `dark` to find a setting. Before, you had to scroll through all of them.
+- **0.23.0:** The empty list has a Change link for the folder that keeps your requests. Before, that was only in Settings.
 - **0.22.0:** An order of your own for `transfuse run`. Write the names of requests in a text file such as `Smoke.run`, one on each line, and add `cleanup` to the ones that should always be sent last. Before, requests were only sent in the order of their names. Based on work by royhananwar.
 - **0.22.0:** `transfuse run --bail` stops after the first request that fails. Before, a run always went on, also when the sign-in had failed.
 - **0.22.0:** `transfuse run --report results.xml` saves the results as JUnit for CI services, and `.json` saves them as JSON. Before, there were only lines of text. Based on work by royhananwar.
@@ -23,15 +25,17 @@ Transfuse 0.19.0 adds more settings and gRPC in `transfuse run`, and fixes text 
 
 ### Changed
 
-- Settings that are on or off have a switch, and "Look for updates" is now called "Look for updates automatically". Before, a button said "Turn off" or "Turn on".
-- Settings is in six groups: Look, Text, Shortcuts, Requests, Network and App. Before, it was one long list.
-- Share opens as a pop-up too, like Settings.
-- The first notice about the check for updates is one line in a box of its own. Click it for the details, or go to Settings from there to change it. Before, it was a long paragraph.
-- Settings opens as a pop-up in the middle of the window, with the rest of the window dimmed behind it, and on a Mac also blurred. The ×, Escape or a click outside closes it. Before, it filled the place of the open request.
+- **0.23.0:** On a Mac, the system unpacks zip files when you import a Postman backup or restore one of your own. The app no longer carries its own code for that, which makes it 33 KB smaller.
+- **0.23.0:** Settings that are on or off have a switch, and "Look for updates" is now called "Look for updates automatically". Before, a button said "Turn off" or "Turn on".
+- **0.23.0:** Settings is in six groups: Look, Text, Shortcuts, Requests, Network and App. Before, it was one long list.
+- **0.23.0:** Share opens as a pop-up too, like Settings.
+- **0.23.0:** The first notice about the check for updates is one line in a box of its own. Click it for the details, or go to Settings from there to change it. Before, it was a long paragraph.
+- **0.23.0:** Settings opens as a pop-up in the middle of the window, with the rest of the window dimmed behind it, and on a Mac also blurred. The ×, Escape or a click outside closes it. Before, it filled the place of the open request.
 - **0.21.0:** A new icon on Mac, Windows and Linux: a drop cut by two slashes, like the `//` in an address. The old one was a plain drop, close to the logo of Blood itself.
 
 ### Fixed
 
+- **0.23.0:** Return works in a short body while Wrap long lines is on. Before, the app closed when a new line made the text longer than the rows it had, and what you typed last could be lost.
 - **0.22.1:** Addresses can have letters of any language, such as `https://example.com/سلام?q=日本`. The app encodes them the way browsers do, also in domain names such as `münchen.de`, and also for WebSockets and gRPC. Before, they were sent as they were typed. Some servers answered with 400, and on a Mac such a domain name wasn't found.
 - **0.22.1:** Persian, Arabic and Hebrew are drawn in the right order on Windows and Linux, and their letters are joined. Before, letters could be apart and in reverse, mostly in lines that also had English in them. The Mac was right already.
 - **0.22.1:** On Linux, the app uses every font on the computer to find a letter. Before, it looked in only one, so Chinese, Japanese and Korean names, and all Hindi and Thai text, showed as boxes.

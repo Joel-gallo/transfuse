@@ -110,13 +110,16 @@ got=$(reply)
 echo "$got" | grep -q '/ping' && echo "$got" | grep -q 'Bearer abc' || fail 'filling in the environment'
 mkdir "$home/saved"; click $((width - 81)) 116; accept "$home/saved" save
 grep -rq '/ping' "$home/saved" || fail 'saving a reply'
-mkdir "$home/shared"; click $((width - 271)) 26; shot share; click 330 178; click 330 240; shot share-ticked   # Shares it, with its token and one thing more
-click $((width - 64)) 55; accept "$home/shared" share
+# The pop-up is in the middle of the window, so these are counted from there.
+middle() { click $((width / 2 + $1)) $((height / 2 + $2)); }
+mkdir "$home/shared"; click $((width - 271)) 26; shot share; middle -288 11; shot share-one; middle -288 59; shot share-ticked   # Shares it, with its token and one thing more
+middle 227 -162; accept "$home/shared" share
 ping="$home/shared/Ping.postman_collection.json"
 grep -q '"abc"' "$ping" || fail 'saving a file to share'
+click $((width - 20)) $((height - 20))   # The pop-up stays open, to say where the file went. A click beside it closes it.
 pick "$ping" shared
 grep -q 'token=abc' "$box/Ping/variables.env" || fail 'importing a shared file'
-click 330 130; shot shared-ticked; click $((width - 54)) 55; sleep 1; shot shared-added
+middle -288 41; shot shared-ticked; middle 277 -69; sleep 1; shot shared-added
 grep -q 'Ping/Ping' "$box/.history" || fail 'adding the history from a shared file'
 click $((width - 90)) 26; shot envs; click $((width - 90)) 121; sleep .5   # The Prod environment
 [ "$(cat "$box/.environment")" = Prod ] || fail 'switching the environment'

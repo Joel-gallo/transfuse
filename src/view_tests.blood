@@ -181,7 +181,7 @@ test "the lines between the parts of the window can be moved" {
 }
 
 test "an import brings its environments, and one of them is used" {
-    provide { std.sys.MemFs } {
+    provide { transfuse.Keys, std.sys.MemFs } {
         transfuse.old_shop()?
         transfuse.put("/shop/environments/Prod.bru", "vars {\n  host: https://prod\n}\n")?
         let r = rig()
@@ -1331,7 +1331,7 @@ test "the open request or its folder is shared, with what is ticked" {
 }
 
 test "an imported file asks before it adds something private" {
-    provide { std.sys.MemFs } {
+    provide { transfuse.Keys, std.sys.MemFs } {
         assert transfuse.keep_proxy("/box", "http://mine.test:1")
         transfuse.replace_file("/x.json", r#"{"info": {"name": "X"}, "item": [{"name": "a", "request": "https://a.test"}], "transfuse": {"proxy": ["http://theirs.test:2"]}}"#)?
         let r = rig()
@@ -1348,5 +1348,71 @@ test "an imported file asks before it adds something private" {
         assert r.has(pop_id("sharing").child("head").child("add"))
         r.does(.Activate { id: pop_id("sharing").child("head").child("add") })
         assert transfuse.proxy_in("/box") == "http://theirs.test:2" && r.s.proxy == "http://theirs.test:2" && !r.has(page())
+    }
+}
+
+test "Command-F searches the reply and the body" {
+    provide { std.sys.MemFs } {
+        let r = rig()
+        let cmd = ui.Mods { cmd: true }
+        r.s.url = "a.test/x"
+        tell(mut r.s, .Tab(.Body))
+        tell(mut r.s, .Send)
+        r.s.arrived(transfuse.Reply { status: 200, body: std.bytes.of_str(r#"{"id":1,"b":{"ID":2}}"#) })
+        r.w.invalidate()
+        r.frame()
+        // Nothing is typed in, so it is the reply.
+        r.does(.Key { key: .Char { ch: 'f' }, mods: cmd })
+        assert r.s.seeking is .Some(.Reply) && r.has(seek_id(.Reply)) && !r.has(seek_id(.Body))
+        r.click(700.0, 154.0)
+        r.type_text("id")
+        assert r.s.finder.value == "id" && r.s.reply.hits.len() == 2 && r.s.reply.hit() == .Some(0)
+        r.does(.Key { key: .Enter })
+        assert r.s.reply.hit() == .Some(1) && r.s.reply.selected() == "ID"
+        r.does(.Key { key: .Enter, mods: ui.Mods { shift: true } })
+        assert r.s.reply.hit() == .Some(0) && !r.s.sending
+        // A new reply is searched too.
+        r.s.arrived(transfuse.Reply { status: 200, body: std.bytes.of_str(r#"{"id":3}"#) })
+        let _ = r.s.fit()
+        assert r.s.reply.hits.len() == 1
+        r.does(.Key { key: .Escape })
+        let _ = r.s.fit()
+        assert r.s.seeking is .None && !r.has(seek_id(.Reply)) && r.s.reply.hits.is_empty()
+
+        // While the body is typed in, it is the body, and it starts with what is selected.
+        r.click(400.0, 400.0)
+        r.type_text("one two")
+        r.does(.Key { key: .Left, mods: ui.Mods { shift: true, opt: true } })
+        r.does(.Key { key: .Char { ch: 'f' }, mods: cmd })
+        assert r.s.seeking is .Some(.Body) && r.has(seek_id(.Body)) && r.s.body.hits.len() == 1 && r.s.finder.value == r.s.body.selected()
+        assert r.s.reply.hits.is_empty() && r.s.body.text == "one two"
+        // What is typed takes the place of the last search.
+        assert r.s.finder.selected() == r.s.finder.value
+        // A tab without a text has no search.
+        tell(mut r.s, .Tab(.Auth))
+        r.w.invalidate()
+        r.frame()
+        assert !r.has(seek_id(.Body))
+    }
+}
+
+test "a click on the arrow beside a line collapses it" {
+    provide { std.sys.MemFs } {
+        let r = rig()
+        r.s.url = "a.test/x"
+        tell(mut r.s, .Send)
+        r.s.arrived(transfuse.Reply { status: 200, body: std.bytes.of_str(r#"{"a":[1,2],"b":3}"#) })
+        r.w.invalidate()
+        r.frame()
+        assert r.s.reply.count() == 7
+        // The second line, `"a": [`.
+        let at = r.s.layout.side_in(1180.0) + r.s.ask_w(1180.0) + 1.0
+        r.click(at + transfuse.GUTTER - 7.0, 136.0 + transfuse.PAD + 27.0)
+        assert r.s.reply.count() == 4 && r.s.reply.tail(1) == .Some(" … ],")
+        r.click(at + transfuse.GUTTER - 7.0, 136.0 + transfuse.PAD + 27.0)
+        assert r.s.reply.count() == 7
+        // The number beside it only moves the caret.
+        r.click(at + 20.0, 136.0 + transfuse.PAD + 27.0)
+        assert r.s.reply.count() == 7 && r.s.reply.row_of(r.s.reply.caret) == 1
     }
 }

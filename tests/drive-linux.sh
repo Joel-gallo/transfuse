@@ -166,13 +166,14 @@ wait_for grep -q 'token=abc' "$box/Local.env" && grep -q 'GET {{host}}/ping' "$b
 click 100 222; click 700 66; key Return; sent 'GET /ping'   # Ping, in the Ward folder
 shot bruno-sent
 expect '/ping' 'Bearer abc' || fail 'filling in the environment'
-click 905 26; sleep .4; shot share; click 330 178; click 330 240; shot share-ticked   # Shares it, with its token and one thing more
-click 1116 55; dialog "$HOME/ping.json" share 'Save the file to share'
+click 905 26; sleep .4; shot share; click 302 381; sleep .3; shot share-one; click 302 429; sleep .3; shot share-ticked   # Shares it, with its token and one thing more
+click 817 208; dialog "$HOME/ping.json" share 'Save the file to share'
 wait_for grep -q '"abc"' "$HOME/ping.json" || fail 'saving a file to share'
 [ "$(stat -c %a "$HOME/ping.json")" = 600 ] || fail 'keeping a shared file private'
+sleep .3; shot share-saved; key Escape   # It stays open, to say where the file went
 pick "$HOME/ping.json" shared Ping/Ping.http
 wait_for grep -q 'token=abc' "$box/Ping/variables.env" || fail 'importing a shared file'
-click 330 130; shot shared-ticked; click 1126 55; sleep .4; shot shared-added
+sleep .3; shot shared-offer; click 302 411; sleep .3; shot shared-ticked; click 867 301; sleep .4; shot shared-added
 wait_for grep -q 'Ping/Ping' "$box/.history" || fail 'adding the history from a shared file'
 click 1090 26; shot envs; click 1090 121   # The Prod environment
 wait_for grep -qx Prod "$box/.environment" || fail 'switching the environment'
@@ -183,19 +184,19 @@ pick "$here/bru/bruno.json" bru "Old/Old ping.http"
 pick "$here/postman-backup.zip" backup Billing/Pay.http
 [ -f "$box/Billing/Pay.http" ] && wait_for grep -q 'GET {{host}}/users' "$box/Shop 2/Users/List.http" || fail 'importing a Postman backup'
 
+# Opens one of the groups of the settings, from 0 for Look to 5 for App.
+group() { click 234 $((142 + 32 * $1)); sleep .3; }
 key ctrl+comma; sleep .3; shot settings-top
-click 850 382; say 'DejaVu Sans'; sleep .3; shot font-uneven; key ctrl+a; say 'DejaVu Sans Mono'   # The font
-click 953 492; key ctrl+s; shot keys-refused; key ctrl+shift+e; sleep .2; shot keys   # New keys for Send
+group 1; click 862 224; say 'DejaVu Sans'; sleep .3; shot font-uneven; key ctrl+a; say 'DejaVu Sans Mono'   # The font
+group 2; click 962 185; key ctrl+s; shot keys-refused; key ctrl+shift+e; sleep .2; shot keys   # New keys for Send
 wait_for grep -qx 'keys send shift e' "$box/.view" && grep -qx 'font DejaVu Sans Mono' "$box/.view" || fail 'choosing a font and new keys'
 pings() { curl -s localhost:8765/seen | grep -o /ping | wc -l; }
 before=$(pings); more() { [ "$(pings)" -gt "$before" ]; }
 key ctrl+shift+e; wait_for more || fail 'sending with the new keys'
 sleep .4; shot font
-key ctrl+comma; sleep .3; xdotool mousemove --window "$win" 700 400 click --repeat 13 5; sleep .4; shot settings-middle
-xdotool click --repeat 70 5; sleep .4
-click 945 708; sleep 3; shot settings   # Check now, in the last row of the settings
-xdotool click --repeat 70 4; sleep .4
-click 872 111; shot light; click 945 111; key Escape   # The light look, and then the dark one
+key ctrl+comma; sleep .3; group 3; shot settings-requests; group 4; shot settings-network
+group 5; click 952 344; sleep 3; shot settings   # Check now
+group 0; click 879 150; shot light; click 952 150; key Escape   # The light look, and then the dark one
 click 700 66; key End; say '?changed=1'
 xdotool key --clearmodifiers alt+F4
 closed() { ! kill -0 $pid; }
@@ -209,20 +210,19 @@ echo off > "$box/.updates"
 wait_for xdotool search --onlyvisible --name '^Transfuse$'
 win=$(xdotool search --onlyvisible --name '^Transfuse$' | head -1)
 xdotool windowactivate --sync "$win"; sleep .5
-settings_end() { key ctrl+comma; sleep .3; xdotool mousemove --window "$win" 700 400 click --repeat 70 5; sleep .4; }
-settings_end
-click 934 631; dialog "$HOME/kept.zip" keep 'Save a backup'
+key ctrl+comma; sleep .3; group 3
+click 942 464; dialog "$HOME/kept.zip" keep 'Save a backup'
 wait_for test -s "$HOME/kept.zip" || fail 'saving a backup'
 sleep .4; shot kept
 rm "$box/Billing/Pay.http"
-click 848 631; dialog "$HOME/kept.zip" restore 'Choose a file'
-sleep .5; shot restore-ask; click 950 641
+click 856 455; dialog "$HOME/kept.zip" restore 'Choose a file'
+sleep .5; shot restore-ask; click 962 466
 wait_for test -f "$box/Billing/Pay.http" || fail 'restoring a backup'
 ls "$box"/*.zip || fail 'keeping what was there before restoring'
 sleep .4; shot restored
 # It is empty, because the dialog would complete the path with what is inside.
 mkdir -p "$HOME/team é"
-click 851 577; dialog "$HOME/team é" folder 'Choose a folder for your requests'   # The requests in another folder
+click 859 149; dialog "$HOME/team é" folder 'Choose a folder for your requests'   # The requests in another folder
 wait_for grep -qx "$HOME/team é" "$box/.folder" || fail 'choosing another folder'
 test -f "$HOME/team é/.view" || fail 'taking the settings to another folder'
 sleep .4; shot folder
