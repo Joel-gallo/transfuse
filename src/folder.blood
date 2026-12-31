@@ -7,7 +7,7 @@ priv const PLACE: str = ".folder"
 priv const LAST: str = ".last"
 priv const HEADERS: str = ".headers"
 /// What moves along to a folder that has none of its own. Secrets that a sign-in brings back stay.
-priv const ALONG: [str; 8] = [".theme", ".view", ".layout", ".updates", ".headers", ".proxy", ".certificates", ".environment"]
+priv const ALONG: [str; 9] = [".theme", ".view", ".layout", ".updates", ".usage", ".headers", ".proxy", ".certificates", ".environment"]
 
 /// The folder with the requests, for the one in the user's home.
 pub fn folder_for(home: str) -> str needs { std.sys.Fs } {

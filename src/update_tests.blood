@@ -66,6 +66,20 @@ test "it explains itself first, and looks only after that" {
             for _ in 0..2 { transfuse.count_sent(dir) }
         }
         assert transfuse.sent_count(dir) == .Some(2)
+
+        // Without the statistics, the server only gets the question.
+        tell(mut s, .Usage(false))
+        transfuse.keep_look(dir, "3")
+        s = App.start(dir)
+        s.update_url = "127.0.0.1:8765/latest/alone"
+        let end = transfuse.now_ms() + 10_000
+        while !look(mut s, mut asked) && transfuse.now_ms() < end { std.sys.Clock.sleep(std.time.millis(1)) }
+        assert s.newer == "99.0.0" && s.looked != "3" && transfuse.sent_count(dir) is .None
+        let w = transfuse.Wire.start(transfuse.Request { url: "127.0.0.1:8765/seen" })?
+        while !w.pump() {}
+        assert std.text.from_utf8_lossy(transfuse.Wire.finish(move w).body).contains("GET /latest/alone\"")
+        tell(mut s, .Usage(true))
+        std.sys.Fs.remove(std.path.join(dir, ".usage"))?
         std.sys.Fs.remove(std.path.join(dir, ".sent"))?
         std.sys.Fs.remove(std.path.join(dir, ".updates"))?
     }

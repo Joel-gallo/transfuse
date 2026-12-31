@@ -88,6 +88,8 @@ pub enum Msg {
     DropData
     /// Turns the daily look for a new version on or off.
     Updates(bool)
+    /// Shares the version, the system and the number of requests with that look, or not.
+    Usage(bool)
     /// Opens the page of the new version.
     GetNew
     CheckNow
@@ -364,6 +366,7 @@ pub struct App {
     /// again, and the new version.
     looked: str = ""
     explain: bool = false
+    usage: bool = true
     detail: bool = false
     /// The number of requests that the check on its way reports.
     told: u64 = 0
@@ -443,8 +446,9 @@ pub fn App.start(folder: str) -> App needs { std.sys.Fs } {
     s.certs = transfuse.certs_in(folder)
     s.looked = transfuse.look_state(folder)
     // Before 0.11 there was no count of the requests, so someone who comes from there is told about it.
-    s.explain = s.looked.is_empty() || s.looked == "seen" || (s.looked != "off" && transfuse.sent_count(folder) is .None)
-    if s.looked != "off" { transfuse.keep_sent(folder, true, 0) }
+    s.usage = transfuse.usage_in(folder)
+    s.explain = s.looked.is_empty() || s.looked == "seen" || (s.looked != "off" && s.usage && transfuse.sent_count(folder) is .None)
+    if s.looked != "off" && s.usage { transfuse.keep_sent(folder, true, 0) }
     // The first time, it only explains. It doesn't look before the user has had a chance to say no.
     if s.looked.is_empty() { transfuse.keep_look(folder, "seen") }
     if s.choices.reopen {
@@ -824,7 +828,15 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
             s.look_ms = 0
             s.newer = ""
             transfuse.keep_look(s.folder, s.looked)
-            transfuse.keep_sent(s.folder, on, 0)
+            transfuse.keep_sent(s.folder, on && s.usage, 0)
+        }
+        .Usage(on) => {
+            if !transfuse.keep_usage(s.folder, on) { s.trouble = "Could not save to ${s.folder}"; return }
+            s.usage = on
+            // Who chooses here knows what the notice says.
+            s.explain = false
+            if s.looked.is_empty() { s.looked = "seen" }
+            transfuse.keep_sent(s.folder, on && s.looked != "off", 0)
         }
         .GetNew => s.get_new = true
         .CheckNow => s.check = .Asking
@@ -2053,7 +2065,7 @@ fn look(mut s: App, mut asked: Option<transfuse.Wire>) -> bool needs { std.sys.F
         if got.status != 200 { return false }
         s.looked = "$today"
         transfuse.keep_look(s.folder, s.looked)
-        if s.told > 0 { transfuse.keep_sent(s.folder, true, s.told) }
+        if s.told > 0 && s.usage { transfuse.keep_sent(s.folder, true, s.told) }
         s.newer = transfuse.newer(std.text.from_utf8_lossy(got.body)) ?? ""
         return !s.newer.is_empty()
     }
@@ -2068,9 +2080,9 @@ fn look(mut s: App, mut asked: Option<transfuse.Wire>) -> bool needs { std.sys.F
     s.look_ms = now + LOOK_AGAIN_MS
     if transfuse.look_query(s.looked, today) is .Some(query) {
         // The number only goes along once the user has seen that it does.
-        s.told = if s.explain { 0 } else { transfuse.sent_count(s.folder) ?? 0 }
+        s.told = if s.explain || !s.usage { 0 } else { transfuse.sent_count(s.folder) ?? 0 }
         let count = if s.told > 0 { "&requests=${s.told}" } else { "" }
-        let sent = ask_version(s, "${s.update_url}$query$count")
+        let sent = ask_version(s, if s.usage { "${s.update_url}$query$count" } else { s.update_url })
         if move sent is .Some(w) { keep(mut asked, move w) }
     }
     false

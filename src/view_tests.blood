@@ -536,7 +536,7 @@ test "the history, the settings and the top of the window work with the mouse" {
         r.group("Requests")
         r.does(.Activate { id: r.s.settings_id().child("history").child("control").child("clear") })
         r.group("App")
-        r.does(.Activate { id: r.s.settings_id().child("updates").child("control").child("switch") })
+        r.does(.Activate { id: r.s.settings_id().child("updates").child("control").child("toggle").child("switch") })
         assert r.s.past.is_empty() && r.s.keep_past && r.s.looked == "off"
 
         // Only the empty parts of the top of a Mac window can be double-clicked. Elsewhere the app has no title bar.
@@ -586,7 +586,7 @@ test "the settings scroll in the smallest window" {
         assert r.press(backup) && r.s.choosing == .Some(.Backup)
         r.group("Network")
         r.scroll(1200.0)
-        r.does(.Activate { id: r.s.settings_id().child("cookies").child("control").child("switch") })
+        r.does(.Activate { id: r.s.settings_id().child("cookies").child("control").child("toggle").child("switch") })
         assert r.press(pop_id("settings").child("head").child("close")) && !r.s.settings
         assert r.s.cookies is .None && transfuse.cookies_in("/box") is .None
     }
@@ -630,6 +630,7 @@ test "the list says where requests are kept, and explains the look for updates i
         assert r.s.short_folder() == "~/work/api"
         r.s.folder = "/Users/mean/api"
         assert r.s.short_folder() == "/Users/mean/api"
+        r.s.folder = "/box"
 
         r.s.explain = true
         assert r.has(side.child("notice").child("short")) && !r.has(side.child("notice").child("why"))
@@ -639,8 +640,18 @@ test "the list says where requests are kept, and explains the look for updates i
         assert r.press(side.child("notice").child("agree").child("settings").child("go")) && r.s.settings
         r.w.invalidate()
         r.frame()
-        assert r.press(r.s.settings_id().child("updates").child("control").child("switch"))
+        assert r.press(r.s.settings_id().child("updates").child("control").child("toggle").child("switch"))
         assert r.s.looked == "off" && !r.has(side.child("notice"))
+        tell(mut r.s, .Updates(true))
+        assert transfuse.sent_count("/box") is .Some(_) && r.has(r.s.settings_id().child("usage"))
+        // The statistics can be off by themselves. Then nothing is counted, and the notice doesn't come back.
+        assert r.press(r.s.settings_id().child("usage").child("control").child("toggle").child("switch"))
+        assert !r.s.usage && r.s.looked == "seen" && transfuse.sent_count("/box") is .None
+        transfuse.keep_look("/box", "20000")
+        let again = App.start("/box")
+        assert !again.usage && !again.explain && transfuse.sent_count("/box") is .None
+        tell(mut again, .Usage(true))
+        assert transfuse.usage_in("/box") && transfuse.sent_count("/box") == .Some(0)
     }
 }
 
@@ -966,12 +977,12 @@ test "how text is shown is chosen in the settings" {
         r.w.invalidate()
         r.frame()
         r.group("Text")
-        r.does(.Activate { id: r.s.settings_id().child("wrap").child("control").child("switch") })
-        r.does(.Activate { id: r.s.settings_id().child("numbers").child("control").child("switch") })
+        r.does(.Activate { id: r.s.settings_id().child("wrap").child("control").child("toggle").child("switch") })
+        r.does(.Activate { id: r.s.settings_id().child("numbers").child("control").child("toggle").child("switch") })
         assert r.s.choices.wrap && !r.s.choices.numbers
         tell(mut r.s, .Indent(0))
         assert r.s.reply.text == "{\n\t\"a\": [\n\t\t1,\n\t\t\"  two words\"\n\t]\n}"
-        r.does(.Activate { id: r.s.settings_id().child("laid").child("control").child("switch") })
+        r.does(.Activate { id: r.s.settings_id().child("laid").child("control").child("toggle").child("switch") })
         assert r.s.reply.text == body && App.start("/box").choices == r.s.choices
         tell(mut r.s, .LayOut(true))
         tell(mut r.s, .Indent(4))

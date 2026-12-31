@@ -451,7 +451,7 @@ priv fn pop_head(p: Paint, mut v: ui.View<Msg>, title: str, body: |mut ui.View<M
 
 const GROUPS: [str; 6] = ["Look", "Text", "Shortcuts", "Requests", "Network", "App"]
 /// Each setting, its place in `GROUPS`, and the words that a search finds it by.
-const SETTINGS: [(str, u64, str); 24] = [
+const SETTINGS: [(str, u64, str); 25] = [
     ("theme", 0, "appearance system light dark theme mode"), ("colour", 0, "colour color accent button caret red orange green blue purple grey")
     ("zoom", 0, "zoom larger smaller size scale"), ("compact", 0, "compact layout dense rows")
     ("text", 1, "text font size larger smaller"), ("font", 1, "font typeface monospace fixed-width"), ("wrap", 1, "wrap long lines"), ("numbers", 1, "line numbers")
@@ -460,7 +460,7 @@ const SETTINGS: [(str, u64, str); 24] = [
     ("folder", 3, "saved requests folder path location files directory change"), ("fresh", 3, "headers for new requests default"), ("limit", 3, "time limit timeout seconds")
     ("history", 3, "keep a history past clear"), ("backup", 3, "backup restore export save"), ("ask", 3, "backup restore export save")
     ("proxy", 4, "proxy http socks"), ("certs", 4, "client certificates tls ssl mtls pem p12 pfx key"), ("cookies", 4, "cookies jar clear")
-    ("start", 5, "at the start open last request launch"), ("updates", 5, "look for updates version check analytics privacy anonymous"), ("version", 5, "version update check about"), ("reset", 5, "reset defaults")
+    ("start", 5, "at the start open last request launch"), ("updates", 5, "look for updates automatically version check"), ("usage", 5, "share anonymous usage statistics analytics telemetry privacy tracking"), ("version", 5, "version update check about"), ("reset", 5, "reset defaults")
 ]
 
 /// Whether a setting is on show. The parts of a larger one aren't in the list, and are.
@@ -540,7 +540,7 @@ priv fn all_settings(s: App, mut v: ui.View<Msg>) {
             sizer(p, mut v, "${s.choices.zoom}%", .Zoom(.Some(false)), .Zoom(.Some(true)))
         }
         setting(s, mut v, "compact", "Compact layout", "Makes rows and lines less high, so more of them fit.", ink, quiet) { mut v =>
-            ui.kit.button(mut v, "switch", if c.compact { "Turn off" } else { "Turn on" }, small, p.kit, .Compact(!c.compact))
+            toggle(p, mut v, "Compact layout", c.compact, .Compact(!c.compact))
         }
         group_name(s, mut v, 1)
         setting(s, mut v, "text", "Text size", "Only for the text of requests and replies.", ink, quiet) { mut v =>
@@ -552,16 +552,16 @@ priv fn all_settings(s: App, mut v: ui.View<Msg>) {
             v.col("box", ui.Box { w: .Fixed(260.0), h: .Hug }) { mut v => v.field("name", "Built-in", s.choices.font, small_field(p, mut v, s.choices.font.is_empty()), { move t => Msg.Font(move t) }) }
         }
         setting(s, mut v, "wrap", "Wrap long lines", "Shows a long line on as many rows as it needs, so you don't have to scroll sideways.", ink, quiet) { mut v =>
-            ui.kit.button(mut v, "switch", if c.wrap { "Turn off" } else { "Turn on" }, small, p.kit, .Wrap(!c.wrap))
+            toggle(p, mut v, "Wrap long lines", c.wrap, .Wrap(!c.wrap))
         }
         setting(s, mut v, "numbers", "Line numbers", "Beside requests and replies.", ink, quiet) { mut v =>
-            ui.kit.button(mut v, "switch", if c.numbers { "Turn off" } else { "Turn on" }, small, p.kit, .Numbers(!c.numbers))
+            toggle(p, mut v, "Line numbers", c.numbers, .Numbers(!c.numbers))
         }
         setting(s, mut v, "indent", "Indentation", "What the Tab key types, and how JSON in replies is laid out.", ink, quiet) { mut v =>
             segments(p, mut v, ["2 spaces", "4 spaces", "Tab"], if c.indent == 2 { 0 } else if c.indent == 4 { 1 } else { 2 }, 240.0, { i => Msg.Indent(transfuse.INDENTS[i]) })
         }
         setting(s, mut v, "laid", "Lay out JSON", "Puts each value of a JSON reply on its own line. When it's off, a reply shows as the server sent it.", ink, quiet) { mut v =>
-            ui.kit.button(mut v, "switch", if c.laid { "Turn off" } else { "Turn on" }, small, p.kit, .LayOut(!c.laid))
+            toggle(p, mut v, "Lay out JSON", c.laid, .LayOut(!c.laid))
         }
         group_name(s, mut v, 2)
         if s.shows("keys") { v.col("keys", ui.Box { h: .Hug, max_w: 720.0, gap: 4.0 }) { mut v =>
@@ -590,7 +590,7 @@ priv fn all_settings(s: App, mut v: ui.View<Msg>) {
         let kept = s.keep_past
         setting(s, mut v, "history", "Keep a history", "Lists the last ${transfuse.HISTORY_MAX} requests you sent. It is kept only on this computer, as plain text. Turning it off also clears it.", ink, quiet) { mut v =>
             if !s.past.is_empty() { ui.kit.button(mut v, "clear", "Clear", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .KeepHistory(true)) }
-            ui.kit.button(mut v, "switch", if kept { "Turn off" } else { "Turn on" }, small, p.kit, .KeepHistory(!kept))
+            toggle(p, mut v, "Keep a history", kept, .KeepHistory(!kept))
         }
         if s.back is .Some(b) {
             let n = b.changed
@@ -621,15 +621,19 @@ priv fn all_settings(s: App, mut v: ui.View<Msg>) {
         let count = if jar is .Some(n) && n > 0 { " There ${if n == 1 { "is 1" } else { "are $n" }} now." } else { "" }
         setting(s, mut v, "cookies", "Cookies", "Keeps the cookies servers set and sends them back. Only on this computer, as plain text.$count", ink, quiet) { mut v =>
             if jar is .Some(n) && n > 0 { ui.kit.button(mut v, "clear", "Clear", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .KeepCookies(true)) }
-            ui.kit.button(mut v, "switch", if jar is .Some(_) { "Turn off" } else { "Turn on" }, small, p.kit, .KeepCookies(jar is .None))
+            toggle(p, mut v, "Cookies", jar is .Some(_), .KeepCookies(jar is .None))
         }
         group_name(s, mut v, 5)
         setting(s, mut v, "start", "At the start", "What the app opens with.", ink, quiet) { mut v =>
             segments(p, mut v, ["New request", "Last request"], if c.reopen { 1 } else { 0 }, 222.0, { i => Msg.Reopen(i == 1) })
         }
         let on = s.looked != "off"
-        setting(s, mut v, "updates", "Look for updates", "Once a day, Transfuse asks transfuseapp.com if there is a new version. It says which version and system you have, and how many requests were sent. It says nothing about you or what the requests were.", ink, quiet) { mut v =>
-            ui.kit.button(mut v, "switch", if on { "Turn off" } else { "Turn on" }, small, p.kit, .Updates(!on))
+        setting(s, mut v, "updates", "Look for updates automatically", "Once a day, Transfuse asks transfuseapp.com for the newest version. Nothing is installed by itself.", ink, quiet) { mut v =>
+            toggle(p, mut v, "Look for updates automatically", on, .Updates(!on))
+        }
+        let about_usage = if on { "Tells us which version and system you have, and how many requests were sent. It says nothing about you or what the requests were." } else { "Nothing is shared now, because this goes along with the look for updates, which is off." }
+        setting(s, mut v, "usage", "Share anonymous usage statistics", about_usage, ink, quiet) { mut v =>
+            toggle(p, mut v, "Share anonymous usage statistics", s.usage, .Usage(!s.usage))
         }
         let about = match s.check {
             .Newest => ". You have the newest version."
@@ -775,6 +779,20 @@ priv fn setting(s: App, mut v: ui.View<Msg>, key: str, name: str, about: str, in
     }
 }
 
+/// A switch, which is green when it is on.
+priv fn toggle(p: Paint, mut v: ui.View<Msg>, name: str, on: bool, move msg: Msg) {
+    v.stack("toggle", ui.Box { w: .Fixed(36.0), h: .Fixed(20.0) }) { mut v =>
+        let back = rgb(if !on { p.lit } else if p.kit is .Light { 0x2f9e5b } else { 0x3f9d68 })
+        // The name is for screen readers.
+        v.button_box("switch", name, .Fill, .Fill, v.style(ui.Style { color: .Some(ui.Color.clear()), bg: .Some(back), hover_bg: .Some(back), pressed_bg: .Some(back), radius: 10.0, focus_for: v.scope_id().child("switch") }), move msg)
+        v.describe_switch(on)
+        v.row("thumb", ui.Box { h: .Fill, align: .Center, style: v.style(ui.Style { pad: ui.Insets { left: if on { 18.0 } else { 2.0 }, top: 0.0, right: 0.0, bottom: 0.0 } }) }) { mut v =>
+            v.decorative()
+            v.rect("dot", ui.Box { w: .Fixed(16.0), h: .Fixed(16.0), style: v.style(ui.Style { bg: .Some(rgb(0xffffff)), radius: 8.0 }) })
+        }
+    }
+}
+
 /// Underlined words that can be clicked.
 priv fn link(p: Paint, mut v: ui.View<Msg>, key: str, label: str, move msg: Msg) {
     v.col(key, ui.Box { w: .Hug, h: .Hug }) { mut v =>
@@ -795,13 +813,13 @@ priv fn updates(s: App, mut v: ui.View<Msg>) {
             v.row("short", ui.Box { h: .Hug, gap: 6.0, align: .Center, style: v.style(ui.Style { hover_bg: .Some(rgb(p.edge)), radius: 5.0 }) }) { mut v =>
                 v.on_click(.Detail)
                 v.describe(if s.detail { ui.EXPANDED } else { 0u8 }, "What the check for updates sends")
-                v.col("text", ui.Box { w: .Fill, h: .Hug }) { mut v => v.text("line", "Checks for updates once a day, with anonymous usage numbers.", quiet) }
+                v.col("text", ui.Box { w: .Fill, h: .Hug }) { mut v => v.text("line", "Looks for updates automatically and shares anonymous usage statistics.", quiet) }
                 v.system_symbol("chev", if s.detail { "chevron.up" } else { "chevron.down" }, 14.0, 11.0, 1u8, .Color { color: rgb(p.quiet) })
             }
-            if s.detail { v.text("why", "Once a day, Transfuse asks transfuseapp.com if there is a new version. It says which version and system you have, and how many requests were sent since the last check. We add these numbers up to see how much Transfuse is used. It says nothing about you or what the requests were.", quiet) }
+            if s.detail { v.text("why", "Once a day, Transfuse asks transfuseapp.com if there is a new version. It says which version and system you have, and how many requests were sent since the last check. We add these numbers up to see how much Transfuse is used. It says nothing about you or what the requests were. You can turn off both, or only the numbers.", quiet) }
             v.row("agree", ui.Box { gap: 12.0, align: .Center }) { mut v =>
                 ui.kit.button(mut v, "yes", "OK", ui.kit.ButtonStyle { size: .Sm }, p.kit, .Updates(true))
-                link(p, mut v, "settings", "Turn off in Settings", .SettingsAt(5))
+                link(p, mut v, "settings", "Change in Settings", .SettingsAt(5))
             }
         }
         return

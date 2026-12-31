@@ -49,7 +49,7 @@ The history is one file on your computer, `~/Transfuse/.history`, in plain text.
 When a server sets a cookie, Transfuse keeps it and sends it back to that server with your next requests. This also works in a run of a folder, so a request that signs in can come first.
 
 1. To remove all cookies, open Settings and click Clear beside Cookies.
-2. To stop keeping cookies, click Turn off. This also removes them.
+2. To stop keeping cookies, turn off the switch. This also removes them.
 3. To send a cookie of your own, add a `Cookie` header to the request. Then only that one is sent, and cookies from the reply aren't kept.
 
 The cookies are in one file, `~/Transfuse/.cookies`, in plain text. They can sign someone in as you, so don't share that file. Only your user account can read it on Mac and Linux. [AI tools](#use-it-from-ai-tools), [WebSockets](#websockets) and [gRPC](#grpc) don't use these cookies.
@@ -696,7 +696,8 @@ Once a day, the app asks `transfuseapp.com` if there is a new version. If there 
 
 - **What it sends:** the version of the app, the system (`mac`, `windows` or `linux`), whether this is its first check of the day, the week or the last four weeks, and how many requests were sent since the last check. It never says what the requests were or where they went. There is no number or name that stands for you or your computer.
 - **What we keep:** how many checks came in each day, and the total of the requests. That tells us how much Transfuse is used. We don't store your internet address.
-- **Turning it off:** open Settings and click Turn off beside "Look for updates". The app explains the check the first time it opens, with a link to that setting, and doesn't check before you have had a chance to turn it off.
+- **Only the updates:** open Settings, click App and turn off "Share anonymous usage statistics". The app then only asks for the newest version. It leaves out everything in the list above, and the check isn't counted.
+- **Turning it off:** turn off "Look for updates automatically" there. Then nothing is sent. The app explains the check the first time it opens, with a link to these settings, and doesn't check before you have had a chance to turn it off.
 - **Checking yourself:** open Settings and click Check now. This works with the daily check off too. It only asks for the newest version, says nothing about your app, and isn't counted.
 - **AI tools:** the MCP server never checks.
 
@@ -704,7 +705,7 @@ The code of both sides is in [src/update.blood](../src/update.blood) and [update
 
 ## Good to know
 
-- **No tracking.** The app goes online only for requests that you or your AI tools send, for the sign-ins you set up, and for a daily [update check](#updates) that you can turn off. The daily check reports how many requests were sent, and nothing about them.
+- **No tracking.** The app goes online only for requests that you or your AI tools send, for the sign-ins you set up, and for a daily [update check](#updates) that you can turn off. The daily check reports how many requests were sent, and nothing about them. You can turn off that report by itself.
 - Files in `~/Transfuse` are plain text. A token in a header or an environment is stored as you typed it, and so are [cookies](#cookies), the password of a [proxy](#proxy) and the passphrase of a [client certificate](#client-certificates).
 - An address without `http://` or `https://` uses `https`, or `http` for this Mac.
 - A body without a `Content-Type` header is sent as JSON if it starts with `{` or `[`, and as plain text otherwise.

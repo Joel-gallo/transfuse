@@ -1,5 +1,5 @@
 /// Looks for a new version once a day. The server learns how many apps ask and how many requests they sent.
-/// It gets no name, no number for this computer, and nothing about what the requests were. See updates/worker.js.
+/// With the usage statistics off, it only learns that someone asked. It gets no name, no number for this computer, and nothing about what the requests were. See updates/worker.js.
 namespace transfuse
 
 pub const VERSION: str = "0.22.1"
@@ -7,8 +7,18 @@ pub const UPDATE_URL: str = "https://transfuseapp.com/latest"
 pub const RELEASES: str = "https://github.com/s-kris/transfuse/releases/latest"
 /// `off`, `seen` once the app has told the user about the check, or the day of the last check.
 priv const LOOKED: str = ".updates"
-/// One dot for each request since the last check. There is no such file before the user was told, or with the check off.
+/// One dot for each request since the last check. There is no such file before the user was told, or with the check or the statistics off.
 priv const SENT: str = ".sent"
+/// `off` if the user doesn't share usage statistics.
+priv const STATS: str = ".usage"
+
+pub fn usage_in(folder: str) -> bool needs { std.sys.Fs } { (read_text(std.path.join(folder, STATS)) ?? "").trim() != "off" }
+
+/// Says whether that worked.
+pub fn keep_usage(folder: str, on: bool) -> bool needs { std.sys.Fs } {
+    let done: Option<()> = try replace_file(std.path.join(folder, STATS), if on { "on\n" } else { "off\n" })
+    done is .Some(_)
+}
 
 pub fn look_state(folder: str) -> str needs { std.sys.Fs } {
     let read: Option<str> = try std.sys.Fs.read_text(std.path.join(folder, LOOKED))
