@@ -87,6 +87,20 @@ int transfuse_window_pipe(const unsigned char *host, size_t n, unsigned port) { 
 int transfuse_keys_load(const unsigned char *path, size_t n, const unsigned char *pass, size_t pass_n, unsigned char *print, size_t print_n) { return 4; }
 void transfuse_keys_clear(void) {}
 
+// See src/keys.blood.
+long long transfuse_keys_utf8(const unsigned char *name, size_t name_n, const unsigned char *text, size_t n, unsigned char *out, size_t out_n) {
+    NSString *word = [[NSString alloc] initWithBytes:name length:name_n encoding:NSASCIIStringEncoding];
+    CFStringEncoding from = word ? CFStringConvertIANACharSetNameToEncoding((__bridge CFStringRef)word) : kCFStringEncodingInvalidId;
+    // Without a mark that says otherwise, the lower byte comes first, as browsers have it.
+    if (from == kCFStringEncodingUTF16 && !(n > 1 && text[0] == 254 && text[1] == 255)) from = kCFStringEncodingUTF16LE;
+    if (from == kCFStringEncodingInvalidId) return 0;
+    NSData *got = [[[NSString alloc] initWithBytes:text length:n encoding:CFStringConvertEncodingToNSStringEncoding(from)] dataUsingEncoding:NSUTF8StringEncoding];
+    const unsigned char *bytes = got.bytes;
+    size_t size = got.length, skip = size > 2 && bytes[0] == 0xef && bytes[1] == 0xbb && bytes[2] == 0xbf ? 3 : 0;
+    if (size > skip && size - skip == out_n) memcpy(out, bytes + skip, out_n);
+    return (long long)(size - skip);
+}
+
 // Whether Settings was picked since the last time.
 bool transfuse_window_settings(void) {
     bool was = asked;

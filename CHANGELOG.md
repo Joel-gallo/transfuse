@@ -52,6 +52,8 @@ Transfuse 0.9.2 fixes problems on Windows, 0.10.0 looks for updates, 0.11.0 adds
 
 ### Fixed
 
+- **Next version:** Text with emoji is shown in full. Before, a single emoji in a value could turn into `…`, and the rest of that value disappeared. The caret also lands in the right place after emoji and in Persian text.
+- **Next version:** Replies in other encodings than UTF-8 can be read, such as `windows-1256`, `ISO-8859-1`, `Shift_JIS`, `GBK` and UTF-16. The app goes by the `charset` that the server names. Before, letters outside English showed as `�`, and UTF-16 wasn't shown at all. Save still writes the exact bytes that came.
 - **0.18.0:** On Windows, a `.proto` file can't import from another drive or from a shared folder on the network. Before, opening a `.proto` file from someone else could make Windows contact a computer that they chose. A file whose name has two dots in it, such as `a..b.proto`, can be imported now. Thanks to h4sec.
 - **0.18.0:** A broken hexadecimal number in a `.proto` file is reported with its line. Before, `0x.` made the app crash, and others were read as a wrong number. Thanks to h4sec.
 - **0.15.0:** A query row that you switch off and on again goes back to its place. Before, it went to the end, so in an address such as `?tag=one&tag=two` the order changed, and an API that reads only the first `tag` got another value. While a row is off, the request's file has a line that starts with `# query order:`, which isn't sent. Thanks to vjymisal0.

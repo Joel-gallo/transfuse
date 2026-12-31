@@ -9,6 +9,8 @@ pub struct Reply {
     error: str = ""
     head: str = ""
     body: Vec<u8> = []
+    /// The body as it came, if that wasn't UTF-8 and `body` has been changed to it.
+    raw: Vec<u8> = []
     /// The answer of a gRPC call, such as `5 NOT_FOUND`.
     rpc: str = ""
 }
@@ -190,6 +192,41 @@ pub fn Reply.header(r: Reply, name: str) -> str {
         if colon > 0 && transfuse.same_name(line[0..colon], name) { return line[colon + 1..line.len()].trim() }
     }
     ""
+}
+
+/// How many bytes the body had when it came.
+pub fn Reply.size(r: Reply) -> u64 { if r.raw.is_empty() { r.body.len() } else { r.raw.len() } }
+
+/// Which encoding the reply is in, or "" if it can be read as it is.
+fn Reply.encoding(r: Reply) -> str {
+    let b = r.body
+    let mark = b.len() > 1 && ((b[0] == 255 && b[1] == 254) || (b[0] == 254 && b[1] == 255))
+    let kind = low(r.header("content-type"))
+    let at = kind.find("charset=") ?? kind.len()
+    let name = ""
+    for c in kind[std.num.min(at + 8, kind.len())..kind.len()].chars() {
+        if c == '"' || c == '\'' { continue }
+        if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_') { break }
+        name.push(std.text.from_scalar(c))
+    }
+    if mark { return "utf-16" }
+    if name.starts_with("utf-16") { return if b.len() > 1 { name } else { "" } }
+    if name.is_empty() || name == "utf-8" || name == "utf8" { return "" }
+    // Many servers name an encoding and then send UTF-8. Text in another one is hardly ever right as UTF-8 by chance.
+    if !name.starts_with("iso-2022") && (try std.text.from_utf8_slice(b)) is .Ok(_) { return "" }
+    // Browsers do the same: the second of each has all characters of the first, and more.
+    match name { "iso-8859-1" | "latin1" | "us-ascii" | "ascii" => "windows-1252", "iso-8859-9" => "windows-1254", "gb2312" | "gbk" => "gb18030", _ => name }
+}
+
+/// Lets the system read a reply that isn't in UTF-8. If it can't, the reply stays as it is.
+pub fn Reply.decode(mut r: Reply) needs { Keys } {
+    let name = r.encoding()
+    if name.is_empty() { return }
+    let none: Vec<u8> = []
+    let n = Keys.utf8(std.bytes.of_str(name), r.body, mut none)
+    if n <= 0 { return }
+    let out = std.bytes.Bytes.into_vec(std.bytes.Bytes.zeroed(n.to_u64()))
+    if Keys.utf8(std.bytes.of_str(name), r.body, mut out) == n { r.raw = std.mem.replace(mut r.body, move out) }
 }
 
 /// The body as text to read, with JSON laid out, and the language to colour it as.

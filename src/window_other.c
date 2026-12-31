@@ -9,6 +9,9 @@ bool transfuse_window_doubled(float *x, float *y, float *w) { return false; }
 bool transfuse_window_settings(void) { return false; }
 
 #ifdef _WIN32
+#include <limits.h>
+#include <stdlib.h>
+#include <string.h>
 #include <windows.h>
 #pragma comment(lib, "advapi32")
 
@@ -122,9 +125,79 @@ void transfuse_keys_clear(void) {
     }
     CertCloseStore(store, 0);
 }
+
+// Windows knows encodings by number.
+static UINT page_of(const char *name) {
+    static const struct { const char *name; UINT page; } pages[] = {
+        { "gb18030", 54936 }, { "big5", 950 }, { "shift_jis", 932 }, { "windows-31j", 932 }, { "euc-jp", 20932 }, { "iso-2022-jp", 50220 }, { "euc-kr", 949 },
+        { "koi8-r", 20866 }, { "koi8-u", 21866 }, { "macintosh", 10000 }, { "ibm866", 866 }, { "tis-620", 874 }, { "windows-874", 874 },
+    };
+    for (size_t i = 0; i < sizeof pages / sizeof *pages; i++) if (!strcmp(name, pages[i].name)) return pages[i].page;
+    if (!strncmp(name, "windows-125", 11) || !strncmp(name, "iso-8859-", 9)) return (UINT)atoi(name + (name[0] == 'w' ? 8 : 9)) + (name[0] == 'w' ? 0 : 28590);
+    return 0;
+}
+
+// See src/keys.blood.
+long long transfuse_keys_utf8(const unsigned char *name, size_t name_n, const unsigned char *text, size_t n, unsigned char *out, size_t out_n) {
+    char word[32] = { 0 };
+    if (name_n >= sizeof word || n > INT_MAX) return 0;
+    memcpy(word, name, name_n);
+    wchar_t *wide = NULL;
+    int count = 0;
+    if (!strncmp(word, "utf-16", 6)) {
+        bool swap = !strcmp(word, "utf-16be") || (n > 1 && text[0] == 254 && text[1] == 255);
+        size_t at = n > 1 && ((text[0] == 254 && text[1] == 255) || (text[0] == 255 && text[1] == 254)) ? 2 : 0;
+        wide = malloc(n + 2);
+        for (; wide && at + 1 < n; at += 2) wide[count++] = (wchar_t)(swap ? text[at] << 8 | text[at + 1] : text[at + 1] << 8 | text[at]);
+    } else {
+        UINT page = page_of(word);
+        int need = page ? MultiByteToWideChar(page, 0, (const char *)text, (int)n, NULL, 0) : 0;
+        wide = need ? malloc((size_t)need * 2) : NULL;
+        if (wide) count = MultiByteToWideChar(page, 0, (const char *)text, (int)n, wide, need);
+    }
+    int size = count ? WideCharToMultiByte(CP_UTF8, 0, wide, count, NULL, 0, NULL, NULL) : 0;
+    if (size && (size_t)size == out_n) WideCharToMultiByte(CP_UTF8, 0, wide, count, (char *)out, size, NULL, NULL);
+    free(wide);
+    return size;
+}
 #else
 int transfuse_keys_load(const unsigned char *path, size_t n, const unsigned char *pass, size_t pass_n, unsigned char *print, size_t print_n) { return 4; }
 void transfuse_keys_clear(void) {}
+
+#include <errno.h>
+#include <iconv.h>
+#include <string.h>
+
+// See src/keys.blood.
+long long transfuse_keys_utf8(const unsigned char *name, size_t name_n, const unsigned char *text, size_t n, unsigned char *out, size_t out_n) {
+    char word[32] = { 0 }, part[4096];
+    if (name_n >= sizeof word) return 0;
+    memcpy(word, name, name_n);
+    if (!strncmp(word, "utf-16", 6)) {
+        bool big = !strcmp(word, "utf-16be");
+        if (n > 1 && ((text[0] == 254 && text[1] == 255) || (text[0] == 255 && text[1] == 254))) { big = text[0] == 254; text += 2; n -= 2; }
+        strcpy(word, big ? "utf-16be" : "utf-16le");
+    }
+    iconv_t with = iconv_open("UTF-8", word);
+    if (with == (iconv_t)-1) return 0;
+    char *from = (char *)text;
+    size_t size = 0, bad = 0;
+    while (n) {
+        char *to = part;
+        size_t room = sizeof part;
+        bool stuck = iconv(with, &from, &n, &to, &room) == (size_t)-1 && errno != E2BIG;
+        size_t came = sizeof part - room;
+        if (out_n >= size + came) memcpy(out + size, part, came);
+        size += came;
+        if (stuck) {
+            // A byte that means nothing shows as a question mark.
+            if (out_n > size) out[size] = '?';
+            size++; bad++; from++; n--;
+        }
+    }
+    iconv_close(with);
+    return bad > size / 2 ? 0 : (long long)size;
+}
 void transfuse_window_console(void) {}
 int transfuse_window_path(unsigned char *out, size_t n) { return 0; }
 int transfuse_window_pipe(const unsigned char *host, size_t n, unsigned port) { return 1; }

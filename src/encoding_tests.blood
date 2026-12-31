@@ -1,0 +1,33 @@
+namespace transfuse
+
+priv fn read_as(kind: str, body: Vec<u8>) -> str needs { Keys } {
+    let r = Reply { status: 200, head: "HTTP/1.1 200 OK\nContent-Type: $kind\n", body: body.clone() }
+    r.decode()
+    if r.readable() is .Some((text, _)) { text } else { "not text" }
+}
+
+test "a reply in another encoding can be read" {
+    provide { Keys } {
+        assert read_as("text/plain; charset=windows-1256", [0xd3u8, 0xe1, 0xc7, 0xe3]) == "سلام"
+        assert read_as("text/plain; charset=\"ISO-8859-1\"", [0x63u8, 0x61, 0x66, 0xe9, 0x20, 0x80]) == "café €"
+        assert read_as("text/plain;charset=windows-1251", [0xccu8, 0xe8, 0xf0]) == "Мир"
+        assert read_as("text/plain; charset=GBK", [0xc4u8, 0xe3, 0xba, 0xc3]) == "你好"
+        assert read_as("text/plain; charset=Shift_JIS", [0x93u8, 0xfa, 0x96, 0x7b]) == "日本"
+        assert read_as("application/json; charset=utf-16le", [0x7bu8, 0, 0x7d, 0]) == "{}"
+        assert read_as("text/plain; charset=utf-16be", [0x06u8, 0x33]) == "س"
+        // The mark in front says how to read it, and isn't part of the text.
+        assert read_as("text/plain", [0xffu8, 0xfe, 0x33, 0x06]) == "س" && read_as("text/plain; charset=utf-16", [0xfeu8, 0xff, 0x06, 0x33]) == "س"
+        // UTF-8 stays as it is, also when the server calls it something else. So does what nobody knows.
+        assert read_as("text/plain; charset=iso-8859-1", std.bytes.of_str("é سلام")) == "é سلام"
+        assert read_as("text/plain; charset=utf-8", std.bytes.of_str("é")) == "é" && read_as("text/plain; charset=nope", [0x61u8, 0xe9]) == "a\u{fffd}"
+        assert read_as("image/png", [137u8, 80, 0, 1]) == "not text" && read_as("text/plain; charset=utf-16", []) == ""
+
+        // Values and checks see the text, and the bytes stay for a file.
+        let r = Reply { status: 200, head: "Content-Type: application/json; charset=windows-1252\n", body: [0x7bu8, 0x22, 0x61, 0x22, 0x3a, 0x22, 0xe9, 0x22, 0x7d] }
+        r.decode()
+        let c = Carry {}
+        c.take(rules_in("# @set v = a"), r)
+        c.judge("# @check a is é", "# @check a is é", r)
+        assert c.miss.is_empty() && c.passed() == "1 check passed" && r.raw.len() == 9 && r.size() == 9 && r.body.len() == 10
+    }
+}

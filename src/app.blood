@@ -1146,7 +1146,7 @@ fn App.arrived(mut s: App, r: transfuse.Reply) {
     s.imported = false
     s.raw = .None
     s.replies += 1
-    s.result = .Some(Result { rpc: r.rpc.clone(), revision: s.sent_revision, status: r.status, micros: r.micros, bytes: r.body.len(), error: r.error.clone() })
+    s.result = .Some(Result { rpc: r.rpc.clone(), revision: s.sent_revision, status: r.status, micros: r.micros, bytes: r.size(), error: r.error.clone() })
     s.reply_head = transfuse.Code.of(r.head.replace("\r\n", "\n").trim(), "headers", false)
     // Its events are on show already.
     if std.mem.replace(mut s.live, .None) is .Some(_) { return }
@@ -1653,7 +1653,7 @@ fn exchange(mut s: App, mut wire: Option<transfuse.Wire>, mut sign: Option<trans
         if over || s.cut {
             let some: Option<transfuse.Reply> = if s.live is .Some(_) { w.so_far(transfuse.now_ms() - s.sent_ms) } else { .None }
             let got = transfuse.Reply {}
-            if s.cut { transfuse.Wire.drop(move w); s.log("  Stopped") } else { got = transfuse.Wire.finish(move w) }
+            if s.cut { transfuse.Wire.drop(move w); s.log("  Stopped") } else { got = transfuse.Wire.finish(move w); got.decode() }
             // A stream that breaks off keeps what came.
             if got.status == 0 && some is .Some(r) { if !s.cut { s.log("  ${got.error}") }; got = r.clone() }
             s.cut = false
@@ -1662,7 +1662,7 @@ fn exchange(mut s: App, mut wire: Option<transfuse.Wire>, mut sign: Option<trans
             if s.wipe is .None { s.cookies = transfuse.cookies_in(s.folder) }
             let in_run = s.run.on
             s.arrived(got)
-            if !in_run { s.keep_raw(move got.body) }
+            if !in_run { s.keep_raw(if got.raw.is_empty() { move got.body } else { move got.raw }) }
             return true
         }
         // One request that never ends would hold up the others.

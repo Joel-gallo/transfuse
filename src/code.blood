@@ -62,20 +62,63 @@ pub fn Code.of(text: str, lang: str, editable: bool) -> Code {
     c
 }
 
-/// How many columns a character takes.
-fn char_cols(c: u32) -> u64 {
+/// How many columns a character takes after `before`, which is 0 at the start.
+fn char_cols(before: u32, c: u32) -> u64 {
     if c == '\t' { return 4 }
     if c < 0x300 { return 1 }
-    if c < 0x370 || c == 0x200d || (c >= 0xfe00 && c <= 0xfe0f) { return 0 }
+    // A sign that asks for a picture, such as after a heart, makes a narrow one wide.
+    if c == 0xfe0f { return if before >= 0x2000 && before < 0x1f000 && !is_picture(before) { 1 } else { 0 } }
+    // Marks on a letter, and signs that can't be seen, such as those between Persian letters.
+    if c < 0x370 || (c >= 0x200b && c <= 0x200f) || (c >= 0x202a && c <= 0x202e) || (c >= 0x2060 && c <= 0x2069) || (c >= 0xfe00 && c <= 0xfe0f) || c == 0xfeff { return 0 }
+    // A skin colour, and what is joined to a picture, become one picture with it.
+    if (c >= 0x1f3fb && c <= 0x1f3ff && is_picture(before)) || (before == 0x200d && c >= 0x2600) { return 0 }
+    if is_picture(c) { return 2 }
     if (c >= 0x1100 && c <= 0x115f) || (c >= 0x2e80 && c <= 0xa4cf) || (c >= 0xac00 && c <= 0xd7a3)
         || (c >= 0xf900 && c <= 0xfaff) || (c >= 0xfe30 && c <= 0xfe6f) || (c >= 0xff00 && c <= 0xff60)
-        || (c >= 0x1f300 && c <= 0x1faff) || (c >= 0x20000 && c <= 0x3fffd) { return 2 }
+        || (c >= 0x20000 && c <= 0x3fffd) { return 2 }
     1
+}
+
+/// The characters below 0x3000 that are pictures by themselves.
+priv const PICTURES: [u32; 58] = [
+    0x231a, 0x231b, 0x23e9, 0x23ea, 0x23eb, 0x23ec, 0x23f0, 0x23f3, 0x25fd, 0x25fe, 0x2614, 0x2615, 0x267f, 0x2693, 0x26a1, 0x26aa, 0x26ab, 0x26bd, 0x26be, 0x26c4
+    0x26c5, 0x26ce, 0x26d4, 0x26ea, 0x26f2, 0x26f3, 0x26f5, 0x26fa, 0x26fd, 0x2705, 0x270a, 0x270b, 0x2728, 0x274c, 0x274e, 0x2753, 0x2754, 0x2755, 0x2757, 0x2795
+    0x2796, 0x2797, 0x27b0, 0x27bf, 0x2b1b, 0x2b1c, 0x2b50, 0x2b55, 0x2648, 0x2649, 0x264a, 0x264b, 0x264c, 0x264d, 0x264e, 0x264f, 0x2650, 0x2651
+]
+
+priv fn is_picture(c: u32) -> bool {
+    if c >= 0x1f300 { return c <= 0x1faff }
+    if c < 0x231a || c > 0x2b55 { return c == 0x1f004 || c == 0x1f0cf || c == 0x1f18e || (c >= 0x1f191 && c <= 0x1f19a) || (c >= 0x1f200 && c <= 0x1f265) }
+    if c == 0x2652 || c == 0x2653 { return true }
+    for p in PICTURES { if p == c { return true } }
+    false
+}
+
+/// The parts of a text that are drawn on their own, with their columns. Every picture is one, because
+/// it is a little wider than its columns, and in one piece the text after it would move or be cut off.
+pub fn cells(text: str) -> Vec<(str, u64)> {
+    let out: Vec<(str, u64)> = []
+    let from_: u64 = 0
+    let at: u64 = 0
+    while at < text.len() {
+        let next = text.next_grapheme(at)
+        let wide = false
+        for c in text[at..next].chars() { if is_picture(c) || c == 0xfe0f || (c >= 0x1f1e6 && c <= 0x1f1ff) { wide = true } }
+        if wide {
+            if from_ < at { out.push((text[from_..at].clone(), text_cols(text[from_..at]))) }
+            out.push((text[at..next].clone(), text_cols(text[at..next])))
+            from_ = next
+        }
+        at = next
+    }
+    if from_ < text.len() { out.push((text[from_..text.len()].clone(), text_cols(text[from_..text.len()]))) }
+    out
 }
 
 fn text_cols(s: view str) -> u64 {
     let n: u64 = 0
-    for c in s.chars() { n += char_cols(c) }
+    let before: std.text.Char = 0
+    for c in s.chars() { n += char_cols(before, c); before = c }
     n
 }
 
@@ -433,8 +476,10 @@ pub fn Code.piece(c: Code, a: u64, b: u64, mut col: u64, skip: u64, fit: u64) ->
     let out = ""
     let lead: u64 = 0
     let wide: u64 = 0
+    let before: std.text.Char = 0
     for ch in c.text[a..b].chars() {
-        let n = char_cols(ch)
+        let n = char_cols(before, ch)
+        before = ch
         if col >= skip && col + n <= skip + fit {
             if ch == '\t' { out.push("    ") } else { out.push(std.text.from_scalar(ch)) }
             wide += n

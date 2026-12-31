@@ -7,6 +7,8 @@ pub extern service Keys {
     fn load(path: [u8], pass: [u8], mut print: [u8]) -> i32 = "transfuse_keys_load"
     /// Empties the store, with the keys. What is still in the settings comes back when it is used.
     fn clear() = "transfuse_keys_clear"
+    /// Turns text in the encoding `name` into UTF-8, on every system. Gives how long that is, and fills `out` if it is that long. 0 means it can't.
+    fn utf8(name: [u8], text: [u8], mut out: [u8]) -> i64 = "transfuse_keys_utf8"
 }
 
 /// Stands for a certificate in what `route_config` gives on Windows. Curl takes the line for a comment.

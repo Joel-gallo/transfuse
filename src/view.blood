@@ -1110,7 +1110,14 @@ priv fn row(p: Paint, mut v: ui.View<Msg>, c: transfuse.Code, i: u64, skip: u64,
                 if wide == 0 { continue }
                 if lead > 0 { v.spacer("lead", .Fixed(lead.to_f32() * cw), .Fill) }
                 let st = v.style(ui.Style { color: .Some(rgb(tone_ink(p, sp.tone))), font: mono, skip_text_measure: true })
-                v.text_box("$k", text, .Fixed(wide.to_f32() * cw), .Fixed(lh), st)
+                if c.ascii { v.text_box("$k", text, .Fixed(wide.to_f32() * cw), .Fixed(lh), st); continue }
+                // Letters from another font can be wider than their columns. With more room, they aren't cut off with dots.
+                let parts = transfuse.cells(text)
+                for j in 0..parts.len() {
+                    let (part, n) = parts[j]
+                    let w = n.to_f32() * cw
+                    v.row("$k-$j", ui.Box { w: .Fixed(w), h: .Fill }) { mut v => v.text_box("t", part, .Fixed(w * 2.0 + 40.0), .Fixed(lh), st) }
+                }
             }
         }
         if c.focused && c.caret >= a && c.caret <= b {

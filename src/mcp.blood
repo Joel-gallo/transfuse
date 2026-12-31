@@ -229,6 +229,7 @@ priv fn deliver(folder: str, r: Request, way: Result<str, str>, most: u64, exe: 
         std.sys.Clock.sleep(std.time.millis(5))
     }
     let got = Wire.finish(move w)
+    got.decode()
     if got.status == 0 { .Err(got.error.clone()) } else { .Ok(got) }
 }
 
@@ -268,7 +269,7 @@ priv fn run_folder(list: Vec<Saved>, folder: str, args: std.json.Value, mut carr
             .Ok(reply) => {
                 if !carry.well(reply.status) { bad += 1 }
                 out.push(missed(carry))
-                out.push("Status ${status_of(reply)}, ${time_text(reply.micros)}, ${size_text(reply.body.len())}\n")
+                out.push("Status ${status_of(reply)}, ${time_text(reply.micros)}, ${size_text(reply.size())}\n")
                 let text = if reply.readable() is .Some((text, _)) { text } else { "The body isn't text." }
                 let most = std.num.min(if carry.well(reply.status) { 1500 } else { 4000 }, std.num.max(out.len(), SHOWN_MAX) - out.len())
                 if text.len() > most { text = "${text[0..std.text.floor_char_boundary(text, most)]}\n(cut off, send_saved_request shows all of it)" }
@@ -289,7 +290,7 @@ fn status_of(r: Reply) -> str { if r.rpc.is_empty() { "${r.status}" } else { r.r
 
 /// A reply as text: the status line, the headers, an empty line and the body.
 priv fn told(r: Reply) -> str {
-    let out = "Status ${status_of(r)}, ${time_text(r.micros)}, ${size_text(r.body.len())}\n"
+    let out = "Status ${status_of(r)}, ${time_text(r.micros)}, ${size_text(r.size())}\n"
     for line in r.head.replace("\r", "").lines() {
         let colon = line.find(":") ?? 0
         if colon == 0 { continue }
