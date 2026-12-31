@@ -173,9 +173,13 @@ foreach ($try in @('localhost 8772', 'certificate: not trusted'), @('localhost 8
         curl.exe -sk -m 10 -o NUL "https://$($try[0].Split(' ')[0])/"
         if ($LASTEXITCODE) { Write-Host "$($try[0]): SKIPPED, the site is down (curl $LASTEXITCODE)"; continue }
     }
-    $pipe = Start-Process $App "h2-pipe $($try[0])" -Wait -PassThru -RedirectStandardError "$Out-pipe.txt"
-    $said = Get-Content -Raw "$Out-pipe.txt"
-    Write-Host "$($try[0]): $said"
+    foreach ($time in 1..3) {
+        $pipe = Start-Process $App "h2-pipe $($try[0])" -Wait -PassThru -RedirectStandardError "$Out-pipe.txt"
+        $said = Get-Content -Raw "$Out-pipe.txt"
+        Write-Host "$($try[0]): $said"
+        # 274c is a connection that timed out, so nothing was checked yet.
+        if (!$pipe.ExitCode -or !"$said".Contains('(0000274c)')) { break }
+    }
     if (!$pipe.ExitCode -or !"$said".Contains($try[1])) { $wrong += $try[0] }
 }
 if ($wrong) { Fail "refusing $($wrong -join ', ')" }
