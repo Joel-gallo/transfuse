@@ -144,7 +144,7 @@ priv fn Code.index(mut c: Code) {
     }
     c.cols = 0
     for row in 0..c.starts.len() {
-        let (a, b) = c.line(row)
+        let (a, b) = c.whole_line(row)
         c.cols = std.num.max(c.cols, if c.ascii { b - a } else { text_cols(c.text[a..b]) })
     }
     c.rows.clear()

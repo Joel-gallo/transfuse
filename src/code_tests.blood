@@ -193,3 +193,13 @@ test "a hit comes into view, down and to the right" {
     c.act(.Wheel { dx: 0.0, dy: 18.0 }, p)
     assert c.top == top + 18.0 && c.left == left && c.top_in(p) == c.top
 }
+
+test "a new line in a text with wrapped lines" {
+    let c = Code.of("a\nb", "", true)
+    let _ = c.lay(20, GUTTER, 2)
+    c.caret = 1
+    c.anchor = 1
+    c.act(.Key { key: .Enter, mods: ui.Mods {} }, Pane {})
+    c.act(.Insert { text: "1\n2\n3" }, Pane {})
+    assert c.count() == 5 && c.line(4) == (8, 9)
+}
