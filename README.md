@@ -6,7 +6,10 @@ A 1.98 MB API client for Mac, Windows and Linux. It imports your Postman and Bru
 
 > **Transfuse is new.** Version 0.1.0 came out in December 2026, and it's built with Blood, a language that is still in early development. Expect some bugs, and keep a backup of requests you can't lose. Your requests are sent by your system's own `curl`, and WebSockets and encrypted gRPC calls use other parts of your system for the connection. Blood's own encryption isn't used.
 
-[![Watch the 21-second film](docs/film.jpg)](docs/film.mp4)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/window-dark.webp">
+  <img src="docs/window-light.webp" alt="Transfuse with saved requests on the left, the open request in the middle and its reply on the right">
+</picture>
 
 [Watch the 21-second film](docs/film.mp4)
 
@@ -36,8 +39,6 @@ Get it from [the website](https://transfuseapp.com/download/), which also says h
 - **Linux (beta):** x64, on Ubuntu 24.04, Debian 13 or newer, or another system with glibc 2.38 or newer.
 
 The app isn't signed, so your Mac or Windows stops it the first time. On a Mac, try to open it once, then go to System Settings, Privacy & Security, and choose Open Anyway. On Windows, choose More info, then Run anyway.
-
-![The window, showing a reply from the GitHub API](docs/mac.png)
 
 ## What it does
 
