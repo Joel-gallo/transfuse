@@ -7,6 +7,7 @@ Transfuse 0.19.0 adds more settings and gRPC in `transfuse run`, and fixes text 
 ### Added
 
 - Search in the reply and in the request. Press Command-F, or Ctrl-F on Windows and Linux, and type. The app marks every hit and shows how many there are. Return goes to the next one and Shift-Return to the one before. Before, there was no way to find text in a long reply other than reading it.
+- Parts of JSON can be collapsed, in the reply and in the body of a request. Click the arrow beside a line that ends in `{` or `[`, and click it again to open it. Copy, Save and Send still use all of the text. Before, you had to scroll past long objects and lists.
 - A setting of its own for anonymous usage statistics. With it off, the daily look for updates only asks for the newest version, and says nothing about your app. Before, the two could only be turned off together.
 - A search in Settings. Type a word such as `proxy` or `dark` to find a setting. Before, you had to scroll through all of them.
 - The empty list has a Change link for the folder that keeps your requests. Before, that was only in Settings.
@@ -32,7 +33,7 @@ Transfuse 0.19.0 adds more settings and gRPC in `transfuse run`, and fixes text 
 
 ### Fixed
 
-- **Next version:** Return works in a short body while Wrap long lines is on. Before, the app closed when a new line made the text longer than the rows it had, and what you typed last could be lost.
+- Return works in a short body while Wrap long lines is on. Before, the app closed when a new line made the text longer than the rows it had, and what you typed last could be lost.
 - **0.22.1:** Addresses can have letters of any language, such as `https://example.com/سلام?q=日本`. The app encodes them the way browsers do, also in domain names such as `münchen.de`, and also for WebSockets and gRPC. Before, they were sent as they were typed. Some servers answered with 400, and on a Mac such a domain name wasn't found.
 - **0.22.1:** Persian, Arabic and Hebrew are drawn in the right order on Windows and Linux, and their letters are joined. Before, letters could be apart and in reverse, mostly in lines that also had English in them. The Mac was right already.
 - **0.22.1:** On Linux, the app uses every font on the computer to find a letter. Before, it looked in only one, so Chinese, Japanese and Korean names, and all Hindi and Thai text, showed as boxes.

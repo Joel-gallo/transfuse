@@ -306,6 +306,16 @@ Copy takes what you see. Save always keeps the exact bytes that came. Your choic
 - **Capital letters:** `id` also finds `ID`.
 - **New replies:** the search stays open when you send again, and looks in the new reply.
 
+## Collapse parts of JSON
+
+Click the arrow beside a line that ends in `{` or `[` to collapse what is in it. Click the arrow or the dots to open it again. It works in the reply and in the body of the request.
+
+- **Nothing is lost:** Copy, Save and Send still use all of the text.
+- **Searching:** a hit in a collapsed part opens it. So does moving the caret into it.
+- **JSON on one line:** choose Formatted under the reply first. A body that you write on one line has no arrows.
+
+A new reply starts with everything open.
+
 ## See what was sent
 
 If a server doesn't answer as you expect, look at the request that it got.

@@ -23,12 +23,13 @@ if [ -n "$link" ]; then
     # It also copies less code into its callers, and merges functions that differ only in a few constants.
     # Functions also share the code that saves and restores registers at their start and end, which saves 40 KB.
     # The next ones keep it from copying code to save a step, and let equal ends of blocks become one.
-    # The last one leaves constants where they are used, also in loops. The code is then more alike, which saves 16 KB.
+    # One leaves constants where they are used, also in loops. The code is then more alike, which saves 16 KB.
+    # The last two keep blocks in the order they were written, and loops as they were, which saves 6 KB.
     set -- "$@" -lcompression -Wl,-no_function_starts -Wl,-mllvm,-machine-outliner-reruns=3 \
       -Wl,-mllvm,-inline-threshold=-20 -Wl,-mllvm,-enable-global-merge-func -Wl,-mllvm,-enable-merge-functions \
       -Wl,-mllvm,-homogeneous-prolog-epilog -Wl,-mllvm,-enable-pre=false -Wl,-mllvm,-enable-load-pre=false \
       -Wl,-mllvm,-disable-licm-promotion -Wl,-mllvm,-tail-merge-threshold=1000 -Wl,-mllvm,-tail-merge-size=2 \
-      -Wl,-mllvm,-disable-machine-licm
+      -Wl,-mllvm,-disable-machine-licm -Wl,-mllvm,-disable-block-placement -Wl,-mllvm,-disable-lsr
   fi
 else
   # The C code waits for the linker too, which then sees it together with the rest. On Linux, that would lose

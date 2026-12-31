@@ -43,6 +43,7 @@ The app isn't signed, so your Mac or Windows stops it the first time. On a Mac, 
 ## What it does
 
 - **Requests:** sends [queries, forms and files](https://transfuseapp.com/docs/requests/), [GraphQL](https://transfuseapp.com/docs/graphql/), [gRPC](https://transfuseapp.com/docs/grpc/) and [WebSockets](https://transfuseapp.com/docs/websockets/), and shows [event streams](https://transfuseapp.com/docs/event-streams/) live.
+- **Replies:** lays out JSON, collapses the parts you don't need, and finds text in long replies.
 - **Import:** brings in [Postman](https://transfuseapp.com/docs/import-postman/) and [Bruno](https://transfuseapp.com/docs/import-bruno/) collections, [OpenAPI and Swagger files](https://transfuseapp.com/docs/import-openapi/) and [curl commands](https://transfuseapp.com/docs/curl/).
 - **Your files:** keeps each request as a `.http` file in `~/Transfuse`, or in [a folder you share with git](https://transfuseapp.com/docs/settings/#use-another-folder). It can also [share a request or a folder as one file](https://transfuseapp.com/docs/share-requests/), which Postman can open too.
 - **Sign-ins:** [bearer token, Basic, Digest, NTLM, AWS signature and OAuth 2.0](https://transfuseapp.com/docs/sign-ins/), with [environments](https://transfuseapp.com/docs/environments/) for local and production.

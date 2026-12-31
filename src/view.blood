@@ -1504,8 +1504,13 @@ priv fn row(p: Paint, mut v: ui.View<Msg>, c: transfuse.Code, i: u64, skip: u64,
             if c.gutter == transfuse.GUTTER && n is .Some(n) {
                 let num = v.style(ui.Style { color: .Some(rgb(p.faint)), font: ui.Font { align: .Right, ..mono }, skip_text_measure: true })
                 v.text_box("n", "${n + 1}", .Fixed(transfuse.GUTTER - 14.0), .Fixed(lh), num)
-                v.spacer("s", .Fixed(14.0), .Fill)
-            } else { v.spacer("s", .Fixed(c.gutter), .Fill) }
+            } else if c.gutter > 14.0 { v.spacer("n", .Fixed(c.gutter - 14.0), .Fill) }
+            if n is .Some(_) && c.folds(i) {
+                v.row("arrow", ui.Box { w: .Fixed(14.0), h: .Fill, align: .Center }) { mut v =>
+                    v.decorative()
+                    v.system_symbol("chev", if c.tail(i) is .Some(_) { "chevron.right" } else { "chevron.down" }, 14.0, 8.0, 1u8, .Color { color: rgb(p.faint) })
+                }
+            } else { v.spacer("s", .Fixed(14.0), .Fill) }
             c.color(i, mut had, mut spans)
             let col: u64 = 0
             for k in 0..spans.len() {
@@ -1522,6 +1527,9 @@ priv fn row(p: Paint, mut v: ui.View<Msg>, c: transfuse.Code, i: u64, skip: u64,
                     let w = n.to_f32() * cw
                     v.row("$k-$j", ui.Box { w: .Fixed(w), h: .Fill }) { mut v => v.text_box("t", part, .Fixed(w * 2.0 + 40.0), .Fixed(lh), st) }
                 }
+            }
+            if col >= skip && c.tail(i) is .Some(rest) {
+                v.text_box("tail", rest, .Fixed((rest.len() + 2).to_f32() * cw), .Fixed(lh), v.style(ui.Style { color: .Some(rgb(p.quiet)), font: mono, skip_text_measure: true }))
             }
         }
         if c.focused && c.caret >= a && c.caret <= b && !(c.caret == b && c.goes_on(i)) {
@@ -1541,6 +1549,7 @@ priv fn input(move e: ui.InputEvent, which: Which, p: transfuse.Pane, gutter: f3
     let line = (e.y + top - transfuse.PAD) / p.lh
     let col = std.num.max((e.x - gutter) / p.cw, 0.0) + skip.to_f32()
     let act: transfuse.Act = match e.kind {
+        .Down { button: .Left, .. } if e.x < gutter && e.x >= gutter - 14.0 => .Fold { row: line }
         .Down { button: .Left, clicks } => .Press { row: line, col, clicks, extend: e.mods.shift }
         .Move => {
             if !pressed { return .Pass }

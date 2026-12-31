@@ -1395,3 +1395,24 @@ test "Command-F searches the reply and the body" {
         assert !r.has(seek_id(.Body))
     }
 }
+
+test "a click on the arrow beside a line collapses it" {
+    provide { std.sys.MemFs } {
+        let r = rig()
+        r.s.url = "a.test/x"
+        tell(mut r.s, .Send)
+        r.s.arrived(transfuse.Reply { status: 200, body: std.bytes.of_str(r#"{"a":[1,2],"b":3}"#) })
+        r.w.invalidate()
+        r.frame()
+        assert r.s.reply.count() == 7
+        // The second line, `"a": [`.
+        let at = r.s.layout.side_in(1180.0) + r.s.ask_w(1180.0) + 1.0
+        r.click(at + transfuse.GUTTER - 7.0, 136.0 + transfuse.PAD + 27.0)
+        assert r.s.reply.count() == 4 && r.s.reply.tail(1) == .Some(" … ],")
+        r.click(at + transfuse.GUTTER - 7.0, 136.0 + transfuse.PAD + 27.0)
+        assert r.s.reply.count() == 7
+        // The number beside it only moves the caret.
+        r.click(at + 20.0, 136.0 + transfuse.PAD + 27.0)
+        assert r.s.reply.count() == 7 && r.s.reply.row_of(r.s.reply.caret) == 1
+    }
+}

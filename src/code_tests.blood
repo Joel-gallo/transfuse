@@ -203,3 +203,73 @@ test "a new line in a text with wrapped lines" {
     c.act(.Insert { text: "1\n2\n3" }, Pane {})
     assert c.count() == 5 && c.line(4) == (8, 9)
 }
+
+test "a part of JSON is collapsed and opened again" {
+    let text = "{\n  \"a\": {\n    \"x}\": [\n      1\n    ]\n  },\n  \"b\": 2\n}"
+    let c = Code.of(text, "json", true)
+    let p = Pane {}
+    assert c.count() == 8 && c.folds(0) && c.folds(1) && c.folds(2) && !c.folds(3) && !c.folds(7)
+    c.act(.Fold { row: 1.0 }, p)
+    // Lines 1, 2, 7 and 8 are left, with their own numbers.
+    assert c.count() == 4 && c.tail(1) == .Some(" … },") && c.tail(0) is .None
+    assert c.number(2) == .Some(6) && c.text[c.line(2).0..c.line(2).1] == "  \"b\": 2"
+    assert c.text == text && c.revision == 1
+    // Up and down skip what is collapsed, and all of it can still be selected.
+    c.act(.Press { row: 1.0, col: 3.0, clicks: 1, extend: false }, p)
+    c.act(.Key { key: .Down, mods: ui.Mods {} }, p)
+    assert c.row_of(c.caret) == 2 && c.count() == 4
+    c.act(.Key { key: .Char { ch: 'a' }, mods: ui.Mods { cmd: true } }, p)
+    assert c.selected() == text && c.count() == 4
+    // Typing before it keeps it collapsed, also with another one in it or around it.
+    c.act(.Press { row: 0.0, col: 0.0, clicks: 1, extend: false }, p)
+    c.act(.Insert { text: "\n" }, p)
+    assert c.count() == 5 && c.tail(2) == .Some(" … },")
+    c.act(.Fold { row: 1.0 }, p)
+    assert c.count() == 2 && c.tail(1) == .Some(" … }")
+    c.act(.Fold { row: 1.0 }, p)
+    assert c.count() == 5
+    // The right arrow goes into it, which opens it.
+    c.act(.Press { row: 2.0, col: 8.0, clicks: 1, extend: false }, p)
+    c.act(.Key { key: .Right, mods: ui.Mods {} }, p)
+    assert c.count() == 9 && c.shut.is_empty()
+    // A click on the dots opens it too, and undo brings everything back.
+    c.act(.Fold { row: 2.0 }, p)
+    c.act(.Press { row: 2.0, col: 10.0, clicks: 1, extend: false }, p)
+    assert c.count() == 9
+    c.act(.Fold { row: 2.0 }, p)
+    c.act(.Key { key: .Char { ch: 'z' }, mods: ui.Mods { cmd: true } }, p)
+    assert c.text == text && c.count() == 8
+    // A line that can't be collapsed is only clicked.
+    c.act(.Fold { row: 3.0 }, p)
+    assert c.count() == 8 && c.row_of(c.caret) == 3
+}
+
+test "collapsed parts with brackets on one line, a search and wrapped lines" {
+    let p = Pane {}
+    let c = Code.of("[{\n 1\n}, {\n 2\n}]\n", "json", false)
+    // The outer list and the first object start on the same line. The inner bracket is the one that closes.
+    c.act(.Fold { row: 2.0 }, p)
+    assert c.count() == 4 && c.tail(2) == .Some(" … }]")
+    c.act(.Fold { row: 0.0 }, p)
+    assert c.count() == 2 && c.tail(0) == .Some(" … }, {")
+    // A hit in it opens the parts that it is in.
+    c.seek("2")
+    c.jump(false, true)
+    assert c.selected() == "2" && c.count() == 4
+    // What has no closing bracket stays open, and so does other text.
+    let d = Code.of("{\n \"a\": [\n", "json", true)
+    d.act(.Fold { row: 1.0 }, p)
+    assert d.count() == 3
+    assert !Code.of("{\n}", "", true).folds(0)
+    // Long lines are wrapped around it, and it stays collapsed when the width changes.
+    let e = Code.of("{\n \"long\": \"one two three four\",\n \"b\": [\n  1\n ]\n}", "json", true)
+    e.act(.Fold { row: 2.0 }, p)
+    let _ = e.lay(16, GUTTER, 2)
+    assert e.count() == 5 && e.tail(3) == .Some(" … ]") && e.line(4) == (e.text.len() - 1, e.text.len())
+    let _ = e.lay(0, GUTTER, 2)
+    assert e.count() == 4
+    // An edit of the bracket opens it.
+    e.act(.Press { row: 2.0, col: 7.0, clicks: 1, extend: false }, p)
+    e.act(.Key { key: .Backspace, mods: ui.Mods {} }, p)
+    assert e.shut.is_empty() && e.count() == 6
+}
