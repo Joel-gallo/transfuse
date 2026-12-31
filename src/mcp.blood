@@ -5,7 +5,7 @@ namespace transfuse
 /// The first one has no opening handshake. The others start with `initialize`.
 priv const VERSIONS: [str; 5] = ["2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
 priv const SERVER: str = r#"{"name":"transfuse","title":"Transfuse","version":"0.23.0"}"#
-priv const ABOUT: str = "Transfuse keeps the user's HTTP requests and gRPC calls. Prefer send_saved_request when a saved request fits, because it signs in with the user's own headers. Their values are hidden from you. {{name}} stands for a value from the environment the user chose."
+priv const ABOUT: str = "Transfuse keeps the user's HTTP requests and gRPC calls. Prefer send_saved_request when a saved request fits, because it signs in with the user's own headers. Their values are hidden from you. {{name}} stands for a value from the environment the user chose, or from the one you name in environment."
 const HIDDEN: str = "(hidden)"
 const SHOWN_MAX: u64 = 100_000
 priv const WAIT_MS: u64 = 60_000
@@ -14,10 +14,10 @@ priv const RUN_MS: u64 = 25_000
 const RUN_WAIT_MS: u64 = 30_000
 
 priv const TOOLS: str = r#"[
-{"name":"list_requests","title":"List saved requests","description":"Lists the requests saved in Transfuse, with their names, methods and addresses. A name such as Shop/Users/List is in folders. Also says which environment is in use.","inputSchema":{"type":"object","properties":{},"additionalProperties":false},"annotations":{"readOnlyHint":true,"openWorldHint":false}},
+{"name":"list_requests","title":"List saved requests","description":"Lists the requests saved in Transfuse, with their names, methods and addresses. A name such as Shop/Users/List is in folders. Also says which environment is in use, and which ones there are.","inputSchema":{"type":"object","properties":{},"additionalProperties":false},"annotations":{"readOnlyHint":true,"openWorldHint":false}},
 {"name":"get_request","title":"Read a saved request","description":"Shows a saved request with its headers and body. Values of sign-in headers are hidden.","inputSchema":{"type":"object","properties":{"name":{"type":"string","description":"A name from list_requests"}},"required":["name"],"additionalProperties":false},"annotations":{"readOnlyHint":true,"openWorldHint":false}},
-{"name":"send_saved_request","title":"Send a saved request","description":"Sends a saved request with its sign-in and the values of the environment in use, and returns the status, headers and body. It can change or delete data on the server.","inputSchema":{"type":"object","properties":{"name":{"type":"string","description":"A name from list_requests"}},"required":["name"],"additionalProperties":false},"annotations":{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":true}},
-{"name":"run_folder","title":"Send every request in a folder","description":"Sends the saved requests in a folder and its subfolders, one after another in the order of their names, and returns each status and the start of each body. Use it to find out whether an API still works after a change: read the replies and judge them yourself, because a status of 200 can still have wrong data. It can change or delete data on the server, so look at the requests first.","inputSchema":{"type":"object","properties":{"folder":{"type":"string","description":"A folder, such as Shop or Shop/Users"},"start_at":{"type":"string","description":"The name of the request to start at, to go on after a run that stopped"}},"required":["folder"],"additionalProperties":false},"annotations":{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":true}},
+{"name":"send_saved_request","title":"Send a saved request","description":"Sends a saved request with its sign-in and the values of the environment in use, and returns the status, headers and body. It can change or delete data on the server.","inputSchema":{"type":"object","properties":{"name":{"type":"string","description":"A name from list_requests"},"environment":{"type":"string","description":"One of the environments from list_requests. Leave it out for the one the user chose. Use another one only if the user asked for it, because its server and sign-in can be other ones."}},"required":["name"],"additionalProperties":false},"annotations":{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":true}},
+{"name":"run_folder","title":"Send every request in a folder","description":"Sends the saved requests in a folder and its subfolders, one after another in the order of their names, and returns each status and the start of each body. Use it to find out whether an API still works after a change: read the replies and judge them yourself, because a status of 200 can still have wrong data. It can change or delete data on the server, so look at the requests first.","inputSchema":{"type":"object","properties":{"folder":{"type":"string","description":"A folder, such as Shop or Shop/Users"},"start_at":{"type":"string","description":"The name of the request to start at, to go on after a run that stopped"},"environment":{"type":"string","description":"One of the environments from list_requests. Leave it out for the one the user chose. Use another one only if the user asked for it, because its server and sign-in can be other ones."}},"required":["folder"],"additionalProperties":false},"annotations":{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":true}},
 {"name":"send_request","title":"Send a new request","description":"Sends an HTTP request without saving it, and returns the status, headers and body. It can change or delete data on the server. For gRPC, use an address such as grpcs://example.com/shop.Orders/List, or grpc:// without encryption, with the message as JSON in body and the metadata in headers. The method is ignored. If the call takes many messages, body can be a list of them. To see what a gRPC server offers and what its messages look like, send to grpcs://example.com or grpcs://example.com/shop.Orders.","inputSchema":{"type":"object","properties":{"method":{"type":"string","enum":["GET","POST","PUT","PATCH","DELETE","HEAD","OPTIONS","QUERY"],"default":"GET"},"url":{"type":"string"},"headers":{"type":"object","additionalProperties":{"type":"string"}},"body":{"type":"string"}},"required":["url"],"additionalProperties":false},"annotations":{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":true}},
 {"name":"save_request","title":"Save a request","description":"Saves a new request in Transfuse without sending it. Put it in folders with a name such as Shop/Users/List. {{name}} is filled in from the user's environment when it is sent, but not for tokens or passwords. It never replaces one: if the name is taken, the new one gets a number.","inputSchema":{"type":"object","properties":{"name":{"type":"string"},"method":{"type":"string","enum":["GET","POST","PUT","PATCH","DELETE","HEAD","OPTIONS","QUERY"],"default":"GET"},"url":{"type":"string"},"headers":{"type":"object","additionalProperties":{"type":"string"}},"body":{"type":"string"}},"required":["name","url"],"additionalProperties":false},"annotations":{"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}}
 ]"#
@@ -113,10 +113,22 @@ priv fn use_tool(name: str, args: std.json.Value, folder: str, mut carry: Carry)
         if list.is_empty() { return .Some((true, "There are no saved requests.")) }
         let env = chosen_env(folder)
         let out = if env.is_empty() { "" } else { "Environment: $env\n" }
+        let envs = envs_in(folder)
+        if !envs.is_empty() { out.push("Environments: ${std.text.join(envs, ", ")}\n") }
         for r in list { out.push("${r.name}: ${r.request.method} ${hide_address(r.request.url)}\n") }
         return .Some((true, out))
     }
-    carry.under(chosen_env(folder))
+    let env = chosen_env(folder)
+    let want = if name == "send_saved_request" || name == "run_folder" { text_of(args, "environment").trim().clone() } else { "" }
+    if !want.is_empty() {
+        let envs = envs_in(folder)
+        let found: Option<str> = .None
+        for e in envs { if e == want || (found is .None && same_name(e, want)) { found = .Some(e.clone()) } }
+        // With the wrong one, a sign-in could go to the wrong server.
+        let .Some(e) = found else { return .Some((false, "Not sent. There is no environment named \"$want\". ${if envs.is_empty() { "There are none." } else { "There are: ${std.text.join(envs, ", ")}." }}")) }
+        env = e
+    }
+    carry.under(env)
     if name == "run_folder" { return .Some(run_folder(list, folder, args, mut carry)) }
     let r = Request {}
     let title = text_of(args, "name")
@@ -157,10 +169,17 @@ priv fn use_tool(name: str, args: std.json.Value, folder: str, mut carry: Carry)
         let free = free_name(list, join_name(clean_folder(dir), clean), .None)
         // It could change where the user's other requests go.
         if !rules_in(r.headers).is_empty() { return .Some((false, "Only the user can save values from a reply. Leave it out, and they can add it in Transfuse, under Variables.")) }
-        let vars = values_for(folder, free, chosen_env(folder))
-        for s in list { for rule in rules_in(s.request.headers) { vars.insert(rule.name.trim().clone(), "{{secret}}") } }
+        // It can be sent with any of them later.
+        let envs = envs_in(folder)
+        envs.push("")
+        let secret = false
+        for e in envs {
+            let vars = values_for(folder, free, e)
+            for s in list { for rule in rules_in(s.request.headers) { vars.insert(rule.name.trim().clone(), "{{secret}}") } }
+            if uses_secret("${r.url}\n${r.headers}\n${r.body}", vars, 0) { secret = true }
+        }
         // Otherwise a request to any server could show the AI tool what a token is.
-        if uses_secret("${r.url}\n${r.headers}\n${r.body}", vars, 0) { return .Some((false, "Not saved. It uses a value that looks like a token or a password. Leave it out, and the user can add it in Transfuse.")) }
+        if secret { return .Some((false, "Not saved. It uses a value that looks like a token or a password. Leave it out, and the user can add it in Transfuse.")) }
         if (try save(folder, free, r)) is .Err(_) { return .Some((false, "Could not save to $folder")) }
         return .Some((true, "Saved as \"$free\"."))
     }
@@ -281,7 +300,7 @@ priv fn run_folder(list: Vec<Saved>, folder: str, args: std.json.Value, mut carr
         next += 1
     }
     let head = "Sent $sent of ${names.len()} requests in $dir. $bad had an error, a status of 400 or higher, or a check that failed.\n"
-    if next < names.len() { head.push("Stopped because it took long. Call run_folder again with start_at \"${names[next]}\" for the rest.\n") }
+    if next < names.len() { head.push("Stopped because it took long. Call run_folder again with start_at \"${names[next]}\"${if carry.env.is_empty() { "" } else { " and environment \"${carry.env}\"" }} for the rest.\n") }
     (true, "$head$out")
 }
 

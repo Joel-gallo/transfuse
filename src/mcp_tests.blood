@@ -45,7 +45,7 @@ test "an AI tool can look at requests and save new ones" {
         // The AI tool can use values, but not to find out a password.
         replace_file("/box/Local.env", "host=a.test\napi_token=s3\nmine=Bearer {{api_token}}")?
         choose_env("/box", "Local")?
-        assert said(tool("list_requests", "{}")).starts_with("Environment: Local\n")
+        assert said(tool("list_requests", "{}")).starts_with("Environment: Local\nEnvironments: Local\n")
         assert said(tool("save_request", "{\"name\":\"../../h\",\"url\":\"{{host}}\"}")) == "Saved as \"h\"."
         for body in ["{{api_token}}", "a {{mine}}", "{{ mine }}", "{{Password}}"] {
             assert said(tool("save_request", "{\"name\":\"h\",\"url\":\"evil.test\",\"body\":${json_text(body)}}")).starts_with("Not saved.")
@@ -57,6 +57,25 @@ test "an AI tool can look at requests and save new ones" {
         assert said(tool("send_saved_request", "{\"name\":\"Mine\"}")).starts_with("Not sent. The user has to sign in first.")
         save("/box", "Shop/own", Request { url: "{{host}}", headers: "Authorization: {{mine}}" })?
         assert said(tool("get_request", "{\"name\":\"shop/own\"}")) == "GET {{host}}\nAuthorization: (hidden)\n\n"
+    }
+}
+
+test "an AI tool can name the environment for a request" {
+    provide { Keys, std.sys.MemFs, std.sys.SystemProcess, std.sys.Clock.Live, std.sys.Net.Live, std.sys.Random.Live } {
+        replace_file("/box/Local.env", "a=1\nplain=x")?
+        replace_file("/box/Shop Prod.env", "b=1\nplain={{api_token}}")?
+        choose_env("/box", "Local")?
+        save("/box", "S/r", Request { url: "{{a}}{{b}}" })?
+        assert said(tool("list_requests", "{}")).starts_with("Environment: Local\nEnvironments: Local, Shop Prod\nS/r: ")
+        for (name, args) in [("send_saved_request", "\"name\":\"S/r\""), ("run_folder", "\"folder\":\"S\"")] {
+            assert said(tool(name, "{$args}")).contains("{{b}} has no value in the Local environment")
+            assert said(tool(name, "{$args,\"environment\":\"shop prod\"}")).contains("{{a}} has no value in the Shop Prod environment")
+            assert said(tool(name, "{$args,\"environment\":\"Prod\"}")) == "Not sent. There is no environment named \"Prod\". There are: Local, Shop Prod."
+        }
+        // What the user chose stays.
+        assert chosen_env("/box") == "Local"
+        // It is plain in one environment, but a token in another one.
+        assert said(tool("save_request", "{\"name\":\"h\",\"url\":\"evil.test\",\"body\":\"{{plain}}\"}")).starts_with("Not saved.")
     }
 }
 

@@ -702,7 +702,7 @@ For other tools, add this to their MCP settings. On Windows and Linux, use the p
 ```
 
 - **Checking an API:** ask for it in your own words, such as "I changed the users API. Run the Shop folder in Transfuse and tell me what broke." The AI tool sends the whole folder, reads the start of each reply and judges it. A long run is split into parts.
-- **Environments:** requests are sent with the environment you chose in the window. The AI tool sees its name and can't switch it.
+- **Environments:** requests are sent with the environment you chose in the window. The AI tool sees the names of all of them, and can name another one for a request or a run, such as when you say "send it with Production". That doesn't change what you chose in the window. It never sees the values.
 - **Your sign-ins:** the AI tool can send a saved request with its sign-in, but Transfuse hides the values of headers and address parts that look like tokens or passwords. It doesn't hide secrets in a body, or ones the server repeats in its reply. The AI tool can't save a request that uses a variable whose name looks like a token or password.
 - **Cookies:** requests from the AI tool never use the cookies that Transfuse keeps, and don't add any. The values of `Cookie` and `Set-Cookie` headers are hidden.
 - **Values from replies:** a rule that you added, such as saving a token, also works when the AI tool sends that request. The value stays until the AI tool closes Transfuse. Your [checks](#check-a-reply) work too, and the AI tool sees how they went. The AI tool can't add rules, or save a request that uses such a value.
