@@ -2,13 +2,13 @@
 
 ## 2026-12-31
 
-Transfuse 0.19.0 adds more settings and gRPC in `transfuse run`, and fixes text with emoji and in other encodings. 0.20.0 shows the request that was sent, and replies as raw text and as bytes. 0.20.1 fixes the file dialogs on a Mac. 0.21.0 shares requests as a file, and has a new icon.
+Transfuse 0.19.0 adds more settings and gRPC in `transfuse run`, and fixes text with emoji and in other encodings. 0.20.0 shows the request that was sent, and replies as raw text and as bytes. 0.20.1 fixes the file dialogs on a Mac. 0.21.0 shares requests as a file, and has a new icon. 0.22.0 runs requests from the command line in an order of your own, and saves reports.
 
 ### Added
 
-- **Next version:** An order of your own for `transfuse run`. Write the names of requests in a text file such as `Smoke.run`, one on each line, and add `cleanup` to the ones that should always be sent last. Before, requests were only sent in the order of their names. Based on work by royhananwar.
-- **Next version:** `transfuse run --bail` stops after the first request that fails. Before, a run always went on, also when the sign-in had failed.
-- **Next version:** `transfuse run --report results.xml` saves the results as JUnit for CI services, and `.json` saves them as JSON. Before, there were only lines of text. Based on work by royhananwar.
+- **0.22.0:** An order of your own for `transfuse run`. Write the names of requests in a text file such as `Smoke.run`, one on each line, and add `cleanup` to the ones that should always be sent last. Before, requests were only sent in the order of their names. Based on work by royhananwar.
+- **0.22.0:** `transfuse run --bail` stops after the first request that fails. Before, a run always went on, also when the sign-in had failed.
+- **0.22.0:** `transfuse run --report results.xml` saves the results as JUnit for CI services, and `.json` saves them as JSON. Before, there were only lines of text. Based on work by royhananwar.
 - **0.21.0:** Sharing. Click Share on a request or a folder to save it as one file, which Transfuse and Postman can import. Passwords, tokens and secret variables are left out. Seven boxes, all off at first, put them in, and also saved sign-ins, cookies, history, the proxy and certificates. When you import such a file, the app asks before it adds the private things in it. Before, there was no way to export requests, and you had to send the `.http` files yourself.
 - **0.20.0:** A Sent tab beside the reply. It shows the exact request that went to the server, with its address, all headers and the body, and also each step of a redirect. Passwords and tokens are hidden. Before, there was no way to see what a request looked like after its variables, sign-in and cookies were filled in.
 - **0.20.0:** Formatted, Raw and Hex under a reply. Raw is the text as the server sent it, and Hex shows the bytes, also of a reply that isn't text, such as an image. You can switch without sending the request again. Before, a reply was only shown in the way chosen in Settings, and one that isn't text wasn't shown at all.
