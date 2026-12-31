@@ -119,9 +119,12 @@ priv const MENU_MAX: u64 = 12
 /// Tells the rows that are off from the ones that are on.
 priv const OFF_IX: u64 = 1_000_000
 
+/// Everything but the pop-up with the settings.
+fn root_id() -> ui.Id { ui.key("window").child("root") }
+
 /// Where the button that opens a menu is.
 fn pick_id(pick: Pick) -> ui.Id {
-    let main = ui.key("root").child("main")
+    let main = root_id().child("main")
     match pick {
         .Method => main.child("top").child("ask").child("pick").child("method")
         .Env => main.child("top").child("title").child("pick").child("env")
@@ -137,9 +140,12 @@ fn pick_id(pick: Pick) -> ui.Id {
 fn menu_id(pick: Pick) -> ui.Id { pick_id(pick).child("trigger").child("action") }
 
 /// The button that waits for new keys.
-fn change_id(i: u64) -> ui.Id { ui.key("root").child("settings").child("keys").index(i).child("change") }
+fn change_id(i: u64) -> ui.Id { settings_id().child("keys").index(i).child("change") }
 
-fn url_id() -> ui.Id { ui.key("root").child("main").child("top").child("ask").child("url") }
+/// The list in the pop-up with the settings.
+fn settings_id() -> ui.Id { ui.key("window").child("settings").child("center").child("panel").child("all") }
+
+fn url_id() -> ui.Id { root_id().child("main").child("top").child("ask").child("url") }
 
 /// The font of requests and replies.
 fn App.mono(s: App) -> ui.Font { ui.Font.sized(s.choices.text.to_f32() / 10.0, s.code_face) }
@@ -175,6 +181,23 @@ priv fn tone_ink(p: Paint, t: syntax.Tone) -> u32 {
 fn App.ask_w(s: App, w: f32) -> f32 { std.num.max(s.layout.ask_in(w), if s.choices.zoom == 100 { 346.0 } else { 354.0 }) }
 
 fn draw(s: App, mut v: ui.View<Msg>) {
+    v.stack("window", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        window(s, mut v)
+        if s.settings { settings(s, mut v) }
+    }
+    if !s.settings { deed_keys(s, mut v) }
+    if s.menu is .Some(pick) {
+        let last = s.options(pick).0.len() - 1
+        v.key(.Up, ui.Mods {}, .Mark(if s.mark == 0 { 0 } else { s.mark - 1 }))
+        v.key(.Down, ui.Mods {}, .Mark(std.num.min(s.mark + 1, last)))
+        v.key(.Home, ui.Mods {}, .Mark(0))
+        v.key(.End, ui.Mods {}, .Mark(last))
+        v.key(.Enter, ui.Mods {}, .Choose(pick, s.mark))
+    }
+}
+
+/// The list and the open request.
+priv fn window(s: App, mut v: ui.View<Msg>) {
     let p = s.paint()
     let size = v.vp()
     let side_w = s.layout.side_in(size.w)
@@ -188,7 +211,6 @@ fn draw(s: App, mut v: ui.View<Msg>) {
         if s.menu is .Some(_) { v.on_click(.Shut) }
         side(s, mut v, side_w - 1.0)
         grip(s, mut v, "side_edge", .Side, p.panel)
-        if s.settings { settings(s, mut v, main_w); return }
         if s.sharing is .Some(x) { sharing(s, x, mut v, main_w); return }
         v.col("main", ui.Box { w: .Fixed(main_w), h: .Fill }) { mut v =>
             top(s, mut v)
@@ -230,6 +252,10 @@ fn draw(s: App, mut v: ui.View<Msg>) {
             }
         }
     }
+}
+
+/// The keys of the shortcuts, and Escape. An open pop-up keeps keys from what is behind it, so it needs them itself.
+priv fn deed_keys(s: App, mut v: ui.View<Msg>) {
     let deeds: Vec<Msg> = [.Send, .New, .Save, .Settings, .Zoom(.Some(true)), .Zoom(.Some(false)), .Zoom(.None)]
     let i: u64 = 0
     for deed in move deeds {
@@ -237,14 +263,6 @@ fn draw(s: App, mut v: ui.View<Msg>) {
         i += 1
     }
     v.key(.Escape, ui.Mods {}, .Cancel)
-    if s.menu is .Some(pick) {
-        let last = s.options(pick).0.len() - 1
-        v.key(.Up, ui.Mods {}, .Mark(if s.mark == 0 { 0 } else { s.mark - 1 }))
-        v.key(.Down, ui.Mods {}, .Mark(std.num.min(s.mark + 1, last)))
-        v.key(.Home, ui.Mods {}, .Mark(0))
-        v.key(.End, ui.Mods {}, .Mark(last))
-        v.key(.Enter, ui.Mods {}, .Choose(pick, s.mark))
-    }
 }
 
 /// The red button. The kit has only one red for it, which is harsh on a dark window.
@@ -368,17 +386,46 @@ priv fn past(s: App, mut v: ui.View<Msg>) {
     }
 }
 
-/// The settings, in the place of the open request.
-priv fn settings(s: App, mut v: ui.View<Msg>, w: f32) {
+/// How wide the pop-up with the settings is, and how high, if the window has room for that.
+priv const POP_W: f32 = 776.0
+priv const POP_H: f32 = 680.0
+
+/// The settings, in a pop-up over the rest of the window. Only a Mac can blur what is behind it.
+priv fn settings(s: App, mut v: ui.View<Msg>) {
+    let p = s.paint()
+    let size = v.vp()
+    let dim: f32 = if transfuse.MAC { 0.35 } else { 0.6 }
+    let cover = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(if s.is_light() { 0x6b6764 } else { 0x000000 }, dim)), overlay: true, frost: 1.0 })
+    v.stack("settings", ui.Box { w: .Fill, h: .Fill, style: cover }) { mut v =>
+        v.rect("behind", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.clear()) }) })
+        v.on_click(.Settings)
+        v.decorative()
+        v.col("center", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            let look = v.style(ui.Style {
+                bg: .Some(ui.Color.from_rgb(p.back, if transfuse.MAC { 0.94 } else { 1.0 })), border: .Some(rgb(p.lit)), border_w: 1.0, radius: 14.0
+                shadow_blur: 40.0, shadow_dy: 14.0, shadow_alpha: 0.35, overlay: true
+            })
+            // The space around it leaves a Mac window's own buttons free.
+            v.col("panel", ui.Box { w: .Fixed(std.num.min(POP_W, size.w - 80.0)), h: .Fixed(std.num.min(POP_H, size.h - 80.0)), style: look }) { mut v =>
+                v.describe_dialog()
+                deed_keys(s, mut v)
+                v.row("head", ui.Box { h: .Fixed(60.0), align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(28.0, 0.0) }) }) { mut v =>
+                    v.text_box("title", "Settings", .Fill, .Fixed(26.0), v.style(ui.Style { color: .Some(rgb(p.ink)), font: ui.Font.sized(18.0, ui.FACE_SEMIBOLD) }))
+                    ui.kit.button(mut v, "done", "Done", ui.kit.ButtonStyle { size: .Sm }, p.kit, .Settings)
+                }
+                v.rect("line", ui.Box { w: .Fill, h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(rgb(p.edge)) }) })
+                all_settings(s, mut v)
+            }
+        }
+    }
+}
+
+priv fn all_settings(s: App, mut v: ui.View<Msg>) {
     let p = s.paint()
     let ink = v.style(ui.Style { color: .Some(rgb(p.ink)), font: ui.Font.sized(13.0, ui.FACE_MEDIUM) })
     let quiet = v.style(ui.Style { color: .Some(rgb(p.quiet)), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
     let small = ui.kit.ButtonStyle { size: .Sm }
-    v.scroll("settings", ui.Box { w: .Fixed(w), h: .Fill, gap: 24.0, style: v.style(ui.Style { pad: ui.Insets { left: 32.0, top: 40.0, right: 32.0, bottom: 24.0 } }) }) { mut v =>
-        v.row("head", ui.Box { h: .Fixed(30.0), align: .Center }) { mut v =>
-            v.text_box("title", "Settings", .Fill, .Fixed(26.0), v.style(ui.Style { color: .Some(rgb(p.ink)), font: ui.Font.sized(18.0, ui.FACE_SEMIBOLD) }))
-            ui.kit.button(mut v, "done", "Done", small, p.kit, .Settings)
-        }
+    v.scroll("all", ui.Box { w: .Fill, h: .Fill, gap: 24.0, style: v.style(ui.Style { pad: ui.Insets { left: 28.0, top: 20.0, right: 28.0, bottom: 24.0 } }) }) { mut v =>
         setting(mut v, "theme", "Appearance", "System follows the setting of your computer.", ink, quiet) { mut v =>
             segments(p, mut v, transfuse.THEMES, s.theme.at(), 222.0, { i => Msg.Theme(i) })
         }

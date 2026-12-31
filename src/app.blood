@@ -792,7 +792,7 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
     // The same goes for waiting for new keys.
     let catching = s.catching
     if !(msg is .Autosave || msg is .Near(_)) { s.catching = .None; s.refused = "" }
-    // These show something where the settings are.
+    // These show something behind the settings.
     if msg is .New || msg is .NewIn(_) || msg is .Open(_) || msg is .Again(_) || msg is .Send || msg is .Run(_) || msg is .Import { s.settings = false; s.sharing = .None }
     match move msg {
         .Start => cmds.focus(url_id())

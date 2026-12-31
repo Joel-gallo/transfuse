@@ -41,11 +41,11 @@ priv fn Rig.scroll(mut r: Rig, dy: f32) needs { std.sys.Fs } {
 
 /// Opens a tab of the request. Where it is depends on the system.
 priv fn Rig.tab(mut r: Rig, key: str) needs { std.sys.Fs } {
-    r.does(.Activate { id: ui.key("root").child("main").child("panes").child("ask").child("bar").child(key) })
+    r.does(.Activate { id: root_id().child("main").child("panes").child("ask").child("bar").child(key) })
 }
 
 priv fn Rig.answer(mut r: Rig, key: str) needs { std.sys.Fs } {
-    r.does(.Activate { id: ui.key("root").child("main").child("panes").child("answer").child("bar").child(key) })
+    r.does(.Activate { id: root_id().child("main").child("panes").child("answer").child("bar").child(key) })
 }
 
 priv fn Rig.type_text(mut r: Rig, text: str) needs { std.sys.Fs } { r.does(.Commit { text: text.clone() }) }
@@ -458,7 +458,7 @@ test "a gRPC method is chosen, called and finished in the window" {
         r.click(300.0, 66.0)
         assert r.s.menu is .None && r.s.request().method == "POST"
         // Asks for the methods, which come with a menu.
-        let bar = ui.key("root").child("main").child("panes").child("ask").child("body").child("say")
+        let bar = root_id().child("main").child("panes").child("ask").child("body").child("say")
         r.tab("body")
         r.does(.Activate { id: bar.child("find") })
         assert r.s.finding && std.mem.replace(mut r.s.outbox, .None) is .Some(q) && q.url == "grpc://a.test"
@@ -519,8 +519,8 @@ test "the history, the settings and the top of the window work with the mouse" {
         r.does(.Key { key: .Char { ch: ',' }, mods: ui.Mods { cmd: true } })
         assert r.s.settings
         r.scroll(850.0)
-        r.does(.Activate { id: ui.key("root").child("settings").child("history").child("control").child("clear") })
-        r.does(.Activate { id: ui.key("root").child("settings").child("updates").child("control").child("switch") })
+        r.does(.Activate { id: settings_id().child("history").child("control").child("clear") })
+        r.does(.Activate { id: settings_id().child("updates").child("control").child("switch") })
         assert r.s.past.is_empty() && r.s.keep_past && r.s.looked == "off"
 
         // Only the empty parts of the top of a Mac window can be double-clicked. Elsewhere the app has no title bar.
@@ -535,6 +535,27 @@ test "the history, the settings and the top of the window work with the mouse" {
     }
 }
 
+test "the settings are a pop-up that a click outside closes" {
+    provide { std.sys.MemFs } {
+        let r = rig()
+        r.click(300.0, 66.0)
+        assert r.s.menu is .Some(_)
+        r.does(.Key { key: .Char { ch: ',' }, mods: ui.Mods { cmd: true } })
+        assert r.s.settings && r.s.menu is .None
+        // A click on an empty part of it does nothing.
+        r.click(590.0, 60.0)
+        assert r.s.settings
+        // What is behind it gets neither the click nor the keys. Here is the field for the address.
+        r.click(1050.0, 66.0)
+        assert !r.s.settings
+        r.type_text("x")
+        assert r.s.url == ""
+        r.click(600.0, 66.0)
+        r.type_text("a.test")
+        assert r.s.url == "a.test"
+    }
+}
+
 test "the settings scroll in the smallest window" {
     provide { std.sys.MemFs } {
         let r = Rig { s: App.start("/box"), w: ui.Scene.open<Msg>(2048, 820.0, 460.0), sh: ui.FakeShell {} }
@@ -544,17 +565,17 @@ test "the settings scroll in the smallest window" {
         r.does(.Move { x: 600.0, y: 300.0 })
         r.does(.Wheel { x: 600.0, y: 300.0, dy: 5000.0, precise: true })
         // Check now is in the last row, so it is just above the bottom.
-        r.click(740.0, 428.0)
+        r.click(725.0, 384.0)
         assert r.s.check is .Asking && r.s.settings
         r.does(.Wheel { x: 600.0, y: 300.0, dy: -5000.0, precise: true })
-        r.click(765.0, 56.0)
+        r.click(735.0, 70.0)
         assert !r.s.settings
         tell(mut r.s, .Settings)
         r.w.invalidate()
         r.frame()
         // The row is below what the smallest window shows at first.
         r.scroll(1200.0)
-        r.does(.Activate { id: ui.key("root").child("settings").child("cookies").child("control").child("switch") })
+        r.does(.Activate { id: settings_id().child("cookies").child("control").child("switch") })
         assert r.s.cookies is .None && transfuse.cookies_in("/box") is .None
     }
 }
@@ -566,7 +587,7 @@ test "a client certificate is set up in the settings" {
         r.w.invalidate()
         r.frame()
         r.scroll(1100.0)
-        let certs = ui.key("root").child("settings").child("certs")
+        let certs = settings_id().child("certs")
         r.does(.Activate { id: certs.child("about").child("control").child("add") })
         assert r.s.certs.len() == 1
         tell(mut r.s, .Cert { i: 0, cert: .Some(transfuse.Cert { host: "a.test", pass: "p" }) })
@@ -785,7 +806,7 @@ test "checks are typed in their tab, and show how the reply was" {
 test "someone without requests sees how to start" {
     provide { std.sys.MemFs } {
         let r = rig()
-        let welcome = ui.key("root").child("main").child("panes").child("answer").child("welcome")
+        let welcome = root_id().child("main").child("panes").child("answer").child("welcome")
         assert r.s.is_new()
         r.does(.Activate { id: welcome.child("import").child("action") })
         assert r.s.choosing == .Some(.Import)
@@ -824,7 +845,7 @@ test "zoom and text size work with the keys and in the settings" {
         tell(mut r.s, .Settings)
         r.w.invalidate()
         r.frame()
-        let all = ui.key("root").child("settings")
+        let all = settings_id()
         r.does(.Activate { id: all.child("zoom").child("control").child("sizer").child("more") })
         r.does(.Activate { id: all.child("text").child("control").child("sizer").child("more") })
         assert transfuse.choices_in("/box") == transfuse.Choices { zoom: 110, text: 140 }
@@ -858,7 +879,7 @@ test "a colour and a font are chosen in the settings" {
         tell(mut r.s, .Settings)
         r.w.invalidate()
         r.frame()
-        let all = ui.key("root").child("settings")
+        let all = settings_id()
         r.does(.Activate { id: all.child("colour").child("control").child("Green").child("pick") })
         assert r.s.paint().button == paint_of(false, 2).button && App.start("/box").choices.colour == 2
         r.s.theme = .Light
@@ -879,8 +900,8 @@ test "how text is shown is chosen in the settings" {
         tell(mut r.s, .Settings)
         r.w.invalidate()
         r.frame()
-        let all = ui.key("root").child("settings")
-        r.scroll(300.0)
+        let all = settings_id()
+        r.scroll(500.0)
         r.does(.Activate { id: all.child("wrap").child("control").child("switch") })
         r.does(.Activate { id: all.child("numbers").child("control").child("switch") })
         assert r.s.choices.wrap && !r.s.choices.numbers
@@ -923,7 +944,7 @@ test "the rest of the settings work, and can be reset" {
         tell(mut r.s, .Settings)
         r.w.invalidate()
         r.frame()
-        let all = ui.key("root").child("settings")
+        let all = settings_id()
         r.does(.Focus { id: all.child("colour").child("control").child("box").child("own") })
         r.type_text("#0e7490")
         assert r.s.choices.colour == transfuse.OWN && r.s.paint().button == 0x0e7490
@@ -1035,10 +1056,10 @@ test "the keys of an action are changed in the settings" {
         r.does(.Activate { id: change_id(4) })
         assert r.s.catching is .None
         r.change(0)
-        r.does(.Focus { id: ui.key("root").child("side").child("find") })
+        r.does(.Focus { id: settings_id().child("colour").child("control").child("box").child("own") })
         assert r.s.catching is .None
 
-        r.does(.Activate { id: ui.key("root").child("settings").child("keys").child("about").child("control").child("back") })
+        r.does(.Activate { id: settings_id().child("keys").child("about").child("control").child("back") })
         assert r.s.choices.chords == transfuse.CHORDS && transfuse.choices_in("/box").chords == transfuse.CHORDS
     }
 }
@@ -1149,7 +1170,7 @@ test "a reply is shown laid out, as it came and as bytes" {
         r.w.invalidate()
         r.frame()
         assert r.s.reply.text == "{\n  \"a\": 1\n}"
-        let row = ui.key("root").child("main").child("panes").child("answer").child("looks")
+        let row = root_id().child("main").child("panes").child("answer").child("looks")
         r.does(.Activate { id: row.child("Raw") })
         assert r.s.reply.text == body && r.s.raw is .None
         r.does(.Activate { id: row.child("Hex") })
@@ -1185,7 +1206,7 @@ test "a reply is shown laid out, as it came and as bytes" {
     }
 }
 
-priv fn page() -> ui.Id { ui.key("root").child("sharing") }
+priv fn page() -> ui.Id { root_id().child("sharing") }
 priv fn box_at(i: u64) -> ui.Id { page().index(i).child("text").child("tick") }
 
 /// Draws again, and says whether something is on the page.
@@ -1205,8 +1226,8 @@ test "the open request or its folder is shared, with what is ticked" {
         transfuse.save("/box", "Shop/B", transfuse.Request { url: "https://a.test/b" })?
         let r = rig()
         tell(mut r.s, .Open(0))
-        assert r.has(ui.key("root").child("main").child("top").child("title").child("share"))
-        r.does(.Activate { id: ui.key("root").child("main").child("top").child("title").child("share") })
+        assert r.has(root_id().child("main").child("top").child("title").child("share"))
+        r.does(.Activate { id: root_id().child("main").child("top").child("title").child("share") })
         assert r.has(page()) && r.has(box_at(0)) && !r.has(box_at(1)) && !r.has(box_at(3)) && !r.has(page().child("warn"))
         r.does(.Activate { id: page().child("head").child("save") })
         assert r.s.choosing == .Some(.Share)

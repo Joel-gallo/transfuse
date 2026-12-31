@@ -19,6 +19,7 @@ Transfuse 0.19.0 adds more settings and gRPC in `transfuse run`, and fixes text 
 
 ### Changed
 
+- Settings opens as a pop-up in the middle of the window, with the rest of the window dimmed behind it, and on a Mac also blurred. Done, Escape or a click outside closes it. Before, it filled the place of the open request.
 - **0.21.0:** A new icon on Mac, Windows and Linux: a drop cut by two slashes, like the `//` in an address. The old one was a plain drop, close to the logo of Blood itself.
 
 ### Fixed
