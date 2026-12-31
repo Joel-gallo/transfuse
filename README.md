@@ -190,6 +190,8 @@ The app shows the requests in that folder from then on. AI tools and `transfuse 
 - **Don't share everything.** The history, cookies, tokens, proxy and certificates are in this folder too, in files that start with a dot. With git, add these lines to `.gitignore`: `/.history`, `/.cookies*`, `/.tokens`, `/.proxy`, `/.certificates`, `/.headers`.
 - **Going back:** click Use ~/Transfuse.
 
+The folder has to be one for requests, so the app refuses your whole home folder.
+
 If the folder is gone when the app starts, for example because a disk isn't connected, the app says so and shows `~/Transfuse`.
 
 ## Back up and restore

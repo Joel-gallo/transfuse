@@ -56,7 +56,7 @@ pub fn zip(list: Vec<Kept>) -> Option<Vec<u8>> {
         let at = out.len()
         let facts: Vec<u8> = []
         // Version 2.0, a name in UTF-8, not compressed, and 1 January 1980, because a zip needs a date.
-        for (n, v) in [(2u64, 20u64), (2, 0x0800), (2, 0), (2, 0), (2, 33), (4, std.hash.crc32(k.data).to_u64()), (4, k.data.len()), (4, k.data.len()), (2, k.name.len()), (2, 0)] { push_number(mut facts, n, v) }
+        for (n, v) in [(2u64, 20u64), (2, 0x0800), (2, 0), (2, 0), (2, 33), (4, checksum(k.data).to_u64()), (4, k.data.len()), (4, k.data.len()), (2, k.name.len()), (2, 0)] { push_number(mut facts, n, v) }
         let name = std.bytes.of_str(k.name)
         push_number(mut out, 4, 0x04034b50)
         out.append_cloned(facts)
@@ -74,6 +74,21 @@ pub fn zip(list: Vec<Kept>) -> Option<Vec<u8>> {
     for (n, v) in [(2u64, 0u64), (2, 0), (2, all.len()), (2, all.len()), (4, index.len()), (4, at), (2, 0)] { push_number(mut out, n, v) }
     .Some(out)
 }
+
+/// The CRC-32 of a file in a zip. Blood has this too, but with a table of 8 KB.
+fn checksum(d: [u8]) -> u32 {
+    let c: u32 = 0xffffffff
+    for b in d {
+        c = SUMS[((c ^ b.to_u32()) & 15).to_u64()] ^ (c >> 4)
+        c = SUMS[((c ^ (b.to_u32() >> 4)) & 15).to_u64()] ^ (c >> 4)
+    }
+    c ^ 0xffffffff
+}
+
+priv const SUMS: [u32; 16] = [
+    0x00000000, 0x1db71064, 0x3b6e20c8, 0x26d930ac, 0x76dc4190, 0x6b6b51f4, 0x4db26158, 0x5005713c
+    0xedb88320, 0xf00f9344, 0xd6d6a3e8, 0xcb61b38c, 0x9b64c2b0, 0x86d3d2d4, 0xa00ae278, 0xbdbdf21c
+]
 
 /// A number in `n` bytes, the lowest first.
 priv fn push_number(mut out: Vec<u8>, n: u64, v: u64) {

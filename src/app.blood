@@ -1567,6 +1567,7 @@ priv fn App.again(s: App, folder: str) -> App needs { std.sys.Fs } {
 fn App.move_to(mut s: App, folder: str) needs { std.sys.Fs } {
     s.place_trouble = ""
     if folder == s.folder { return }
+    if transfuse.is_around(folder, s.home) { s.place_trouble = "That is your home folder or one around it. Choose a folder that is only for requests."; return }
     if s.sending || s.run.on || !s.mock.dir.is_empty() || !(s.talk.line is .Off) { s.place_trouble = "Stop the request, run or mock server first."; return }
     if !s.leave() { s.place_trouble = "The open request couldn't be saved, so nothing was changed."; return }
     if !transfuse.keep_folder(s.home, s.folder, folder) { s.place_trouble = "Could not write to $folder, so nothing was changed."; return }

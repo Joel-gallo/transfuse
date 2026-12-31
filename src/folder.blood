@@ -37,6 +37,15 @@ pub fn folder_picked(path: str) -> str {
     path[0..end].clone()
 }
 
+/// Whether one folder is around another. All of a home folder or a disk would take minutes to read.
+pub fn is_around(folder: str, inner: str) -> bool {
+    let n = folder.len()
+    if !inner.starts_with(folder) || inner.len() == n || n == 0 { return false }
+    let last = folder.byte(n - 1)
+    let next = inner.byte(n)
+    last == 47 || last == 92 || next == 47 || next == 92
+}
+
 /// The name of the request that was open last.
 pub fn last_in(folder: str) -> str needs { std.sys.Fs } { (read_text(std.path.join(folder, LAST)) ?? "").trim().clone() }
 pub fn keep_last(folder: str, name: str) needs { std.sys.Fs } { let _ = try replace_file(std.path.join(folder, LAST), "$name\n") }

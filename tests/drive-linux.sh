@@ -197,6 +197,11 @@ sleep .5; shot restore-ask; click 950 641
 wait_for test -f "$box/Billing/Pay.http" || fail 'restoring a backup'
 ls "$box"/*.zip || fail 'keeping what was there before restoring'
 sleep .4; shot restored
+mkdir -p "$HOME/team é/Ours"; printf 'GET localhost:8765/users\n' > "$HOME/team é/Ours/List.http"
+click 851 577; dialog "$HOME/team é" folder 'Choose a folder for your requests'   # The requests in another folder
+wait_for grep -qx "$HOME/team é" "$box/.folder" || fail 'choosing another folder'
+test -f "$HOME/team é/.view" || fail 'taking the settings to another folder'
+sleep .4; shot folder
 xdotool key --clearmodifiers alt+F4
 wait_for closed || fail 'closing after restoring'
 echo "RESULT everything worked"

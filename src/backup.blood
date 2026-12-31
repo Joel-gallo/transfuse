@@ -100,7 +100,7 @@ fn unzip(z: Vec<u8>) -> Option<Vec<Zipped>> {
             if from_ + size <= z.len() { data = unpack(z[from_..from_ + size], number(z, at + 10, 2)?, left) }
         }
         if data is .Some(d) {
-            if std.hash.crc32(d).to_u64() != number(z, at + 16, 4)? { data = .None } else { left -= d.len() }
+            if checksum(d).to_u64() != number(z, at + 16, 4)? { data = .None } else { left -= d.len() }
         }
         out.push(Zipped { name, data })
         at = name_at + name_len + number(z, at + 30, 2)? + number(z, at + 32, 2)?

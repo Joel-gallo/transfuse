@@ -228,6 +228,11 @@ Start-Sleep -Milliseconds 500; Shot restore-ask; Click 936 582
 if (!(WaitFor { Test-Path "$box\Billing\Pay.http" })) { Fail 'restoring a backup' }
 if (!(Get-ChildItem $box -Filter *.zip)) { Fail 'keeping what was there before restoring' }
 Start-Sleep -Milliseconds 500; Shot restored
+$desk = [Environment]::GetFolderPath('Desktop')
+New-Item -ItemType Directory -Force "$desk\Ours" | Out-Null; Set-Content "$desk\Ours\List.http" 'GET localhost:8765/users'
+Click 849 516; Pick '' folder   # The requests in another folder. This dialog starts at the desktop.
+if (!(WaitFor { (Test-Path "$box\.folder") -and (Test-Path "$desk\.view") })) { Shot folder; Fail 'choosing another folder' }
+Start-Sleep -Milliseconds 500; Shot folder
 Keys '%{F4}'
 if (!(WaitFor { $p.HasExited })) { Fail 'closing after restoring' }
 'RESULT everything worked'
