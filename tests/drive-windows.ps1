@@ -45,12 +45,6 @@ function Click($x, $y) {
     [Win]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 30
     [Win]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 150
 }
-function Wheel($x, $y, $by) {
-    $at = New-Object Win+P; $at.X = $x; $at.Y = $y
-    [void][Win]::ClientToScreen($p.MainWindowHandle, [ref]$at)
-    [void][Win]::SetCursorPos($at.X, $at.Y); Start-Sleep -Milliseconds 60
-    [Win]::mouse_event(0x800, 0, 0, $by, [UIntPtr]::Zero); Start-Sleep -Milliseconds 400
-}
 function Keys($k) { [Windows.Forms.SendKeys]::SendWait($k); Start-Sleep -Milliseconds 150 }
 function Reply { Click 800 400; Keys '^a'; Keys '^c'; "$(Get-Clipboard -Raw)" }
 # Whether the reply pane comes to hold all of these texts.
@@ -212,12 +206,13 @@ if (!(Get-Content -Raw "$box\Ward\Ping.http").Contains('GET {{host}}/ping') -or 
 Click 100 222; Click 600 66; Keys '{ENTER}'; Sent 'GET /ping'   # Ping, in the Ward folder
 Shot bruno-sent
 if (!(Expect '/ping' 'Bearer abc')) { Fail 'filling in the environment' }
-Click 749 26; Start-Sleep -Milliseconds 400; Shot share; Click 330 178; Click 330 240; Shot share-ticked   # Shares it, with its token and one thing more
-Click 956 55; Pick "$HOME\ping.json" share
+Click 749 26; Start-Sleep -Milliseconds 400; Shot share; Click 216 343; Start-Sleep -Milliseconds 300; Shot share-one; Click 216 391; Start-Sleep -Milliseconds 300; Shot share-ticked   # Shares it, with its token and one thing more
+Click 734 182; Pick "$HOME\ping.json" share
 if (!(WaitFor { (Test-Path "$HOME\ping.json") -and (Get-Content -Raw "$HOME\ping.json").Contains('"abc"') })) { Fail 'saving a file to share' }
-Front; Click 190 28; Pick "$HOME\ping.json" shared
+Front; Start-Sleep -Milliseconds 300; Shot share-saved; Keys '{ESC}'   # It stays open, to say where the file went
+Click 190 28; Pick "$HOME\ping.json" shared
 if (!(WaitFor { (Test-Path "$box\Ping\variables.env") -and (Get-Content -Raw "$box\Ping\variables.env").Contains('token=abc') })) { Fail 'importing a shared file' }
-Start-Sleep -Milliseconds 500; Click 330 130; Shot shared-ticked; Click 966 55
+Start-Sleep -Milliseconds 500; Shot shared-offer; Click 216 375; Start-Sleep -Milliseconds 300; Shot shared-ticked; Click 780 278
 if (!(WaitFor { (Get-Content -Raw "$box\.history").Contains('Ping/Ping') })) { Fail 'adding the history from a shared file' }
 Click 930 26; Shot envs; Click 930 121   # The Prod environment
 if (!(WaitFor { (Get-Content "$box\.environment") -eq 'Prod' })) { Fail 'switching the environment' }
@@ -230,17 +225,20 @@ if (!(Test-Path "$box\Old\Old ping.http")) { Fail 'importing .bru files' }
 Import postman-backup.zip backup Billing\Pay.http
 if (!(Test-Path "$box\Billing\Pay.http") -or !(Select-String -Quiet -SimpleMatch 'GET {{host}}/users' "$box\Shop 2\Users\List.http")) { Fail 'importing a Postman backup' }
 
+# Opens one of the groups of the settings, from 0 for Look to 5 for App.
+function OpenGroup($i) { Click 148 (132 + 32 * $i); Start-Sleep -Milliseconds 300 }
 Keys '^,'; Shot settings-top
-Click 850 382; Keys 'Arial'; Start-Sleep -Milliseconds 300; Shot font-uneven; Keys '^a'; Keys 'Consolas'   # The font
-Click 947 488; Keys '^s'; Shot keys-refused; Keys '^+e'; Shot keys   # New keys for Send
+OpenGroup 1; Click 776 217; Keys 'Arial'; Start-Sleep -Milliseconds 300; Shot font-uneven; Keys '^a'; Keys 'Consolas'   # The font
+OpenGroup 2; Click 877 177; Keys '^s'; Shot keys-refused; Keys '^+e'; Shot keys   # New keys for Send
 if (!(WaitFor { $view = Get-Content "$box\.view"; ($view -contains 'keys send shift e') -and ($view -contains 'font Consolas') })) { Fail 'choosing a font and new keys' }
 function Pings { ([regex]::Matches((curl.exe -s localhost:8765/seen), '/ping')).Count }
 $before = Pings
 Keys '^+e'
 if (!(WaitFor { (Pings) -gt $before })) { Fail 'sending with the new keys' }
 Start-Sleep -Milliseconds 500; Shot font
-Keys '^,'; Wheel 700 400 -8400; Click 936 639; Start-Sleep 3; Shot settings   # Check now, in the last row of the settings
-Wheel 700 400 8400; Click 872 111; Shot light; Click 945 111; Shot dark; Keys '{ESC}'   # The light look, and then the dark one
+Keys '^,'; OpenGroup 3; Shot settings-requests; OpenGroup 4; Shot settings-network
+OpenGroup 5; Click 869 340; Start-Sleep 3; Shot settings   # Check now
+OpenGroup 0; Click 794 141; Start-Sleep -Milliseconds 500; Shot light; Click 867 141; Start-Sleep -Milliseconds 500; Shot dark; Keys '{ESC}'   # The light look, and then the dark one
 Click 600 66; Keys '{END}'; Keys '?changed=1'
 Keys '%{F4}'
 if (!(WaitFor { $p.HasExited })) { Fail 'closing' }
@@ -251,19 +249,19 @@ if (!(Get-ChildItem $box -Recurse -Filter *.http | Select-String -Quiet 'changed
 Set-Content "$box\.updates" off
 $p = Start-Process $App -PassThru
 [void](WaitFor { $p.Refresh(); $p.MainWindowHandle -ne 0 }); Start-Sleep 2; Front
-Keys '^,'; Start-Sleep -Milliseconds 300; Wheel 700 400 -8400
-Click 929 570; Pick "$HOME\kept.zip" keep
+Keys '^,'; Start-Sleep -Milliseconds 300; OpenGroup 3
+Click 860 424; Pick "$HOME\kept.zip" keep
 if (!(WaitFor { Test-Path "$HOME\kept.zip" })) { Fail 'saving a backup' }
 Start-Sleep -Milliseconds 500; Shot kept
 Remove-Item "$box\Billing\Pay.http"
-Click 849 570; Pick "$HOME\kept.zip" restore
-Start-Sleep -Milliseconds 500; Shot restore-ask; Click 936 582
+Click 780 418; Pick "$HOME\kept.zip" restore
+Start-Sleep -Milliseconds 500; Shot restore-ask; Click 878 430
 if (!(WaitFor { Test-Path "$box\Billing\Pay.http" })) { Fail 'restoring a backup' }
 if (!(Get-ChildItem $box -Filter *.zip)) { Fail 'keeping what was there before restoring' }
 Start-Sleep -Milliseconds 500; Shot restored
 $desk = [Environment]::GetFolderPath('Desktop')
 New-Item -ItemType Directory -Force "$desk\Ours" | Out-Null; Set-Content "$desk\Ours\List.http" 'GET localhost:8765/users'
-Click 849 516; Pick '' folder   # The requests in another folder. This dialog starts at the desktop.
+Click 780 140; Pick '' folder   # The requests in another folder. This dialog starts at the desktop.
 if (!(WaitFor { (Test-Path "$box\.folder") -and (Test-Path "$desk\.view") })) { Shot folder; Fail 'choosing another folder' }
 Start-Sleep -Milliseconds 500; Shot folder
 Keys '%{F4}'
