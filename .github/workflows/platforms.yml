@@ -292,6 +292,11 @@ jobs:
         with:
           name: mac-intel-app
           path: build
+      # The other machines have Go already.
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: tests/grpc/go.mod
+          cache: false
       - name: Use it
         run: |
           uname -m
