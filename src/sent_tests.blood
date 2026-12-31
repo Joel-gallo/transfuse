@@ -1,0 +1,60 @@
+namespace transfuse
+
+test "curl's report is taken apart from the reply" {
+    let notes = "* Trying 127.0.0.1\n> GET /a?token=abc&x=1 HTTP/1.1\r\n> Host: a.test\r\n> \r\n< HTTP/1.1 302 Found\r\nHTTP/1.1 302 Found\r\n< Location: /b\r\nLocation: /b\r\n< \r\n\r\n* Issue another request\n> GET /b HTTP/1.1\r\n> Host: a.test\r\n> \r\n< HTTP/1.1 200 OK\r\nHTTP/1.1 200 OK\r\n< A: b\r\nA: b\r\n< \r\n\r\n{ [2 bytes data]\n* Connection #0 left intact\n\n200 0.012345 60"
+    let r = Reply.of(true, notes, [104u8, 105])
+    assert r.status == 200 && r.micros == 12345 && r.header("a") == "b" && !r.head.contains("<") && !r.head.contains("Connection")
+    assert sent_text(r.sent, "") == "GET /a?token=(hidden)&x=1 HTTP/1.1\nHost: a.test\n\nGET /b HTTP/1.1\nHost: a.test"
+    // A failure still shows what was sent before it.
+    let late = Reply.of(false, "> GET /slow HTTP/1.1\r\n> Host: a.test\r\n> \r\n* Operation timed out\ncurl: (28) Operation timed out after 10 milliseconds\n\n000 0.1 0", [])
+    assert late.status == 0 && late.error.contains("time limit") && sent_text(late.sent, "").starts_with("GET /slow")
+    assert sent_text(Reply.of(false, "* Trying\ncurl: (7) Failed to connect\n\n000 0.1 0", []).sent, "x") == ""
+}
+
+test "what signs the user in is hidden, but not the mistake" {
+    let show = "Authorization: Bearer (hidden)\nProxy-Authorization: Basic (hidden)\nCookie: sid=(hidden); a=(hidden)\nX-Api-Key: (hidden)\nX-A: 1:2"
+    assert sent_text("GET / HTTP/2\nAuthorization: Bearer abc def\nProxy-Authorization: Basic eDp5\nCookie: sid=1=; a=2\nX-Api-Key: k\nX-A: 1:2\n\n", "") == "GET / HTTP/2\n$show"
+    // Without a kind that is known, the first word can be the secret.
+    assert sent_text("GET / HTTP/2\nAuthorization: s3cret x\n\n", "").ends_with("\nAuthorization: (hidden)")
+    for value in ["Bearer {{token}}", "Bearer"] { assert sent_text("GET / HTTP/2\nAuthorization: $value\n\n", "").ends_with("\nAuthorization: $value") }
+    assert sent_text("CONNECT a.test:443 HTTP/1.1\nHost: a.test:443\n\n", "body") == "CONNECT a.test:443 HTTP/1.1\nHost: a.test:443"
+}
+
+test "the body goes with the request that had it" {
+    assert sent_text("POST /a HTTP/1.1\nContent-Length: 0\n\nPOST /a HTTP/1.1\nContent-Length: 2\n\nGET /b HTTP/1.1\nA: b\n\n", "hi") == "POST /a HTTP/1.1\nContent-Length: 0\n\nPOST /a HTTP/1.1\nContent-Length: 2\n\nhi\n\nGET /b HTTP/1.1\nA: b"
+}
+
+test "passwords and tokens in a body are hidden" {
+    let json = "{\"author\": \"Ada\", \"key\": 1,\n \"password\" : \"a\\\"b\", \"access_token\":\"{{token}}\", \"pwd\": 12, \"clientSecret\": {\"token\": null, \"x\": [\"token\", \"é\"]}, \"tokens\": 5, \"apiKey\": \"\"}"
+    assert Request { body: json }.sent_body() == "{\"author\": \"Ada\", \"key\": 1,\n \"password\" : \"(hidden)\", \"access_token\":\"{{token}}\", \"pwd\": (hidden), \"clientSecret\": {\"token\": null, \"x\": [\"token\", \"é\"]}, \"tokens\": 5, \"apiKey\": \"\"}"
+    // JSON that ends too early stays readable, and a secret in it stays hidden.
+    for (typed, shown) in [("{\"token\": \"abc", "{\"token\": \"(hidden)\""), ("{\"token\"", "{\"token\""), ("{\"token\":", "{\"token\":"), ("{\"", "{\""), ("{\"token\": \"", "{\"token\": \"\""), ("{\"token\": \"a\\", "{\"token\": \"(hidden)\"")] {
+        assert Request { body: typed.clone() }.sent_body() == shown
+    }
+    let form = Request { headers: "Content-Type: application/x-www-form-urlencoded", body: "user=ada&password=x&client_secret=y" }
+    assert form.sent_body() == "user=ada&password=(hidden)&client_secret=(hidden)"
+    let parts = Request { parts: [Row { name: "a", value: "1" }, Row { name: "token", value: "t" }, Row { name: "photo", value: "/b.png", file: true }] }
+    assert parts.sent_body() == "a: 1\ntoken: (hidden)\nphoto: the file /b.png\n"
+    assert Request { upload: .Some("/c.bin") }.sent_body() == "The file /c.bin"
+    assert Request { body: std.text.repeat("é", 60_000) }.sent_body().ends_with("\n(cut off, 120.00 KB in all)")
+}
+
+/// Needs `tests/server.py`, such as in `live_tests.blood`.
+test "curl really reports what it sends" {
+    provide { std.sys.SystemEnv, std.sys.SystemProcess } {
+        if std.sys.Env.var("TRANSFUSE_LIVE") is .None { return }
+        let at = "http://127.0.0.1:8765"
+        let r = Request { method: "POST", url: "$at/x?api_key=k", headers: "Authorization: Basic ada:pw\nX-A: é", body: "{\"token\": \"t\"}" }
+        let got = send_with(r, REPORT)?
+        let text = sent_text(got.sent, r.sent_body())
+        assert got.status == 200 && got.header("content-type") == "application/json"
+        assert text.starts_with("POST /x?api_key=(hidden) HTTP/1.1\nHost: 127.0.0.1:8765\n") && text.contains("\nAuthorization: Basic (hidden)\n")
+        assert text.contains("\nX-A: é\n") && text.contains("\nUser-Agent: Transfuse/") && text.ends_with("\n\n{\"token\": \"(hidden)\"}")
+        let moved = send_with(Request { url: "$at/moved" }, REPORT)?
+        assert moved.status == 200 && moved.head.contains(" 200 ") && !moved.head.contains(" 302 ")
+        assert moved.sent.contains("GET /moved HTTP/1.1\n") && moved.sent.contains("\n\nGET /after HTTP/1.1\n")
+        assert send_with(Request { url: "$at/big" }, REPORT)?.body.len() == 3_900_003
+        let none = send_with(Request { url: "http://127.0.0.1:1" }, REPORT)?
+        assert none.sent == "" && none.error.contains("Failed to connect")
+    }
+}

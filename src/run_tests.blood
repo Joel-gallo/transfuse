@@ -210,6 +210,7 @@ test "a real stream shows while it comes in, and stops when asked" {
         assert send_to(mut s, "127.0.0.1:8765/events") == 200
         assert s.reply.lang == "events" && s.live is .None && s.carry.passed() == "1 check passed"
         assert s.reply.text.contains(" < {\"n\": 1}\n") && s.reply.text.ends_with(" < done [DONE]") && s.reply_head.text.contains("text/event-stream")
+        assert s.sent.text.starts_with("GET /events HTTP/1.1\nHost: 127.0.0.1:8765\n")
         // Save keeps what the server sent.
         assert s.raw is .Some(body) && std.text.from_utf8_lossy(body).starts_with(": hello\n")
         assert send_to(mut s, "127.0.0.1:8765/events/broken") == 200 && s.result is .Some(r) && r.error.is_empty()

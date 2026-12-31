@@ -9,9 +9,9 @@ pub struct Layout { side: f32 = 232.0, split: f32 = 0.42 }
 
 priv const SIDE_MIN: f32 = 210.0
 priv const SIDE_MAX: f32 = 480.0
-/// The six tabs of the request need this much, and the reply needs its status and buttons.
+/// The six tabs of the request need this much, and the reply needs its four and the status.
 priv const ASK_MIN: f32 = 346.0
-priv const ANSWER_MIN: f32 = 241.0
+priv const ANSWER_MIN: f32 = 263.0
 
 /// The width of the list in a window that is `w` wide.
 pub fn Layout.side_in(l: Layout, w: f32) -> f32 {

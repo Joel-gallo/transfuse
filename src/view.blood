@@ -206,12 +206,12 @@ fn draw(s: App, mut v: ui.View<Msg>) {
                     if ask is .Vars { values(s, mut v, half, tall) } else if ask is .Checks { checks(s, mut v, half, tall) } else if ask is .Auth { auth(s, mut v, half, tall) } else if ask is .Query { table(s, mut v, .Query, half, tall) } else if ask is .Body { body(s, mut v, half, tall) } else { pane(p, mut v, "code", s.code(ask), ask, half, tall, s.mono()) }
                 }
                 grip(s, mut v, "edge", .Ask, p.edge)
-                let near = if main_w - half < 380.0 { 6.0 } else { 10.0 }
+                let near = if main_w - half - 1.0 < 290.0 { 3.0 } else if main_w - half - 1.0 < TIGHT { 6.0 } else { 10.0 }
                 v.col("answer", ui.Box { w: .Fixed(main_w - half - 1.0), h: .Fill }) { mut v =>
                     v.row("bar", bar_box(p, mut v)) { mut v =>
                         tab(p, mut v, "reply", if s.on_socket() || (s.on_rpc() && s.reply.lang == "log") { "Messages" } else { "Reply" }, .Reply, s.shown(), near)
                         tab(p, mut v, "head", "Headers", .ReplyHead, s.shown(), near)
-                        if !s.on_socket() && !s.on_rpc() { tab(p, mut v, "example", "Example", .Example, s.shown(), near) }
+                        if !s.on_socket() && !s.on_rpc() { tab(p, mut v, "sent", "Sent", .Sent, s.shown(), near); tab(p, mut v, "example", "Example", .Example, s.shown(), near) }
                         v.space()
                         outcome(s, mut v, main_w - half - 1.0)
                     }
@@ -749,6 +749,9 @@ priv fn tab(p: Paint, mut v: ui.View<Msg>, key: str, label: str, which: Which, n
     v.button_styled(key, label, st, .Tab(which))
 }
 
+/// The tabs of the reply have less space around them below this width.
+priv const TIGHT: f32 = 600.0
+
 priv fn outcome(s: App, mut v: ui.View<Msg>, w: f32) {
     let p = s.paint()
     if !s.run.dir.is_empty() || s.shown() is .Example { return }
@@ -771,12 +774,17 @@ priv fn outcome(s: App, mut v: ui.View<Msg>, w: f32) {
     let ink = if r.status < 300 { p.green } else if r.status < 400 { p.blue } else if r.status < 500 { p.amber } else { p.red }
     let code = v.style(ui.Style { color: .Some(rgb(ink)), font: ui.Font.sized(12.5, ui.FACE_SEMIBOLD) })
     let quiet = v.style(ui.Style { color: .Some(rgb(p.quiet)), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
-    // In a small window there is only room for the number.
-    v.text("status", if !r.rpc.is_empty() { r.rpc.clone() } else if w < 430.0 { "${r.status}" } else { "${r.status} ${meaning(r.status)}" }, code)
-    if w >= 430.0 { v.text("facts", "${transfuse.time_text(r.micros)}   ${transfuse.size_text(r.bytes)}", quiet) }
-    // The smallest window has no room for this one. It comes back when the reply gets wider.
-    if r.bytes > 0 && w >= 320.0 { ui.kit.button(mut v, "save", "Save", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .SaveReply) }
-    ui.kit.button(mut v, "copy", "Copy", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .CopyReply)
+    // What is left beside the four tabs and the buttons, in letters. Where there is little, the number is enough.
+    let left = (w - if w < TIGHT { 346.0 } else { 378.0 }) / if transfuse.LINUX { 7.4 } else { 6.7 }
+    let facts = "${transfuse.time_text(r.micros)}   ${transfuse.size_text(r.bytes)}"
+    let long = if r.rpc.is_empty() { "${r.status} ${meaning(r.status)}" } else { r.rpc.clone() }
+    let short = if r.rpc.is_empty() { "${r.status}" } else { r.rpc.clone() }
+    let fits = (long.len() + facts.len()).to_f32() <= left
+    v.text("status", if fits { long } else { short }, code)
+    if fits || (short.len() + facts.len()).to_f32() <= left { v.text("facts", facts, quiet) }
+    // The smallest window has no room for these. They come back when the reply gets wider.
+    if r.bytes > 0 && w >= 362.0 { ui.kit.button(mut v, "save", "Save", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .SaveReply) }
+    if w >= 312.0 { ui.kit.button(mut v, "copy", "Copy", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .CopyReply) }
 }
 
 priv fn answer(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
@@ -806,7 +814,7 @@ priv fn answer(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
         let style = v.style(ui.Style { color: .Some(rgb(p.amber)), font: ui.Font.sized(12.0, ui.FACE_MEDIUM), pad: ui.Insets.xy(12.0, 5.0) })
         v.text_box("previous", "Request changed. Send again to refresh.", .Fill, .Fixed(notice), style)
     }
-    if r.status == 0 {
+    if r.status == 0 && !(s.shown() is .Sent) {
         v.text("error", r.error, v.style(ui.Style { color: .Some(rgb(p.red)), ..quiet }))
         return
     }

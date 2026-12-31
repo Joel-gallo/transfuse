@@ -2,7 +2,7 @@
 namespace transfuse.app
 
 @derive(Copy, Eq)
-pub enum Which { Query, Headers, Body, Auth, Vars, Reply, ReplyHead, Rows, Graph, GraphVars, Checks, Example, Mock }
+pub enum Which { Query, Headers, Body, Auth, Vars, Reply, ReplyHead, Sent, Rows, Graph, GraphVars, Checks, Example, Mock }
 
 /// The lists that open under a button.
 @derive(Copy, Eq)
@@ -295,6 +295,9 @@ pub struct App {
     room_w: f32 = 0.0
     letter_w: f32 = 0.0
     reply_head: transfuse.Code = transfuse.Code { lang: "headers", editable: false }
+    /// What was sent, and the body that goes with it once curl has reported the headers.
+    sent: transfuse.Code = transfuse.Code { lang: "headers", editable: false }
+    sent_body: str = ""
     answer: Which = .Reply
     /// Something was typed since the last save, and a save is on its way.
     dirty: bool = false
@@ -444,7 +447,7 @@ pub fn App.request(s: App) -> transfuse.Request {
 }
 
 /// What the reply side shows. Only a request that a mock server can answer has an example.
-pub fn App.shown(s: App) -> Which { if s.answer is .Example && (s.on_socket() || s.on_rpc()) { .Reply } else { s.answer } }
+pub fn App.shown(s: App) -> Which { if (s.answer is .Example || s.answer is .Sent) && (s.on_socket() || s.on_rpc()) { .Reply } else { s.answer } }
 
 /// Shows the example of a request.
 priv fn App.show_example(mut s: App, e: Option<transfuse.Example>) {
@@ -461,6 +464,7 @@ pub fn App.code(s: App, which: Which) -> view transfuse.Code {
         .Vars => s.vars
         .Reply => s.reply
         .ReplyHead => s.reply_head
+        .Sent => s.sent
         .Rows => s.run.log
         .Example => s.example
         .Mock => s.mock.log
@@ -501,6 +505,7 @@ fn App.clear_reply(mut s: App) {
     s.imported = false
     s.reply = transfuse.Code { editable: false }
     s.reply_head = transfuse.Code { lang: "headers", editable: false }
+    s.sent = transfuse.Code { lang: "headers", editable: false }
 }
 
 priv fn App.show(mut s: App, r: transfuse.Request) {
@@ -1068,7 +1073,7 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
         // Typing makes it longer by one character, and pasting by more.
         .Url(t) if t.len() > s.url.len() + 6 && transfuse.from_curl(t) is .Some(_) => s.curled = .Some(move t)
         .Url(t) => { s.url = move t; s.edited(mut cmds) }
-        .Tab(w) => if w is .Reply || w is .ReplyHead || w is .Example { s.answer = w } else { s.ask = w }
+        .Tab(w) => if w is .Reply || w is .ReplyHead || w is .Sent || w is .Example { s.answer = w } else { s.ask = w }
         .Act { which, act, pane } => s.act(which, act, pane, mut cmds)
         .Send => {
             let r = s.request()
@@ -1223,11 +1228,18 @@ fn App.arrived(mut s: App, r: transfuse.Reply) {
     s.replies += 1
     s.result = .Some(Result { rpc: r.rpc.clone(), revision: s.sent_revision, status: r.status, micros: r.micros, bytes: r.size(), error: r.error.clone() })
     s.reply_head = transfuse.Code.of(r.head.replace("\r\n", "\n").trim(), "headers", false)
+    s.show_sent(r.sent)
     // Its events are on show already.
     if std.mem.replace(mut s.live, .None) is .Some(_) { return }
     let shown = r.readable_as(s.choices.laid, s.choices.indent)
     s.reply = if shown is .Some((text, lang)) { transfuse.Code.of(text, lang, false) }
         else { transfuse.Code.of("This reply isn't text. Click Save to keep it as a file.", "", false) }
+}
+
+/// Shows the requests that had these headers.
+priv fn App.show_sent(mut s: App, heads: str) {
+    let text = transfuse.sent_text(heads, s.sent_body)
+    s.sent = transfuse.Code.of(if text.is_empty() { "Nothing was sent. The Reply tab says why." } else { text }, "headers", false)
 }
 
 priv fn App.act(mut s: App, which: Which, act: transfuse.Act, pane: transfuse.Pane, mut cmds: ui.Cmds<Msg>) {
@@ -1245,6 +1257,7 @@ priv fn App.act(mut s: App, which: Which, act: transfuse.Act, pane: transfuse.Pa
         .Vars => change(mut s.vars, act, pane)
         .Reply => change(mut s.reply, act, pane)
         .ReplyHead => change(mut s.reply_head, act, pane)
+        .Sent => change(mut s.sent, act, pane)
         .Rows => change(mut s.run.log, act, pane)
         .Example => change(mut s.example, act, pane)
         .Mock => change(mut s.mock.log, act, pane)
@@ -1508,6 +1521,7 @@ fn App.fit(mut s: App) -> bool {
     new = s.example.lay(answer, gutter, c.indent) || new
     new = s.reply.lay(answer, gutter, c.indent) || new
     new = s.reply_head.lay(answer, gutter, c.indent) || new
+    new = s.sent.lay(answer, gutter, c.indent) || new
     new = s.run.log.lay(list, gutter, c.indent) || new
     s.mock.log.lay(list, gutter, c.indent) || new
 }
@@ -1747,6 +1761,7 @@ fn App.follow(mut s: App, w: transfuse.Wire, over: bool) -> bool needs { std.sys
         s.answer = .Reply
         s.reply = transfuse.Code { lang: "events", editable: false, follow: true }
         s.reply_head = transfuse.Code.of(r.head.replace("\r\n", "\n").trim(), "headers", false)
+        s.show_sent(w.sent())
         s.live = .Some(transfuse.Events { at, last_ms: transfuse.now_ms() })
         let _ = s.hear(w, over)
         return true
@@ -1848,7 +1863,9 @@ fn exchange(mut s: App, mut wire: Option<transfuse.Wire>, mut sign: Option<trans
     }
     let way = match transfuse.route_config(s.folder, r) { .Ok(text) => text, .Err(why) => { s.arrived(transfuse.Reply { error: why }); return true } }
     let way = match transfuse.with_key(way) { .Ok(text) => text, .Err(why) => { s.arrived(transfuse.Reply { error: why }); return true } }
-    match try transfuse.Wire.start_with(r, "$way${transfuse.cookie_config(s.folder, r)}") {
+    // A run only shows the replies.
+    let report = if s.run.on { "" } else { s.sent_body = r.sent_body(); transfuse.REPORT }
+    match try transfuse.Wire.start_with(r, "$report$way${transfuse.cookie_config(s.folder, r)}") {
         .Ok(w) => { transfuse.count_sent(s.folder); keep(mut wire, move w); s.sent_ms = transfuse.now_ms(); false }
         .Err(_) => { s.arrived(transfuse.Reply { error: "Could not start curl" }); true }
     }

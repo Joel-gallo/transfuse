@@ -6,6 +6,7 @@ Transfuse 0.19.0 adds more settings and gRPC in `transfuse run`, and fixes text 
 
 ### Added
 
+- **Next version:** A Sent tab beside the reply. It shows the exact request that went to the server, with its address, all headers and the body, and also each step of a redirect. Passwords and tokens are hidden. Before, there was no way to see what a request looked like after its variables, sign-in and cookies were filled in.
 - **0.19.0:** Settings for how text is shown. Wrap long lines, turn line numbers off, choose 2 spaces, 4 spaces or a tab as the indentation, and see JSON as the server sent it. Before, a long line needed scrolling sideways, and JSON was always laid out with 2 spaces.
 - **0.19.0:** Another folder for the requests. Click Use another beside Saved requests in Settings, for example to use a folder that you sync or share with git. AI tools and `transfuse run` use it too. Before, the app always used `~/Transfuse`.
 - **0.19.0:** More settings. Type a colour of your own, turn on a compact layout, choose the headers that new requests start with, set a time limit for requests, open the last request at the start, and reset the settings. Before, there were only six colours, and a server that never answered kept a request waiting until you stopped it.

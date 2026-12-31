@@ -3,19 +3,19 @@ namespace transfuse
 test "the parts of the window keep room for what is in them" {
     let l = Layout {}
     // The smallest window, and the one it starts with.
-    assert l.side_in(820.0) == 232.0 && l.ask_in(820.0) == 346.0
+    assert l.side_in(820.0) == 210.0 && l.ask_in(820.0) == 346.0
     assert l.side_in(1180.0) == 232.0 && l.ask_in(1180.0) == 398.0
 
     assert l.side_to(300.4, 1180.0).side == 300.0
     assert l.side_to(0.0, 1180.0).side == 210.0 && l.side_to(1180.0, 1180.0).side == 480.0
-    assert l.side_to(1180.0, 820.0).side == 232.0
+    assert l.side_to(1180.0, 820.0).side == 210.0
 
     assert l.ask_to(732.0, 1180.0).ask_in(1180.0) == 500.0
-    assert l.ask_to(0.0, 1180.0).ask_in(1180.0) == 346.0 && l.ask_to(1180.0, 1180.0).ask_in(1180.0) == 706.0
+    assert l.ask_to(0.0, 1180.0).ask_in(1180.0) == 346.0 && l.ask_to(1180.0, 1180.0).ask_in(1180.0) == 684.0
 
     // A small window squeezes them only for as long as it is small.
     let wide = l.side_to(480.0, 1600.0)
-    assert wide.side_in(820.0) == 232.0 && wide.side_in(1600.0) == 480.0
+    assert wide.side_in(820.0) == 210.0 && wide.side_in(1600.0) == 480.0
 }
 
 test "the layout is kept" {

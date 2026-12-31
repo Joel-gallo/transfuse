@@ -66,7 +66,8 @@ priv fn Events.line(mut e: Events, line: str, mut out: Vec<str>) {
 pub fn Wire.head(w: Wire) -> Option<(str, u64)> {
     // The headers go in front of the body on Windows, and beside it on the other systems.
     let from_ = if WINDOWS { w.out.view_of() } else { w.err.view_of() }
-    let text = std.text.from_utf8_lossy(from_[0..std.num.min(from_.len(), 65_536)])
+    let text = std.text.from_utf8_lossy(from_[0..std.num.min(from_.len(), 200_000)])
+    if !WINDOWS { text = apart(text).1 }
     let at: u64 = 0
     let head = ""
     // A redirect has its own.
@@ -86,7 +87,7 @@ pub fn Wire.so_far(w: Wire, ms: u64) -> Option<Reply> {
     let (head, at) = w.head()?
     let words = head.split(" ")
     let status: Option<i64> = if words.len() > 1 { try std.num.parse_i64(words[1].trim()) } else { .None }
-    let r = Reply { status: status ?? 0, micros: ms.to_i64() * 1000, head }
+    let r = Reply { status: status ?? 0, micros: ms.to_i64() * 1000, head, sent: w.sent() }
     if !r.is_stream() || r.status == 0 { return .None }
     let body = std.bytes.Bytes.new()
     body.push_bytes(w.out.view_of()[at..w.out.len()])

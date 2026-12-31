@@ -39,14 +39,15 @@ Transfuse is free and open source, for personal and commercial use.
 10. Sends [GraphQL](#graphql) queries.
 11. Imports Postman collections, in the v2.0 and v2.1 formats, and Bruno collections, in the YAML and `.bru` formats. Also makes requests from [OpenAPI and Swagger files](#import-from-openapi).
 12. Opens [WebSockets](#websockets), and shows [event streams](#event-streams) live. Makes [gRPC](#grpc) calls.
-13. [Checks](#check-a-reply) that a reply is what you expect.
-14. Keeps a [history](#history) of what you sent.
-15. Keeps [cookies](#cookies) between requests.
-16. Pretends to be your API, as a [mock server](#mock-server).
-17. Sends requests through a [proxy](#proxy).
-18. Shows a [client certificate](#client-certificates) to servers that ask for one.
-19. Is [light or dark](#light-and-dark), or follows your system, with a [colour and a font](#colour-and-font) of your choice.
-20. Lets AI tools send your saved requests, [through MCP](#use-it-from-ai-tools).
+13. Shows [exactly what was sent](#see-what-was-sent), with passwords and tokens hidden.
+14. [Checks](#check-a-reply) that a reply is what you expect.
+15. Keeps a [history](#history) of what you sent.
+16. Keeps [cookies](#cookies) between requests.
+17. Pretends to be your API, as a [mock server](#mock-server).
+18. Sends requests through a [proxy](#proxy).
+19. Shows a [client certificate](#client-certificates) to servers that ask for one.
+20. Is [light or dark](#light-and-dark), or follows your system, with a [colour and a font](#colour-and-font) of your choice.
+21. Lets AI tools send your saved requests, [through MCP](#use-it-from-ai-tools).
 
 On Windows and Linux, press Ctrl instead of Command.
 
@@ -62,9 +63,9 @@ On Windows and Linux, press Ctrl instead of Command.
 
 To change the ones with Command:
 
-1. Open Settings.
-2. Under Shortcuts, click Change beside the action.
-3. Press the new keys together with Command, or with Ctrl on Windows and Linux. Escape cancels.
+2. Open Settings.
+3. Under Shortcuts, click Change beside the action.
+4. Press the new keys together with Command, or with Ctrl on Windows and Linux. Escape cancels.
 
 - **Which keys work:** a letter, a number, a sign or Return. You can add Shift to a letter or Return.
 - **Which don't:** keys that another action has, keys for editing text such as Command-C, and keys that the system uses for the window. The app says why.
@@ -289,6 +290,19 @@ For example, sign in with one request and send its token with the others.
 A value from a reply is filled in as it is. If it has `{{names}}` or line breaks in it, it can't bring in your other values or add headers. It also can't choose which file is uploaded.
 
 The rule is kept with the request, as a line such as `# @set token = data.token` among its headers. You can also write it there yourself. Such lines aren't sent. An import, a pasted curl command and an AI tool can't bring rules with them. A name with a dot or a bracket in it can't be used in a path.
+
+## See what was sent
+
+If a server doesn't answer as you expect, look at the request that it got.
+
+1. Send the request.
+2. Click Sent, beside the reply.
+
+The tab shows the address, every header and the body, with the values of `{{names}}` filled in. Headers that `curl` adds itself are in it too, such as `Host` and `Content-Length`. If the server redirects, or the sign-in needs more than one request, you see all of them in order. The tab also works if no reply came. If there was no connection, it says that nothing was sent.
+
+**Passwords and tokens are hidden,** so you can share a picture of it. Transfuse goes by the name of a header, a cookie, a part of the address or a field in the body, such as `Authorization` or `password`. A secret under another name is shown, so look before you share. A `{{name}}` that has no value stays as it is, because that is often the mistake.
+
+WebSockets, gRPC calls and runs of a folder don't have this tab. To get the values as well, click Copy as curl.
 
 ## Check a reply
 

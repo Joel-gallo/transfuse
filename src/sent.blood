@@ -1,0 +1,157 @@
+/// What really went to the server: the headers as curl reports them, and the body.
+namespace transfuse
+
+/// Makes curl report the headers of each request it sends.
+pub const REPORT: str = "verbose\n"
+
+/// Takes apart what curl wrote beside the reply: the headers of the requests, and the rest without curl's remarks.
+/// Every line of its report has a mark in front.
+fn apart(notes: str) -> (str, str) {
+    let sent = ""
+    let rest = ""
+    let first = true
+    for line in notes.split("\n") {
+        if line.starts_with("> ") { sent.push(line[2..line.len()].trim_end()); sent.push("\n"); continue }
+        if line.starts_with("< ") || line.starts_with("* ") || line.starts_with("{ ") || line.starts_with("} ") { continue }
+        if !first { rest.push("\n") }
+        first = false
+        rest.push(line)
+    }
+    (sent, rest)
+}
+
+/// The headers of the requests that curl has sent so far. A redirect and some sign-ins need more than one.
+pub fn Wire.sent(w: Wire) -> str { apart(std.text.from_utf8_lossy(w.err.view_of())).0 }
+
+/// The requests with these headers and this body as text to read. What signs the user in is hidden.
+pub fn sent_text(heads: str, body: str) -> str {
+    let out = ""
+    for head in heads.split("\n\n") {
+        if head.trim().is_empty() { continue }
+        if !out.is_empty() { out.push("\n\n") }
+        let has_body = false
+        let first = true
+        for line in head.trim().lines() {
+            if first { out.push(hide_target(line)); first = false; continue }
+            let colon = line.find(":") ?? line.len()
+            let value = line[std.num.min(colon + 1, line.len())..line.len()].trim()
+            if same_name(line[0..colon], "content-length") { has_body = value != "0" }
+            if same_name(line[0..colon], "transfer-encoding") { has_body = true }
+            out.push("\n${line[0..colon]}: ${hide_value(line[0..colon], value)}")
+        }
+        if has_body && !body.is_empty() { out.push("\n\n$body") }
+    }
+    out
+}
+
+/// Hides what is secret in the address of a line such as `GET /a?token=b HTTP/1.1`.
+priv fn hide_target(line: str) -> str {
+    let words = line.split(" ")
+    if words.len() < 3 { return line.clone() }
+    let last = words[words.len() - 1]
+    let from_ = words[0].len() + 1
+    "${words[0]} ${hide_address(line[from_..line.len() - last.len() - 1])} $last"
+}
+
+/// The kind of a sign-in and the names of cookies stay, because they help to find a mistake.
+priv fn hide_value(name: str, value: str) -> str {
+    if !is_secret(name) { return value.clone() }
+    if same_name(name, "cookie") {
+        let out: Vec<str> = []
+        for one in value.split(";") {
+            let eq = one.find("=") ?? one.len()
+            out.push(if eq < one.len() { "${one[0..eq].trim()}=${veil(one[eq + 1..one.len()])}" } else { veil(one) })
+        }
+        return std.text.join(out, "; ")
+    }
+    let gap = value.find(" ") ?? value.len()
+    let kind = low(value[0..gap])
+    for known in ["basic", "bearer", "digest", "ntlm", "negotiate", "token", "aws4-hmac-sha256"] {
+        if kind == known { return if gap < value.len() { "${value[0..gap]} ${veil(value[gap + 1..value.len()])}" } else { value.clone() } }
+    }
+    veil(value)
+}
+
+/// A name in braces was never filled in, so it is the mistake and not a secret.
+priv fn veil(value: str) -> str {
+    let v = value.trim()
+    if v.is_empty() || (v.starts_with("{{") && v.ends_with("}}")) { v.clone() } else { HIDDEN.clone() }
+}
+
+/// The body as text to read, with the values of passwords and tokens hidden.
+pub fn Request.sent_body(r: Request) -> str {
+    let text = ""
+    if !r.parts.is_empty() {
+        for p in r.parts { text.push("${p.name}: ${if p.file { "the file ${p.value}" } else if is_password(p.name) { veil(p.value) } else { p.value.clone() }}\n") }
+    } else if r.upload is .Some(path) { text = "The file $path" }
+    else {
+        let start = r.body.trim()
+        text = if start.starts_with("{") || start.starts_with("[") { hide_json(r.body) }
+            else if low(r.header_lines()).contains("x-www-form-urlencoded") { hide_form(r.body) }
+            else { r.body.clone() }
+    }
+    if text.len() <= SHOWN_MAX { return text }
+    "${text[0..std.text.floor_char_boundary(text, SHOWN_MAX)]}\n(cut off, ${size_text(text.len())} in all)"
+}
+
+/// Whether a field of a body holds a password or a token. An `author` or a `key` there is mostly something else.
+priv fn is_password(name: str) -> bool {
+    let name = low(name).replace("_", "").replace("-", "")
+    for word in ["password", "passwd", "secret", "token", "apikey", "privatekey", "pwd"] { if name.ends_with(word) { return true } }
+    false
+}
+
+priv fn hide_form(body: str) -> str {
+    let out: Vec<str> = []
+    for part in body.split("&") {
+        let eq = part.find("=") ?? part.len()
+        out.push(if eq < part.len() && is_password(part[0..eq]) { "${part[0..eq]}=${veil(part[eq + 1..part.len()])}" } else { part.clone() })
+    }
+    std.text.join(out, "&")
+}
+
+/// Leaves everything else as it is, also in JSON with a mistake in it.
+priv fn hide_json(body: str) -> str {
+    let out = ""
+    let n = body.len()
+    let (from_, i) = (0u64, 0u64)
+    while i < n {
+        if body.byte(i) != 34 { i += 1; continue }
+        let end = text_end(body, i)
+        let name = body[i + 1..std.num.max(end, i + 2) - 1].clone()
+        i = after_space(body, end)
+        if i >= n || body.byte(i) != 58 { continue }
+        i = after_space(body, i + 1)
+        if i >= n || !is_password(name) { continue }
+        let b = body.byte(i)
+        // A list or an object has names of its own.
+        if b == 123 || b == 91 { continue }
+        let stop = if b == 34 { text_end(body, i) } else { i }
+        if b != 34 { while stop < n && !(body.byte(stop) == 44 || body.byte(stop) == 125 || body.byte(stop) <= 32) { stop += 1 } }
+        let value = body[i..stop]
+        if value == "null" || value == "true" || value == "false" { i = stop; continue }
+        out.push(body[from_..i])
+        out.push(if b == 34 { "\"${veil(body[i + 1..std.num.max(stop, i + 2) - 1])}\"" } else { veil(value) })
+        from_ = stop
+        i = stop
+    }
+    out.push(body[from_..n])
+    out
+}
+
+/// Where the text that starts with the quote at `i` ends.
+priv fn text_end(body: str, i: u64) -> u64 {
+    let at = i + 1
+    while at < body.len() {
+        if body.byte(at) == 92 { at += 2; continue }
+        if body.byte(at) == 34 { return at + 1 }
+        at += 1
+    }
+    body.len()
+}
+
+priv fn after_space(body: str, i: u64) -> u64 {
+    let at = i
+    while at < body.len() && body.byte(at) <= 32 { at += 1 }
+    at
+}

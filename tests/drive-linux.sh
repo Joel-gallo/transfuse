@@ -90,6 +90,9 @@ click 456 116; shot auth         # Auth
 click 700 66; key Return; sent 'GET /mine'
 shot signed-in
 expect 'Bearer authorization_code-1' || fail 'signing in through the browser'
+click 785 116; shot sent         # Sent
+expect 'GET /mine HTTP/1.1' 'Authorization: Bearer (hidden)' || fail 'showing what was sent'
+click 663 116                    # Reply
 wait_for grep -q 'You can close this tab' "$HOME/page.html" || fail 'answering the browser'
 [ "$(stat -c %a "$box/.tokens")" = 600 ] || fail 'keeping the token private'
 
