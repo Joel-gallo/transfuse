@@ -108,12 +108,12 @@ click 100 250; click 700 66; key $RETURN; sleep 2   # Ping, in the Ward folder
 shot bruno-sent
 got=$(reply)
 echo "$got" | grep -q '/ping' && echo "$got" | grep -q 'Bearer abc' || fail 'filling in the environment'
-mkdir "$home/saved"; click 1099 116; accept "$home/saved" save
+mkdir "$home/saved"; click $((width - 81)) 116; accept "$home/saved" save
 grep -rq '/ping' "$home/saved" || fail 'saving a reply'
-click 1090 26; shot envs; click 1090 121; sleep .5   # The Prod environment
+click $((width - 90)) 26; shot envs; click $((width - 90)) 121; sleep .5   # The Prod environment
 [ "$(cat "$box/.environment")" = Prod ] || fail 'switching the environment'
-click 516 116; shot variables
-click 1090 26; click 1090 91; sleep .5               # and Local again
+click $((width < 1100 ? 475 : 516)) 116; shot variables
+click $((width - 90)) 26; click $((width - 90)) 91; sleep .5               # and Local again
 pick "$here/bru/bruno.json" bru
 [ -f "$box/Old/Old ping.http" ] || fail 'importing .bru files'
 pick "$here/postman-backup.zip" backup
